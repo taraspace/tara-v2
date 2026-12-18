@@ -94,6 +94,7 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   in 24 hours, a new message or `stop` closes it with nothing done. Subagents and apps that do not send `ask` are
   never offered either, and a call made anyway does not run. At most 10 asks per reply. `ask_first` guards chat only,
   not the same tool called through the API or MCP.
+- **Tara can look at her own context** (`crates/chat/src/selfview.rs`, built into the worker beside `ask_user`, not offered to subagents): `context_status` (tokens now against the budget, split into instructions, earlier turns, this reply and tool definitions; which turns are only summarised), `context_digest` (the chat's and the reply's summaries) and `context_recall` (a saved turn in full by its number from 1, or a text search of the chat). Read only, free, no yes needed, this chat only. Sizes are estimates. Gaps: never run against a real model or a database (only the pure helpers are tested), she cannot yet change what is kept or pin a fact, and the chat digest's own text still counts turns by `seq` (shared by every chat), not their number in the chat.
 - The composer's `+` adds pictures, files and opens Connectors. The core takes text and pictures only, so a text
   file (code, Markdown, CSV, JSON) is read in the browser and goes into the message fenced and named
   (`lib/chat/files.ts`, 80 KB in all). Gap: PDFs and Office files need the core to read them.

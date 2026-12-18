@@ -21,6 +21,7 @@ use crate::{
     device::is_device,
     live::Publisher,
     profile::{self, Profile},
+    selfview,
     store::{self, Asked, Call, Claimed, INTERRUPTED, MAX_AGENTS, MAX_ASKS, NewAsk},
 };
 
@@ -351,7 +352,7 @@ async fn summarise(chat: &Chat, user: &User, model: &str, messages: Vec<Value>) 
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-fn tools_offered(chat: &Chat, claimed: &Claimed) -> Vec<Value> {
+pub(crate) fn tools_offered(chat: &Chat, claimed: &Claimed) -> Vec<Value> {
     // Yolo runs approvals through, so even tools that would ask are offered where nothing can be asked.
     let offered = claimed.can_ask || claimed.approval == store::Approval::Yolo;
     let mut tools: Vec<Value> = chat
@@ -375,6 +376,10 @@ fn tools_offered(chat: &Chat, claimed: &Claimed) -> Vec<Value> {
     // The person's computer, where the app that sent the message runs these.
     if let Some(device) = claimed.device.as_ref().filter(|_| claimed.parent.is_none()) {
         tools.extend(crate::device::tools(device));
+    }
+    // A helper works on its own small task and has no chat to look back over.
+    if claimed.parent.is_none() {
+        tools.extend(selfview::tools());
     }
     // Subagents do not start their own.
     if claimed.parent.is_none() {
@@ -816,7 +821,20 @@ async fn run_tool(chat: &Chat, claimed: &Claimed, run: &Run, call: &Call) -> Res
     let spec = chat.tools.list().into_iter().find(|tool| tool.name == call.name);
     let started = Instant::now();
     let mut show = None;
+    let own = claimed.parent.is_none() && selfview::is(&call.name);
     let (ok, content) = match (spec, serde_json::from_str::<Value>(&call.arguments)) {
+        // Tara's look at her own chat: needs this turn, so it is run here and not by `Tools`.
+        (None, arguments) if own => {
+            let arguments = arguments.unwrap_or_else(|_| json!({}));
+            let (given, cut) = store::preview(&call.arguments);
+            run.out
+                .say(&json!({"type": "tool", "name": call.name, "call": call.id, "status": "started", "arguments": given, "cut": cut}));
+            run.profile.mark("tool", json!({"name": call.name}));
+            match selfview::call(chat, claimed, &call.name, &arguments).await {
+                Ok(result) => (true, result.to_string()),
+                Err(why) => (false, why),
+            }
+        }
         (None, _) => (false, "There is no such tool.".to_owned()),
         (Some(spec), _) if !first && !spec.repeatable => (false, INTERRUPTED.to_owned()),
         (_, Err(_)) => (false, "The arguments were not valid JSON.".to_owned()),

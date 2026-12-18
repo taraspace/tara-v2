@@ -11,6 +11,7 @@ mod device;
 mod live;
 mod profile;
 mod routes;
+mod selfview;
 mod store;
 mod style;
 mod upstream;
