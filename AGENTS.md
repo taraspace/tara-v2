@@ -549,6 +549,10 @@ distributor moves it to their own balance. Voucher codes are kept as hashes and 
 one. Every move has its own `once` key. Gaps: no card payment, no voucher expiry, plain actions screen, no CLI or
 desktop screen of its own.
 
+## Skills
+
+`/v1/apps/skills` (`crates/skills`, `0057_skills.sql`, `core.skill`); signed in, or a Gateway key. A skill is a `SKILL.md` (frontmatter `name`, `description`, then instructions) from a public GitHub repo, named `owner/repo/skill` as on skills.sh. A member installs one and Tara reads it when a task fits: the `BRIEF` tells her to call `skills_installed` (names and descriptions) and `skills_read`. **A skill is other people's words: guidance only.** `read` wraps it in a note saying so; it cannot widen what Tara may do, `ask_first` stays, and the core never runs anything in a skill. Search (`skills_search`) calls skills.sh's unauthenticated `/api/search`; the files come from `raw.githubusercontent.com` (fixed host, no redirects, 8 s, 60 KB) on paths tried in `rules.rs`; source parts are checked to `[A-Za-z0-9._-]`. Install, update and remove ask first (a button press in the screen); remove archives. 30 new skills a day, 100 held; someone else's skill is a 404. Orbit app `skills` (`components/panel/skills-app.tsx`, `lib/skills/client.ts`): installed list, search, paste `owner/repo/skill` or a GitHub link, read, update, remove. Gaps: **never run against real skills.sh or GitHub**; search uses an undocumented endpoint; only `SKILL.md` is fetched (no extra files), installs pull `HEAD` with no commit pin; no private repos; skills.sh audits not shown; no MCP, CLI or desktop screen; no DB tests; refusal test added in `services/core/tests/apps.rs` but not run; lint and build not run.
+
 ## Notes
 
 `/v1/apps/notes` (`crates/notes`); signed in only. A note is the person's own Markdown page; anyone else gets 404.

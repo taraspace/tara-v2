@@ -2,7 +2,7 @@
 import { ScanSearch, GraduationCap, Cpu, Eye, Languages, FlaskConical, Gamepad2, Landmark, AtSign, Bot, Briefcase, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, SquareTerminal, Star, Store, Trophy, Users, type LucideIcon } from "lucide-react";
 
 export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "linux" | "settings" | "noise"
-  | "servers" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "audit" | "secrets" | "markets" | "projects" | "erp" | "distributor" | "live" | "crafts" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "nexteditor";
+  | "servers" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "audit" | "secrets" | "markets" | "projects" | "erp" | "distributor" | "live" | "crafts" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "nexteditor" | "skills";
 
 export type OrbitApp = {
   name: string;
@@ -48,6 +48,7 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   noise: { name: "Noise classifier", note: "Hear what is around you, on this device", icon: AudioWaveform, needsAccount: false, group: "more" },
   settings: { name: "Settings", note: "Wallpaper, icons and text size", icon: Settings, needsAccount: false, group: "tara" },
   projects: { name: "Projects", note: "Things members made: try them, or list your own", icon: FolderKanban, needsAccount: true, group: "people" },
+  skills: { name: "Skills", note: "Instructions from skills.sh and GitHub that Tara follows when a task fits", icon: Sparkles, needsAccount: true, group: "tara" },
   nexteditor: { name: "NextEditor courses", note: "Find a course or lesson to study, opened on nexteditor.dev", icon: GraduationCap, needsAccount: true, group: "more" },
   audit: { name: "Site audit", note: "Paste a website's link: what a visitor meets, and what to fix", icon: ScanSearch, needsAccount: false, group: "more" },
   crafts: { name: "Crafts archive", note: "Traditional crafts of Southeast Asia, with credited pictures and sources", icon: Landmark, needsAccount: true, group: "more" },

@@ -11,6 +11,7 @@ import { changesLeaderboard } from "@/lib/leaderboard/client";
 import { changesMarkets } from "@/lib/markets/client";
 import { changesProjects } from "@/lib/projects/client";
 import { changesNotes } from "@/lib/notes/client";
+import { changesSkills } from "@/lib/skills/client";
 import { stopLinux } from "@/lib/orbit/linux";
 import { browserDevice, watchBrowserCalls } from "@/lib/taraference/tools";
 import { changesMessages } from "@/lib/messages/client";
@@ -506,6 +507,7 @@ export const useWorkspaceStore = createWorkspaceStore({
     if (changesMarkets(name)) usePanelStore.getState().appChanged("markets");
     if (changesProjects(name)) usePanelStore.getState().appChanged("projects");
     if (changesNotes(name)) usePanelStore.getState().appChanged("notes");
+    if (changesSkills(name)) usePanelStore.getState().appChanged("skills");
   },
   onShow: (show) => {
     // Its machine lives outside the panel, so closing the tab alone would leave it running.

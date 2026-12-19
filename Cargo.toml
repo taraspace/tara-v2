@@ -37,6 +37,7 @@ tara-crafts = { path = "crates/crafts" }
 tara-nexteditor = { path = "crates/nexteditor" }
 tara-swarm = { path = "crates/swarm" }
 tara-notes = { path = "crates/notes" }
+tara-skills = { path = "crates/skills" }
 tara-interpreter = { path = "crates/interpreter" }
 tara-distributors = { path = "crates/distributors" }
 tara-markets = { path = "crates/markets" }

@@ -41,6 +41,7 @@ fn app_on(db: PgPool) -> Router {
     let gather = tara_gather::Gather::new(db.clone());
     let leaderboard = tara_leaderboard::Leaderboard::new(db.clone());
     let notes = tara_notes::Notes::new(db.clone());
+    let skills = tara_skills::Skills::new(db.clone());
     let (people, messages) = (People::new(db.clone()), Messages::new(db.clone()));
     let client = reqwest::Client::new();
     let routing = tara_gateway::parse_routing(r#"{"routes":[]}"#).unwrap();
@@ -70,6 +71,7 @@ fn app_on(db: PgPool) -> Router {
             streams: tara_streams::Streams::new(db.clone(), Storage::Off),
             leaderboard,
             notes,
+            skills,
             // Off: no keys, so none of these reach an outside service here.
             code: tara_code::Code::new(
                 db.clone(),
@@ -164,6 +166,7 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/leaderboard/read"),
         ("POST", "/v1/apps/leaderboard/name"),
         ("POST", "/v1/apps/notes/write"),
+        ("POST", "/v1/apps/skills/install"),
         ("POST", "/v1/apps/notes/read"),
         ("POST", "/v1/apps/gather/start"),
         ("POST", "/v1/apps/gather/meet"),
