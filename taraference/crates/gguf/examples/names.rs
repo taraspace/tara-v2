@@ -5,7 +5,9 @@ fn main() -> anyhow::Result<()> {
     let g = GgufFile::open(a.next().expect("path"))?;
     let pat = a.next().unwrap_or_default();
     for t in &g.tensors {
-        if t.name.contains(&pat) { println!("{}  {:?}  {}", t.name, t.dims, t.ggml_type.name()); }
+        if t.name.contains(&pat) {
+            println!("{}  {:?}  {}", t.name, t.dims, t.ggml_type.name());
+        }
     }
     Ok(())
 }

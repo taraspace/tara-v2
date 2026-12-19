@@ -139,7 +139,7 @@ fn heated_air_expands_by_the_ideal_gas_law() {
         .sum::<f64>()
         * (h * h) as f64
         * dt as f64;
-    let want = cells * (h as f64).powi(3) * ((AMBIENT_K as f64 + heat as f64) / AMBIENT_K as f64).ln();
+    let want = cells * (h as f64).powi(3) * ((AMBIENT_K as f64 + heat) / AMBIENT_K as f64).ln();
     eprintln!("expansion: {out:.5} m³ out, {want:.5} m³ expected");
     assert!((out - want).abs() < 0.03 * want, "{out} vs {want}");
 }

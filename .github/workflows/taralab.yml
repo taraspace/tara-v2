@@ -3,9 +3,9 @@ name: Taralab
 on:
   push:
     branches: [main]
-    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
   pull_request:
-    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
 
 concurrency: taralab-${{ github.ref }}
 

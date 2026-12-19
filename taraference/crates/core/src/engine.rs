@@ -393,7 +393,11 @@ impl InferenceEngine {
     fn feed_reuse(&mut self, toks: &[u32]) -> Result<()> {
         let reuse = !self.model.cfg.is_hybrid();
         let lcp = if reuse {
-            self.sc_toks.iter().zip(toks).take_while(|(a, b)| a == b).count()
+            self.sc_toks
+                .iter()
+                .zip(toks)
+                .take_while(|(a, b)| a == b)
+                .count()
         } else {
             0
         };
@@ -423,11 +427,19 @@ impl InferenceEngine {
         let mut toks = vec![self.doc_start()];
         toks.extend(self.tok.encode(text, false));
         if toks.len() > self.max_seq {
-            bail!("text has {} tokens; limit is {}", toks.len() - 1, self.max_seq - 1);
+            bail!(
+                "text has {} tokens; limit is {}",
+                toks.len() - 1,
+                self.max_seq - 1
+            );
         }
         let reuse = !self.model.cfg.is_hybrid();
         let lcp = if reuse {
-            self.sc_toks.iter().zip(&toks).take_while(|(a, b)| a == b).count()
+            self.sc_toks
+                .iter()
+                .zip(&toks)
+                .take_while(|(a, b)| a == b)
+                .count()
         } else {
             0
         };
@@ -446,9 +458,9 @@ impl InferenceEngine {
                 self.kv.len = p - 1;
             }
             self.model.forward_greedy(&[toks[p - 1]], &mut self.kv)?;
-            for i in p..toks.len() {
-                nll.push(self.model.current_nll(toks[i])?);
-                self.model.forward_greedy(&[toks[i]], &mut self.kv)?;
+            for &tok in &toks[p..] {
+                nll.push(self.model.current_nll(tok)?);
+                self.model.forward_greedy(&[tok], &mut self.kv)?;
             }
         }
         self.sc_toks = toks.clone();
@@ -550,7 +562,7 @@ impl InferenceEngine {
                 let nxt = self.tok.decode(&[next]);
                 let need = cur.ends_with('\u{FFFD}')
                     || !cur.starts_with(&partial)
-                    || nxt.chars().next().map_or(false, is_mark);
+                    || nxt.chars().next().is_some_and(is_mark);
                 if !need || next == self.tok.eos_id {
                     break;
                 }
@@ -713,12 +725,11 @@ impl InferenceEngine {
         // full-reset behavior until prefix-state snapshots are supported.
         // The environment switch provides a correctness/performance A/B escape
         // hatch without changing the OpenAI request contract.
-        let prefix_cache_enabled =
-            std::env::var_os("TARAFER_PREFIX_CACHE_OFF").is_none();
+        let prefix_cache_enabled = std::env::var_os("TARAFER_PREFIX_CACHE_OFF").is_none();
         if self.model.cfg.is_hybrid() || !prefix_cache_enabled {
             self.prompt_cache_tokens.clear();
-        self.sc_toks.clear();
-        self.sc_nll.clear();
+            self.sc_toks.clear();
+            self.sc_nll.clear();
             self.kv.clear();
             let mut session = Session::with_kv(&mut self.model, &self.tok, &mut self.kv, opts);
             return session.complete_prompt_stream(&prompt, on_token);
@@ -750,8 +761,8 @@ impl InferenceEngine {
             }
             Err(error) => {
                 self.prompt_cache_tokens.clear();
-        self.sc_toks.clear();
-        self.sc_nll.clear();
+                self.sc_toks.clear();
+                self.sc_nll.clear();
                 self.kv.clear();
                 Err(error)
             }
@@ -770,10 +781,7 @@ mod prefix_cache_tests {
 
     #[test]
     fn changed_prompt_reuses_only_exact_leading_tokens() {
-        assert_eq!(
-            reusable_prefix_len(&[10, 20, 30, 40], &[10, 20, 99, 40]),
-            2
-        );
+        assert_eq!(reusable_prefix_len(&[10, 20, 30, 40], &[10, 20, 99, 40]), 2);
     }
 
     #[test]

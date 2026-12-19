@@ -12,6 +12,37 @@ behaviour from them into code, tests, or other docs, and do not "fix" code to ma
 intent. The docs will be rewritten and verified against the code over time — until a page has been
 checked that way, treat everything under `/docs` as a placeholder.
 
+## Green before push
+
+Every CI run costs money and time, and a red run is one nobody can build on. So **a branch is pushed only when
+everything CI will run on it already passes on this machine**, and a PR is green on its first run.
+
+1. Run `scripts/check.sh` (`bun run check`): it runs what CI will run for what changed against `origin/main` and
+   stops at the first failure. Fix what fails; never push to "see what CI says", and never re-run a red job hoping it
+   passes. The pre-push hook (`.githooks/pre-push`, turned on by `bun install`, or `git config core.hooksPath
+   .githooks`) runs it on every push; `--no-verify` only when the user says so.
+2. Review the PR yourself before opening it: read the whole diff as a reviewer would (stray files, debug output,
+   unrelated changes, a migration that breaks the code before it, a route with no refusal test), and fill in the
+   PR template's checklist truthfully. A PR from someone else is reviewed against the same list before it is merged.
+3. Push once, open the PR, and confirm its checks are green before saying it is done.
+4. If CI fails anyway, find why it differed from your machine and fix that cause (a missing local check, an unpinned
+   version), not just the one line.
+
+What CI runs, and the local command for it:
+
+| You touched | CI runs | Run here first |
+|---|---|---|
+| `apps/`, `packages/`, `services/api` | `web`, `web-build`, `apps-build` | `bun run lint`, `bun run typecheck`, `bun run test`, `bun run build` |
+| `crates/`, `services/core`, `Cargo.lock` | `core-lint`, `core-test` | `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test` (with `TEST_DATABASE_URL` and `TEST_REDIS_URL` for the DB tests) |
+| an engine folder (`pentool/`, `tarafold/`, `taraference/`, `taralab/`, `ringos/`) | that engine's workflow | `scripts/check-engines.sh` (only the engines changed against `origin/main`; name them to pick) |
+| `.github/workflows/rust-engine.yml` or `rust-toolchain.toml` | every engine's workflow | `scripts/check-engines.sh` (it checks all five then) |
+| anything | `security` (secret scan) | never commit a secret; `.env*` files stay out |
+
+Rust is pinned in `rust-toolchain.toml` (CI and every machine use the same one). A new Rust brings new lints, so
+it is moved only on purpose, in its own PR, after every check above passes on it. Each engine keeps its own
+`rustfmt.toml`; the root's `max_width = 160` is for our crates only. Touch shared workflow files only when needed:
+a change there runs every engine's checks.
+
 ## Layout
 
 `apps/web` (Next.js, screens only), `apps/hq` (staff screens, its own deployment, see `docs/hq.md`), `apps/cli` (CLI and TUI), `packages/ui` (`@tara/ui`: tokens, primitives, brand and the chat's drawing, shared by web and desktop), `apps/desktop` (Tauri, see Desktop; its Rust shell is its own
@@ -649,7 +680,8 @@ Landing page facts live in `components/marketing/landing/platform-data.ts`; do n
 
 ## Commands
 
-`bun run lint`, `bun run test`, `bun run typecheck`, `bun run build`. All four after any code change.
+`bun run lint` (includes `cargo fmt --check` and clippy), `bun run test`, `bun run typecheck`, `bun run build`; what to
+run before a push is in "Green before push" above. `scripts/check-engines.sh` for the engines.
 `bun run dev:api`, `bun run dev:web`, `bun run dev:hq`, `bun run dev:core` (needs `DATABASE_URL`, `CORE_API_KEY` and `REDIS_URL`), `bun run dev:desktop`.
 TypeScript tests need no database or Redis. The Rust money, gateway and chat tests run only when `TEST_DATABASE_URL`
 points at an empty throwaway Postgres (chat tests also need Redis, `TEST_REDIS_URL`); without it they are skipped locally and fail in CI. The desktop Rust shell is not part of these four: run `cargo build` in
@@ -684,7 +716,9 @@ dumped nightly and before each deploy to R2 (`deploy/backup.sh`).
 
 **CI must finish within 3 minutes** (raised from 2 on 2026-12-12). Every job runs in parallel and has `timeout-minutes: 3`; never raise it further.
 If a job gets slow, split it, cache it or use a prebuilt tool. Never compile a tool in CI, and do not drop a
-check to save time without asking.
+check to save time without asking. Rust jobs build from a cache saved by `main`; a cold cache stops early on
+purpose and saves what it built, so the next run finishes. Engine workflows run only when their folder changes;
+until 2026-12-19 they had never passed (unformatted code, new lints from an unpinned Rust).
 
 ## Rules
 
@@ -697,7 +731,7 @@ check to save time without asking.
 - Money is whole units (1,000 = $1), append-only, idempotent. Never floating point.
 - One wallet, one balance: there is no free weekly credit (`tara_wallet::FREE_WEEKLY` is 0; its columns are dropped in a
   later release). Promotions, when they come, are grants of ordinary credit.
-- Never print or commit secrets. Push only when asked.
+- Never print or commit secrets. Push only when asked, and only when every check passes here (see "Green before push").
 - Every new route says who may call it, and has a test for who may not.
 - Every action that matters is visible to admins (request id, outcome), without arguments, content or keys.
 - No new service, library or pattern when an existing one is enough.

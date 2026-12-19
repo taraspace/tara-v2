@@ -539,7 +539,11 @@ mod tests {
         // Larger than the 64 KiB head, with a BOM, so the streamed part is exercised.
         let csv = format!(
             "\u{feff}a,b,c\n{}",
-            rows(20_000, |i| format!("{i},{},{}", i * 3, (i % 7) as f64 / 2.0))
+            rows(20_000, |i| format!(
+                "{i},{},{}",
+                i * 3,
+                (i % 7) as f64 / 2.0
+            ))
         );
         assert!(csv.len() > 200_000);
         let d = read_csv(csv.as_bytes(), "big.csv", &IngestOptions::default()).unwrap();

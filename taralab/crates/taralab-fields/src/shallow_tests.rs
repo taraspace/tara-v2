@@ -26,7 +26,7 @@ fn a_lake_over_bumpy_ground_stays_still() {
     for c in 0..f.h.len() {
         f.h[c] = (0.35 - f.bed[c]).max(0.0);
     }
-    assert!(f.h.iter().any(|h| *h == 0.0), "an island sticks out");
+    assert!(f.h.contains(&0.0), "an island sticks out");
     run(&mut f, 30);
     let fastest = f.hu.iter().chain(&f.hv).fold(0.0f64, |m, x| m.max(x.abs()));
     let level = (0..f.h.len())
@@ -71,8 +71,8 @@ fn a_dam_break_matches_the_exact_solutions_of_stoker_and_ritter() {
     let (n, dx, x0, t) = (800usize, 0.125f64, 50.0f64, 5.0f64);
     for hr in [0.1f64, 0.0] {
         let mut f = basin(n, 1, dx, t);
-        for i in 0..n {
-            f.h[i] = if (i as f64 + 0.5) * dx < x0 { 1.0 } else { hr };
+        for (i, h) in f.h.iter_mut().enumerate().take(n) {
+            *h = if (i as f64 + 0.5) * dx < x0 { 1.0 } else { hr };
         }
         let v0 = f.volume();
         run(&mut f, 1);
@@ -225,8 +225,8 @@ fn wind_piles_water_up_by_its_stress() {
     f.manning = Num::N(0.05);
     f.wind_speed = Num::N(u10);
     f.wind_dir = Num::N(0.0);
-    for c in 0..n {
-        f.h[c] = depth;
+    for h in f.h.iter_mut().take(n) {
+        *h = depth;
     }
     run(&mut f, 1440);
     let tau = RHO_AIR * wind_drag(u10) * u10 * u10;

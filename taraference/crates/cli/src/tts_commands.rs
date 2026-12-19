@@ -7,8 +7,8 @@ use std::io::Read;
 use std::path::PathBuf;
 use taraference_tts::{
     asr::{self, Asr, ASR_MODEL_DIR, ASR_MODEL_NAME, ASR_SAMPLE_RATE},
-    mms::{self, Mms, MMS_MODEL_DIR},
     missing_files,
+    mms::{self, Mms, MMS_MODEL_DIR},
     normalize::{normalize, Lexicon},
     write_wav_rate, Device, SynthOptions, Tts, DEFAULT_MODEL_DIR,
 };
@@ -119,14 +119,30 @@ pub fn run(args: Vec<String>) -> Result<()> {
         TtsCommand::Status { model_dir } => {
             let f5_dir = model_dir.unwrap_or_else(|| PathBuf::from(DEFAULT_MODEL_DIR));
             let engines = [
-                ("f5 ", "F5-Myanmar-TTS v2 (best quality, CC BY-NC)", f5_dir.clone(), missing_files(&f5_dir),
-                 format!("python tools/tts/export_f5_myanmar.py --out {}", f5_dir.display())),
-                ("mms", "MMS-TTS Burmese (fast, CPU ok, CC BY-NC)", PathBuf::from(MMS_MODEL_DIR),
-                 mms::missing_files(std::path::Path::new(MMS_MODEL_DIR)),
-                 "tarafer models pull mms-mya".to_string()),
-                ("asr", "myanmar_asr Burmese speech-to-text (Apache-2.0)", PathBuf::from(ASR_MODEL_DIR),
-                 asr::missing_files(std::path::Path::new(ASR_MODEL_DIR)),
-                 "python tools/stt/export_myanmar_asr.py".to_string()),
+                (
+                    "f5 ",
+                    "F5-Myanmar-TTS v2 (best quality, CC BY-NC)",
+                    f5_dir.clone(),
+                    missing_files(&f5_dir),
+                    format!(
+                        "python tools/tts/export_f5_myanmar.py --out {}",
+                        f5_dir.display()
+                    ),
+                ),
+                (
+                    "mms",
+                    "MMS-TTS Burmese (fast, CPU ok, CC BY-NC)",
+                    PathBuf::from(MMS_MODEL_DIR),
+                    mms::missing_files(std::path::Path::new(MMS_MODEL_DIR)),
+                    "tarafer models pull mms-mya".to_string(),
+                ),
+                (
+                    "asr",
+                    "myanmar_asr Burmese speech-to-text (Apache-2.0)",
+                    PathBuf::from(ASR_MODEL_DIR),
+                    asr::missing_files(std::path::Path::new(ASR_MODEL_DIR)),
+                    "python tools/stt/export_myanmar_asr.py".to_string(),
+                ),
             ];
             let mut ready = 0;
             for (id, name, dir, missing, hint) in &engines {
@@ -148,16 +164,30 @@ pub fn run(args: Vec<String>) -> Result<()> {
             eprintln!("        | tarafer speech transcribe hello.wav");
         }
         TtsCommand::Live { port, model_dir } => live_server(port, model_dir)?,
-        TtsCommand::Transcribe { audio, model, lang: _, model_dir, device: _, syllables: _, output } if model == "raj" => {
+        TtsCommand::Transcribe {
+            audio,
+            model,
+            lang: _,
+            model_dir,
+            device: _,
+            syllables: _,
+            output,
+        } if model == "raj" => {
             let dir = model_dir.unwrap_or_else(|| PathBuf::from("models/stt/raj-0.6b"));
             let (gguf, mmproj) = raj_files(&dir)?;
             let samples = asr::read_audio(&audio)?;
             let r = taraference_core::rajasr::transcribe(&gguf, &mmproj, &samples, 512)?;
             println!("{}", r.text);
             if let Some(path) = &output {
-                std::fs::write(path, format!("{}
-", r.text))
-                    .map_err(|e| anyhow::anyhow!("write {}: {e}", path.display()))?;
+                std::fs::write(
+                    path,
+                    format!(
+                        "{}
+",
+                        r.text
+                    ),
+                )
+                .map_err(|e| anyhow::anyhow!("write {}: {e}", path.display()))?;
             }
             eprintln!(
                 "done   | Raj (Q8_0, CUDA) | lang={} | {:.1} s audio -> {} audio tok -> {} text tok | mel {:.0} ms, encode {:.0} ms, prefill {:.0} ms, decode {:.0} ms ({:.1} tok/s)",
@@ -165,13 +195,28 @@ pub fn run(args: Vec<String>) -> Result<()> {
                 r.text_tokens as f64 / (r.decode_ms / 1000.0).max(1e-9)
             );
         }
-        TtsCommand::Transcribe { audio, model: _, lang: _, model_dir, device, syllables, output } => {
+        TtsCommand::Transcribe {
+            audio,
+            model: _,
+            lang: _,
+            model_dir,
+            device,
+            syllables,
+            output,
+        } => {
             let dir = model_dir.unwrap_or_else(|| PathBuf::from(ASR_MODEL_DIR));
             let mut engine = Asr::load(&dir, device)?;
-            eprintln!("model  | {ASR_MODEL_NAME} on {} ({:.0} ms load)", engine.device, engine.load_ms);
+            eprintln!(
+                "model  | {ASR_MODEL_NAME} on {} ({:.0} ms load)",
+                engine.device, engine.load_ms
+            );
             let samples = asr::read_audio(&audio)?;
             let result = engine.transcribe(&samples)?;
-            let text = if syllables { result.syllables.join(" ") } else { result.text() };
+            let text = if syllables {
+                result.syllables.join(" ")
+            } else {
+                result.text()
+            };
             println!("{text}");
             if let Some(path) = &output {
                 std::fs::write(path, format!("{text}\n"))
@@ -221,7 +266,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
             if engine == "f5" && (steps == 0 || steps > 128) {
                 bail!("--steps must be between 1 and 128");
             }
-            if output.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase)
+            if output
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
                 != Some("wav".into())
             {
                 bail!("output must be a .wav file");
@@ -241,23 +289,39 @@ pub fn run(args: Vec<String>) -> Result<()> {
                     );
                 }
                 if n.dropped_symbols > 0 {
-                    eprintln!("note   | removed {} emoji/symbol character(s)", n.dropped_symbols);
+                    eprintln!(
+                        "note   | removed {} emoji/symbol character(s)",
+                        n.dropped_symbols
+                    );
                 }
                 if n.text.trim().is_empty() {
                     bail!("nothing speakable left after cleanup (is the text Burmese?)");
                 }
                 n.text
             };
-            let options = SynthOptions { steps, cfg, speed, seed, ref_audio, ref_text };
+            let options = SynthOptions {
+                steps,
+                cfg,
+                speed,
+                seed,
+                ref_audio,
+                ref_text,
+            };
             let result = if engine == "mms" {
                 let dir = model_dir.unwrap_or_else(|| PathBuf::from(MMS_MODEL_DIR));
                 let mut tts = Mms::load(&dir, device)?;
-                eprintln!("model  | MMS-TTS Burmese (VITS) on {} ({:.0} ms load)", tts.device, tts.load_ms);
+                eprintln!(
+                    "model  | MMS-TTS Burmese (VITS) on {} ({:.0} ms load)",
+                    tts.device, tts.load_ms
+                );
                 tts.synthesize(&text, &options)?
             } else {
                 let dir = model_dir.unwrap_or_else(|| PathBuf::from(DEFAULT_MODEL_DIR));
                 let mut tts = Tts::load(&dir, device)?;
-                eprintln!("model  | F5-Myanmar-TTS on {} ({:.0} ms load)", tts.device, tts.load_ms);
+                eprintln!(
+                    "model  | F5-Myanmar-TTS on {} ({:.0} ms load)",
+                    tts.device, tts.load_ms
+                );
                 tts.synthesize(&text, &options)?
             };
             write_wav_rate(&output, &result.samples, result.sample_rate)?;
@@ -267,7 +331,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
                 result.chunks,
                 result.synth_ms / 1000.0,
                 result.synth_ms / 1000.0 / result.seconds().max(1e-6),
-                if engine == "f5" { format!(" | {steps} steps") } else { String::new() }
+                if engine == "f5" {
+                    format!(" | {steps} steps")
+                } else {
+                    String::new()
+                }
             );
             eprintln!("output | {}", output.display());
         }
@@ -301,7 +369,15 @@ fn bench_row(
     for _ in 0..runs {
         warm = warm.min(run()?.0);
     }
-    Ok(BenchRow { task, model, device, load_s: load_ms / 1e3, first_s: first / 1e3, warm_s: warm / 1e3, audio_s })
+    Ok(BenchRow {
+        task,
+        model,
+        device,
+        load_s: load_ms / 1e3,
+        first_s: first / 1e3,
+        warm_s: warm / 1e3,
+        audio_s,
+    })
 }
 
 /// `tarafer bench speech`: load, first run, best warm run and RTF for every installed engine.
@@ -309,7 +385,10 @@ fn bench_row(
 pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) -> Result<()> {
     use std::path::Path;
     let runs = runs.max(1);
-    let options = SynthOptions { steps, ..SynthOptions::default() };
+    let options = SynthOptions {
+        steps,
+        ..SynthOptions::default()
+    };
     let text = normalize(BENCH_TEXT, &Lexicon::default()).text;
     let mut rows = Vec::new();
     let mut spoken: Option<(Vec<f32>, String)> = None;
@@ -317,24 +396,41 @@ pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) 
     if mms::missing_files(Path::new(MMS_MODEL_DIR)).is_empty() {
         let mut tts = Mms::load(Path::new(MMS_MODEL_DIR), device)?;
         let name = "MMS-TTS Burmese (facebook/mms-tts-mya, VITS ONNX)".to_string();
-        rows.push(bench_row("tts", name, tts.device, tts.load_ms, runs, || {
-            let result = tts.synthesize(&text, &options)?;
-            let timing = (result.synth_ms, result.seconds());
-            let samples = asr::resample(&result.samples, result.sample_rate, ASR_SAMPLE_RATE);
-            spoken = Some((samples, "the benchmark sentence spoken by MMS-TTS".into()));
-            Ok(timing)
-        })?);
+        rows.push(bench_row(
+            "tts",
+            name,
+            tts.device,
+            tts.load_ms,
+            runs,
+            || {
+                let result = tts.synthesize(&text, &options)?;
+                let timing = (result.synth_ms, result.seconds());
+                let samples = asr::resample(&result.samples, result.sample_rate, ASR_SAMPLE_RATE);
+                spoken = Some((samples, "the benchmark sentence spoken by MMS-TTS".into()));
+                Ok(timing)
+            },
+        )?);
     }
     if missing_files(Path::new(DEFAULT_MODEL_DIR)).is_empty() {
         let mut tts = Tts::load(Path::new(DEFAULT_MODEL_DIR), device)?;
         let name = format!("F5-Myanmar-TTS v2 (ONNX, {steps} steps)");
-        rows.push(bench_row("tts", name, tts.device, tts.load_ms, runs, || {
-            let result = tts.synthesize(&text, &options)?;
-            let timing = (result.synth_ms, result.seconds());
-            let samples = asr::resample(&result.samples, result.sample_rate, ASR_SAMPLE_RATE);
-            spoken = Some((samples, "the benchmark sentence spoken by F5-Myanmar-TTS".into()));
-            Ok(timing)
-        })?);
+        rows.push(bench_row(
+            "tts",
+            name,
+            tts.device,
+            tts.load_ms,
+            runs,
+            || {
+                let result = tts.synthesize(&text, &options)?;
+                let timing = (result.synth_ms, result.seconds());
+                let samples = asr::resample(&result.samples, result.sample_rate, ASR_SAMPLE_RATE);
+                spoken = Some((
+                    samples,
+                    "the benchmark sentence spoken by F5-Myanmar-TTS".into(),
+                ));
+                Ok(timing)
+            },
+        )?);
     }
     // The native engine reads the safetensors checkpoints, not the ONNX graphs.
     #[cfg(feature = "wgpu")]
@@ -344,10 +440,17 @@ pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) 
     {
         let mut tts = Tts::load(Path::new(DEFAULT_MODEL_DIR), Device::Wgpu)?;
         let name = format!("F5-Myanmar-TTS v2 (native wgpu, {steps} steps)");
-        rows.push(bench_row("tts", name, tts.device, tts.load_ms, runs, || {
-            let result = tts.synthesize(&text, &options)?;
-            Ok((result.synth_ms, result.seconds()))
-        })?);
+        rows.push(bench_row(
+            "tts",
+            name,
+            tts.device,
+            tts.load_ms,
+            runs,
+            || {
+                let result = tts.synthesize(&text, &options)?;
+                Ok((result.synth_ms, result.seconds()))
+            },
+        )?);
     }
     let mut transcript = None;
     if asr::missing_files(Path::new(ASR_MODEL_DIR)).is_empty() {
@@ -356,15 +459,24 @@ pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) 
             None => spoken.take(),
         };
         match input {
-            None => eprintln!("skip   | speech-to-text needs --audio FILE or an installed TTS engine"),
+            None => {
+                eprintln!("skip   | speech-to-text needs --audio FILE or an installed TTS engine")
+            }
             Some((samples, source)) => {
                 let mut engine = Asr::load(Path::new(ASR_MODEL_DIR), device)?;
-                rows.push(bench_row("stt", ASR_MODEL_NAME.into(), engine.device, engine.load_ms, runs, || {
-                    let result = engine.transcribe(&samples)?;
-                    let timing = (result.run_ms, result.audio_seconds);
-                    transcript = Some(result.text());
-                    Ok(timing)
-                })?);
+                rows.push(bench_row(
+                    "stt",
+                    ASR_MODEL_NAME.into(),
+                    engine.device,
+                    engine.load_ms,
+                    runs,
+                    || {
+                        let result = engine.transcribe(&samples)?;
+                        let timing = (result.run_ms, result.audio_seconds);
+                        transcript = Some(result.text());
+                        Ok(timing)
+                    },
+                )?);
                 transcript = transcript.map(|text| format!("{text}\nstt input| {source}"));
             }
         }
@@ -372,7 +484,9 @@ pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) 
     if rows.is_empty() {
         bail!("no speech engine installed; see `tarafer speech status`");
     }
-    println!("tarafer bench speech | best of {runs} warm run(s) | RTF = warm run time / audio time");
+    println!(
+        "tarafer bench speech | best of {runs} warm run(s) | RTF = warm run time / audio time"
+    );
     println!(
         "{:<4} {:<50} {:<9} {:>6} {:>7} {:>7} {:>7} {:>6}",
         "task", "model", "device", "load s", "first s", "warm s", "audio s", "RTF"
@@ -380,7 +494,13 @@ pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) 
     for r in &rows {
         println!(
             "{:<4} {:<50} {:<9} {:>6.2} {:>7.2} {:>7.3} {:>7.1} {:>6.3}",
-            r.task, r.model, r.device, r.load_s, r.first_s, r.warm_s, r.audio_s,
+            r.task,
+            r.model,
+            r.device,
+            r.load_s,
+            r.first_s,
+            r.warm_s,
+            r.audio_s,
             r.warm_s / r.audio_s.max(1e-6)
         );
     }
@@ -392,7 +512,13 @@ pub fn bench(device: Device, runs: usize, steps: usize, audio: Option<PathBuf>) 
 }
 
 fn live_server(port: u16, dir: PathBuf) -> Result<()> {
-    use axum::{body::Bytes, extract::State, http::StatusCode, routing::{get, post}, Json, Router};
+    use axum::{
+        body::Bytes,
+        extract::State,
+        http::StatusCode,
+        routing::{get, post},
+        Json, Router,
+    };
     use std::sync::mpsc;
     use tokio::sync::oneshot;
 
@@ -413,14 +539,17 @@ fn live_server(port: u16, dir: PathBuf) -> Result<()> {
             }
         };
         while let Ok((samples, reply)) = rx.recv() {
-            let out = session.transcribe(&samples, 512).map_err(|e| format!("{e:#}")).map(|r| {
-                serde_json::json!({
-                    "text": r.text, "language": r.language, "audio_s": r.audio_seconds,
-                    "mel_ms": r.mel_ms, "encode_ms": r.encode_ms, "prefill_ms": r.prefill_ms,
-                    "decode_ms": r.decode_ms, "text_tokens": r.text_tokens,
-                    "total_ms": r.mel_ms + r.encode_ms + r.prefill_ms + r.decode_ms,
-                })
-            });
+            let out = session
+                .transcribe(&samples, 512)
+                .map_err(|e| format!("{e:#}"))
+                .map(|r| {
+                    serde_json::json!({
+                        "text": r.text, "language": r.language, "audio_s": r.audio_seconds,
+                        "mel_ms": r.mel_ms, "encode_ms": r.encode_ms, "prefill_ms": r.prefill_ms,
+                        "decode_ms": r.decode_ms, "text_tokens": r.text_tokens,
+                        "total_ms": r.mel_ms + r.encode_ms + r.prefill_ms + r.decode_ms,
+                    })
+                });
             let _ = reply.send(out);
         }
     });
@@ -432,13 +561,15 @@ fn live_server(port: u16, dir: PathBuf) -> Result<()> {
     let tx = std::sync::Mutex::new(tx);
     let state = std::sync::Arc::new(tx);
 
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
     rt.block_on(async move {
         async fn transcribe(
             State(tx): State<std::sync::Arc<std::sync::Mutex<mpsc::Sender<Job>>>>,
             body: Bytes,
         ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-            let samples: Vec<f32> = body.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let samples: Vec<f32> = body.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             let (rtx, rrx) = oneshot::channel();
             tx.lock().unwrap().send((samples, rtx)).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
             match rrx.await {
@@ -463,13 +594,23 @@ fn live_server(port: u16, dir: PathBuf) -> Result<()> {
 /// Find the decoder GGUF and its `mmproj-*.gguf` audio encoder inside a Raj model directory.
 fn raj_files(dir: &std::path::Path) -> Result<(PathBuf, PathBuf)> {
     let (mut model, mut mmproj) = (None, None);
-    for entry in std::fs::read_dir(dir).map_err(|e| anyhow::anyhow!("read {}: {e}", dir.display()))? {
+    for entry in
+        std::fs::read_dir(dir).map_err(|e| anyhow::anyhow!("read {}: {e}", dir.display()))?
+    {
         let path = entry?.path();
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
         if !name.ends_with(".gguf") {
             continue;
         }
-        if name.starts_with("mmproj") { mmproj = Some(path) } else { model = Some(path) }
+        if name.starts_with("mmproj") {
+            mmproj = Some(path)
+        } else {
+            model = Some(path)
+        }
     }
     match (model, mmproj) {
         (Some(a), Some(b)) => Ok((a, b)),

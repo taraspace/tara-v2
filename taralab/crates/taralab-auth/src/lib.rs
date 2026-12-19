@@ -288,7 +288,7 @@ mod tests {
                             .to_lowercase()
                             .split("content-length:")
                             .nth(1)
-                            .and_then(|r| r.trim().split_whitespace().next().and_then(|v| v.parse::<usize>().ok()))
+                            .and_then(|r| r.split_whitespace().next().and_then(|v| v.parse::<usize>().ok()))
                             .unwrap_or(0);
                         if got.len() >= at + 4 + want {
                             break;

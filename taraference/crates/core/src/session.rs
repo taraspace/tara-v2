@@ -356,13 +356,7 @@ impl<'a> Session<'a> {
         }
         self.primed = true;
         self.history.clear();
-        self.generate_token_ids(
-            ids,
-            cached_prompt_tokens,
-            tokenize_ms,
-            true,
-            on_token,
-        )
+        self.generate_token_ids(ids, cached_prompt_tokens, tokenize_ms, true, on_token)
     }
 
     fn generate_with<F>(&mut self, prompt: &str, first: bool, on_token: F) -> Result<TurnStats>
@@ -401,7 +395,7 @@ impl<'a> Session<'a> {
         let greedy = self
             .model
             .forward_greedy(&ids[cached_prompt_tokens..], self.cache)?;
-        self.history.extend_from_slice(&ids);
+        self.history.extend_from_slice(ids);
         let mut next = self.choose_next(greedy)?;
         let prefill_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let ttft_ms = tokenize_ms + wall.elapsed().as_secs_f64() * 1000.0;

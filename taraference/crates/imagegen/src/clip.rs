@@ -38,7 +38,8 @@ fn byte_chars() -> [char; 256] {
 
 impl ClipTokenizer {
     pub fn load(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
         let json: serde_json::Value = serde_json::from_str(&text)?;
         let model = &json["model"];
         let vocab = model["vocab"]
@@ -48,7 +49,12 @@ impl ClipTokenizer {
             .map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0) as i32))
             .collect();
         let mut ranks = HashMap::new();
-        for (i, m) in model["merges"].as_array().ok_or_else(|| anyhow!("no merges"))?.iter().enumerate() {
+        for (i, m) in model["merges"]
+            .as_array()
+            .ok_or_else(|| anyhow!("no merges"))?
+            .iter()
+            .enumerate()
+        {
             let (a, b) = match m {
                 serde_json::Value::Array(p) => (
                     p[0].as_str().unwrap_or("").to_string(),
@@ -63,7 +69,12 @@ impl ClipTokenizer {
             ranks.insert((a, b), i);
         }
         let split = Regex::new(r"'s|'t|'re|'ve|'m|'ll|'d|\p{L}+|\p{N}|[^\s\p{L}\p{N}]+")?;
-        Ok(Self { vocab, ranks, split, byte_char: byte_chars() })
+        Ok(Self {
+            vocab,
+            ranks,
+            split,
+            byte_char: byte_chars(),
+        })
     }
 
     fn bpe(&self, word: &str) -> Vec<String> {
@@ -98,7 +109,11 @@ impl ClipTokenizer {
             .to_lowercase();
         let mut ids = vec![BOS];
         for m in self.split.find_iter(&normalized) {
-            let mapped: String = m.as_str().bytes().map(|b| self.byte_char[b as usize]).collect();
+            let mapped: String = m
+                .as_str()
+                .bytes()
+                .map(|b| self.byte_char[b as usize])
+                .collect();
             for piece in self.bpe(&mapped) {
                 ids.push(self.vocab.get(&piece).copied().unwrap_or(EOS));
             }

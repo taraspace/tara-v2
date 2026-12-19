@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 use taraference_background_removal::{default_model_path, remove_background, Device, MODEL_FILE};
 
 #[derive(Debug, Parser)]
-#[command(name = "tarafer image", about = "Local image tools (text-to-image, background removal)")]
+#[command(
+    name = "tarafer image",
+    about = "Local image tools (text-to-image, background removal)"
+)]
 struct ImageCli {
     #[command(subcommand)]
     command: ImageCommand,
@@ -69,7 +72,14 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let cli = ImageCli::parse_from(args);
 
     match cli.command {
-        ImageCommand::Gen { prompt, output, seed, model_dir, device, fast } => {
+        ImageCommand::Gen {
+            prompt,
+            output,
+            seed,
+            model_dir,
+            device,
+            fast,
+        } => {
             let seed = seed.unwrap_or_else(|| {
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -105,7 +115,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
             };
             let model = model.unwrap_or_else(|| default_model_path(Path::new("models")));
             if !model.is_file() {
-                bail!("model not installed: {}. Run: tarafer models pull birefnet-lite", model.display());
+                bail!(
+                    "model not installed: {}. Run: tarafer models pull birefnet-lite",
+                    model.display()
+                );
             }
             eprintln!("input  | {}", input.display());
             eprintln!("model  | {} ({MODEL_FILE})", model.display());

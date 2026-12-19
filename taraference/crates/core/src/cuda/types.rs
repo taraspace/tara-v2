@@ -18,6 +18,7 @@ pub enum WType {
     /// GGML Q4_0 (18 B / 32 vals) — column-major [n_cols][n_blocks][18].
     Q4_0,
     /// Q4_0 block-major [n_blocks][n_cols][18] for coalesced multi-col expert GEMV.
+    #[allow(non_camel_case_types)]
     Q4_0_BM,
     /// Decode-optimized: Q4_0 expanded to f16 column-major (2 B/elem) at load.
     F16,
@@ -121,6 +122,7 @@ pub struct GpuLayer {
     pub ffn: LayerFfn,
 }
 
+#[allow(dead_code)] // some kernels are loaded for paths not wired yet
 pub struct Kernels {
     pub quantize_q8: CudaFunction,
     pub gemv_q4: CudaFunction,

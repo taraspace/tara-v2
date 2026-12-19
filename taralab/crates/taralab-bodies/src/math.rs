@@ -56,14 +56,9 @@ pub struct Q {
     pub z: f64,
 }
 
-impl Q {
-    pub const ID: Q = Q {
-        w: 1.0,
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-    };
-    pub fn mul(self, o: Q) -> Q {
+impl Mul for Q {
+    type Output = Q;
+    fn mul(self, o: Q) -> Q {
         Q {
             w: self.w * o.w - self.x * o.x - self.y * o.y - self.z * o.z,
             x: self.w * o.x + self.x * o.w + self.y * o.z - self.z * o.y,
@@ -71,6 +66,15 @@ impl Q {
             z: self.w * o.z + self.x * o.y - self.y * o.x + self.z * o.w,
         }
     }
+}
+
+impl Q {
+    pub const ID: Q = Q {
+        w: 1.0,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+    };
     pub fn conj(self) -> Q {
         Q {
             w: self.w,

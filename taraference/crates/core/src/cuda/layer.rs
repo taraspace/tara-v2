@@ -51,7 +51,7 @@ fn decode_should_skip_ffn(layer: usize, n_layer: usize) -> bool {
         return false;
     };
     if let Ok(stride) = spec.parse::<usize>() {
-        return stride >= 2 && (layer + 1) % stride == 0;
+        return stride >= 2 && (layer + 1).is_multiple_of(stride);
     }
     if let Some(count) = spec
         .strip_prefix("middle:")
@@ -432,7 +432,7 @@ impl CudaModel {
             let q_norm = full.attn_q_norm.as_ref();
             let k_norm = full.attn_k_norm.as_ref();
             let use_rope = (self.cfg.no_rope_layer_interval == 0
-                || (li + 1) % self.cfg.no_rope_layer_interval != 0)
+                || !(li + 1).is_multiple_of(self.cfg.no_rope_layer_interval))
                 && !flag_no_rope();
             let force_full_rope = flag_full_rope();
             let partial =
@@ -955,7 +955,7 @@ impl CudaModel {
                     .arg(&kernel)
                     .arg(&d.n_tok)
                     .launch(LaunchConfig {
-                        grid_dim: ((lin.conv_channels as u32 + 255) / 256, 1, 1),
+                        grid_dim: ((lin.conv_channels as u32).div_ceil(256), 1, 1),
                         block_dim: (256, 1, 1),
                         shared_mem_bytes: 0,
                     })?;
@@ -1019,7 +1019,7 @@ impl CudaModel {
                         .arg(&conv_ch)
                         .arg(&kernel)
                         .launch(LaunchConfig {
-                            grid_dim: ((lin.conv_channels as u32 + 255) / 256, 1, 1),
+                            grid_dim: ((lin.conv_channels as u32).div_ceil(256), 1, 1),
                             block_dim: (256, 1, 1),
                             shared_mem_bytes: 0,
                         })?;
@@ -1089,7 +1089,7 @@ impl CudaModel {
                         .arg(&kernel)
                         .arg(&d.n_tok)
                         .launch(LaunchConfig {
-                            grid_dim: ((lin.conv_channels as u32 + 255) / 256, 1, 1),
+                            grid_dim: ((lin.conv_channels as u32).div_ceil(256), 1, 1),
                             block_dim: (256, 1, 1),
                             shared_mem_bytes: 0,
                         })?;
@@ -1689,10 +1689,7 @@ impl CudaModel {
         // models keep their full expert slabs and skip this host round-trip.
         if self.out_of_core.is_some() {
             let routed = self.stream.clone_dtoh(&self.moe_idx)?;
-            let selected: Vec<usize> = routed[..top_k]
-                .iter()
-                .map(|&e| e as usize)
-                .collect();
+            let selected: Vec<usize> = routed[..top_k].iter().map(|&e| e as usize).collect();
             self.prepare_out_of_core_experts(li, &selected)?;
             let slots: Vec<i32> = (0..top_k as i32).collect();
             self.stream.memcpy_htod(&slots, &mut self.moe_idx)?;
@@ -1715,8 +1712,7 @@ impl CudaModel {
         // staging in smem is amortized. Four columns/CTA measured best on sm_86 for
         // the 100M-active flagship shape; eight slightly reduces occupancy.
         // Tall K: fewer warps still fill SMs. Override with TARAFER_GEMV_WARPS.
-        let n_blocks_gate = (d.n_embd_u / 32).max(1);
-        let default_warps = if n_blocks_gate < 32 { 4u32 } else { 4u32 };
+        let default_warps = 4u32;
         let warps = std::env::var("TARAFER_MOE_WARPS")
             .or_else(|_| std::env::var("TARAFER_GEMV_WARPS"))
             .ok()
@@ -1724,8 +1720,8 @@ impl CudaModel {
             .filter(|&w: &u32| (1..=32).contains(&w))
             .unwrap_or(default_warps);
         let threads = warps * 32;
-        let grid_gate = ((expert_ff as u32) + warps - 1) / warps;
-        let grid_down = ((d.n_embd_u as u32) + warps - 1) / warps;
+        let grid_gate = (expert_ff as u32).div_ceil(warps);
+        let grid_down = (d.n_embd_u as u32).div_ceil(warps);
         // Activation staging smem for classic Q4 expert kernels (xq + scales).
         let gate_act_smem = {
             let n = d.n_embd_u;
@@ -1762,8 +1758,8 @@ impl CudaModel {
             if use_q4_bm {
                 // Block-major Q4: one thread per output column (coalesced across j for fixed bi).
                 let bm_threads = 128u32;
-                let bm_grid_gate = (expert_ff as u32 + bm_threads - 1) / bm_threads;
-                let bm_grid_down = (d.n_embd_u as u32 + bm_threads - 1) / bm_threads;
+                let bm_grid_gate = (expert_ff as u32).div_ceil(bm_threads);
+                let bm_grid_down = (d.n_embd_u as u32).div_ceil(bm_threads);
                 unsafe {
                     self.stream
                         .launch_builder(&self.k.gemv_q4_0_bm_expert_gate_up)

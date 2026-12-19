@@ -20,7 +20,12 @@ fn q6_scale_repack_preserves_payload_and_exact_coefficients() -> Result<()> {
         }
     }
     let packed = repack_q6_scales(&raw)?;
-    for (source, dest) in raw.chunks_exact(210).zip(packed.chunks_exact(256)) {
+    for (source, dest) in raw
+        .as_chunks::<210>()
+        .0
+        .iter()
+        .zip(packed.as_chunks::<256>().0)
+    {
         assert_eq!(&source[..192], &dest[..192]);
         let d = f16_to_f32(u16::from_le_bytes([source[208], source[209]])) as f64;
         for i in 0..16 {
@@ -40,8 +45,10 @@ fn reference(kind: u32, data: &[u8]) -> Vec<f32> {
     let half = |i| f16_to_f32(u16::from_le_bytes([data[i], data[i + 1]]));
     if kind == 0 {
         return data
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
     }
     if kind == 1 {
@@ -258,7 +265,7 @@ fn packed_weight_unpack_and_gemv_match_cpu() -> Result<()> {
         eprintln!("packing + GEMV kind {kind}: pass");
         if kind == 12 {
             let mut up_data = data.clone();
-            for block in up_data.chunks_exact_mut(144) {
+            for block in up_data.as_chunks_mut::<144>().0 {
                 for v in &mut block[16..] {
                     *v ^= 0xa5;
                 }

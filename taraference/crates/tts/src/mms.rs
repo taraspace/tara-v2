@@ -18,7 +18,11 @@ const MODEL_FILE: &str = "model.onnx";
 const TOKENS_FILE: &str = "tokens.txt";
 
 pub fn missing_files(dir: &Path) -> Vec<PathBuf> {
-    [MODEL_FILE, TOKENS_FILE].map(|f| dir.join(f)).into_iter().filter(|p| !p.is_file()).collect()
+    [MODEL_FILE, TOKENS_FILE]
+        .map(|f| dir.join(f))
+        .into_iter()
+        .filter(|p| !p.is_file())
+        .collect()
 }
 
 pub struct Mms {
@@ -43,7 +47,9 @@ impl Mms {
             let line = line.strip_suffix('\r').unwrap_or(line);
             if let Some((ch, id)) = line.rsplit_once(' ') {
                 let mut chars = ch.chars();
-                if let (Some(c), None, Ok(id)) = (chars.next(), chars.next(), id.trim().parse::<i64>()) {
+                if let (Some(c), None, Ok(id)) =
+                    (chars.next(), chars.next(), id.trim().parse::<i64>())
+                {
                     vocab.insert(c, id);
                 }
             }
@@ -51,7 +57,12 @@ impl Mms {
         if vocab.is_empty() {
             bail!("tokens.txt has no usable entries");
         }
-        Ok(Self { session, vocab, device, load_ms: started.elapsed().as_secs_f64() * 1000.0 })
+        Ok(Self {
+            session,
+            vocab,
+            device,
+            load_ms: started.elapsed().as_secs_f64() * 1000.0,
+        })
     }
 
     fn encode(&self, text: &str) -> Vec<i64> {
@@ -69,7 +80,7 @@ impl Mms {
     pub fn synthesize(&mut self, text: &str, opts: &SynthOptions) -> Result<SynthResult> {
         let started = Instant::now();
         let sentences: Vec<&str> = text
-            .split(|c| c == '။' || c == '\n')
+            .split(['။', '\n'])
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .collect();

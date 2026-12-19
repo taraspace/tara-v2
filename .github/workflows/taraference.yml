@@ -4,9 +4,9 @@ name: Taraference
 on:
   push:
     branches: [main]
-    paths: ["taraference/**", ".github/workflows/taraference.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["taraference/**", ".github/workflows/taraference.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
   pull_request:
-    paths: ["taraference/**", ".github/workflows/taraference.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["taraference/**", ".github/workflows/taraference.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
 
 permissions:
   contents: read

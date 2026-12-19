@@ -125,7 +125,8 @@ jobs:
             if [ -e "$file" ]; then touch -h -d "$stamp" "$file"; fi
             if [ -d "$(dirname "$file")" ]; then touch -d "$stamp" "$(dirname "$file")"; fi
           done
-      - run: rustup component add rustfmt clippy
+      # The Rust in rust-toolchain.toml, with rustfmt and clippy.
+      - run: rustup toolchain install
       - run: cargo fmt --all --check
       # A cold cache cannot build in 3 minutes. Stopping early fails the job but leaves time to save what was built,
       # so the next run starts further on; once the cache is warm this finishes well inside the limit.
@@ -212,6 +213,8 @@ jobs:
           else
             date_all "$changed" "@$(date +%s)"
           fi
+      # The Rust in rust-toolchain.toml, with rustfmt and clippy.
+      - run: rustup toolchain install
       # Built first, stopping in time to save what was built: after a change every crate uses (a migration), the
       # whole build may not fit one run, and each run that runs out of time leaves the next one less to do.
       - id: build

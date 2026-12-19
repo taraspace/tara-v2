@@ -803,7 +803,7 @@ pub fn run_script_report(script: &str, seed: u64, ticks: u64, expects: &[String]
     let samples = 60u64.min(ticks.max(1));
     let every = (ticks / samples).max(1);
     let mut series: std::collections::BTreeMap<String, Vec<[f64; 2]>> = Default::default();
-    let mut sample = |sim: &Simulation, series: &mut std::collections::BTreeMap<String, Vec<[f64; 2]>>| {
+    let sample = |sim: &Simulation, series: &mut std::collections::BTreeMap<String, Vec<[f64; 2]>>| {
         let tick = sim.world().clock.tick as f64;
         for (k, v) in sim.collect_metrics() {
             series.entry(k).or_default().push([tick, v]);

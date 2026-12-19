@@ -3,9 +3,9 @@ name: RingOS
 on:
   push:
     branches: [main]
-    paths: ["ringos/**", ".github/workflows/ringos.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["ringos/**", ".github/workflows/ringos.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
   pull_request:
-    paths: ["ringos/**", ".github/workflows/ringos.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["ringos/**", ".github/workflows/ringos.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
 
 concurrency: ringos-${{ github.ref }}
 
