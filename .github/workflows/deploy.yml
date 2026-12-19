@@ -40,7 +40,7 @@ jobs:
   changes:
     # Only a CI run on a push that passed; the weekly scheduled CI run never deploys.
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 2
     outputs:
       core: ${{ steps.diff.outputs.core }}
@@ -49,7 +49,7 @@ jobs:
       hq: ${{ steps.diff.outputs.hq }}
       deploy: ${{ steps.diff.outputs.deploy }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with: { fetch-depth: 0, ref: "${{ env.SHA }}" }
       - id: diff
         env:
@@ -89,7 +89,7 @@ jobs:
   image:
     needs: changes
     if: needs.changes.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 40
     strategy:
       matrix:
@@ -103,7 +103,8 @@ jobs:
           - name: hq
             file: deploy/web.Dockerfile
     steps:
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Setup Blacksmith Builder
+        uses: useblacksmith/setup-docker-builder@v1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -115,10 +116,10 @@ jobs:
         if: needs.changes.outputs[matrix.name] != 'true'
         continue-on-error: true
         run: docker buildx imagetools create -t "$REGISTRY/${{ matrix.name }}:$SHA" "$REGISTRY/${{ matrix.name }}:beta"
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
         with: { ref: "${{ env.SHA }}" }
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      - uses: useblacksmith/build-push-action@v2
         if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
         with:
           context: .
@@ -131,20 +132,18 @@ jobs:
           build-args: |
             APP=${{ matrix.name == 'hq' && 'hq' || 'web' }}
             NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
   server:
     needs: [changes, image]
     if: needs.changes.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     environment: beta
     # Secrets reach the scripts as environment variables, never written into their text.
     env:
       TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with: { ref: "${{ env.SHA }}" }
       - name: SSH key
         env:
