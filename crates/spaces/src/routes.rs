@@ -275,6 +275,14 @@ async fn upload(
         .map_err(|_| bad("A file is at most 20 MB"))?;
     let file = app.add_file(&space, who, id, &query.name, &body, None).await?;
     tracing::info!(space = %space.id, file = %file.id, account = %id, size = file.size, state = file.state, "space file added");
+    if let Some(team) = &app.team {
+        // Ids only: the file's name is the uploader's words, and an agent reads this.
+        let by = if id == space.owner { "you" } else { "someone you let in" };
+        let detail = format!("A file was uploaded to your Space by {by} (Space id {}, file id {}).", space.id, file.id);
+        if let Err(error) = team.emit(space.owner, "spaces.upload", &file.id.to_string(), &detail).await {
+            tracing::warn!(space = %space.id, file = %file.id, error = %error.1, "team event not sent");
+        }
+    }
     Ok((StatusCode::CREATED, Json(app.shown(&space, who, Some(id), &file))))
 }
 

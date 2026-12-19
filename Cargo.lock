@@ -3430,7 +3430,9 @@ dependencies = [
  "tara-db",
  "tara-people",
  "tara-realtime",
+ "tara-team",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -4050,6 +4052,7 @@ dependencies = [
  "sqlx",
  "tara-auth",
  "tara-db",
+ "tara-team",
  "tokio",
  "tower",
  "tracing",

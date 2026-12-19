@@ -257,7 +257,7 @@ impl Team {
         }
         let Some(agent) = sqlx::query(
             "SELECT a.chat_id, a.name, a.brief, a.model, a.enabled, a.deleted_at IS NOT NULL AS removed, a.trigger_kind, a.cron, a.zone,
-                    a.topic, to_char(j.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI \"UTC\"') AS due,
+                    a.topic, j.detail, to_char(j.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI \"UTC\"') AS due,
                     EXISTS (SELECT 1 FROM core.team_job o WHERE o.agent_id = a.id AND o.id <> j.id AND o.status = 'started') AS busy,
                     (SELECT count(*) FROM core.team_job d WHERE d.agent_id = a.id AND d.started_at > now() - interval '1 day') AS today
              FROM core.team_job j JOIN core.team_agent a ON a.id = j.agent_id WHERE j.id = $1",
@@ -292,12 +292,18 @@ impl Team {
             "every" | "once" => format!("due {due}"),
             _ => format!("event {}", agent.get::<String, _>("topic")),
         };
+        let mut text = format!("Run of your TaraTeam agent \"{name}\" ({why}).");
+        if let Some(detail) = agent.get::<Option<String>, _>("detail") {
+            text.push_str(&format!("\nWhat happened: {detail}"));
+        }
+        text.push_str("\n\n");
+        text.push_str(&agent.get::<String, _>("brief"));
         let start = Start {
             account: job.account,
             chat: agent.get("chat_id"),
             turn: job.id,
             model: agent.get("model"),
-            text: format!("Run of your TaraTeam agent \"{name}\" ({why}).\n\n{}", agent.get::<String, _>("brief")),
+            text,
         };
         runner.start(&start).await?;
         Ok(Outcome::Started)
@@ -451,20 +457,25 @@ impl Team {
     }
 
     /// Queues a run of each of the account's agents that listen to `topic`. `key` names the event, so emitting it
-    /// again queues nothing more. Returns how many runs were queued.
-    pub async fn emit(&self, account: Uuid, topic: &str, key: &str) -> Result<u64> {
+    /// again queues nothing more. `detail` is shown to the run as what happened: build it from ids and the core's own
+    /// words only, never from text other people wrote (a file name, a title), since a run reads it. Returns how many
+    /// runs were queued.
+    pub async fn emit(&self, account: Uuid, topic: &str, key: &str, detail: &str) -> Result<u64> {
         if !is_topic(topic) {
             return Err(bad("A topic is 1 to 64 lowercase letters, digits, dots, dashes or underscores"));
         }
         if key.is_empty() || key.len() > 200 {
             return Err(bad("Name the event with a key of up to 200 characters"));
         }
+        if detail.chars().count() > 500 || detail.contains('\0') {
+            return Err(bad("An event's detail is at most 500 characters"));
+        }
         let made = sqlx::query(&format!(
-            "INSERT INTO core.team_job (id, agent_id, account_id, key, status, reason, due_at, finished_at)
+            "INSERT INTO core.team_job (id, agent_id, account_id, key, status, reason, due_at, finished_at, detail)
              SELECT gen_random_uuid(), a.id, a.account_id, $3,
                     CASE WHEN r.n >= $4 THEN 'skipped' ELSE 'queued' END,
                     CASE WHEN r.n >= $4 THEN '{EVENTS_PER_HOUR} event runs in the last hour already' END,
-                    now(), CASE WHEN r.n >= $4 THEN now() END
+                    now(), CASE WHEN r.n >= $4 THEN now() END, nullif($5, '')
              FROM core.team_agent a
              CROSS JOIN LATERAL (SELECT count(*) AS n FROM core.team_job j WHERE j.agent_id = a.id
                                  AND j.key LIKE 'event:%' AND j.created_at > now() - interval '1 hour') r
@@ -476,6 +487,7 @@ impl Team {
         .bind(topic)
         .bind(format!("event:{topic}:{key}"))
         .bind(EVENTS_PER_HOUR)
+        .bind(detail)
         .fetch_all(&self.db)
         .await?;
         Ok(made.iter().filter(|row| row.get::<String, _>("status") == "queued").count() as u64)

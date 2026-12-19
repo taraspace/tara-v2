@@ -44,6 +44,8 @@ CREATE TABLE core.team_job (
     key text NOT NULL CHECK (char_length(key) BETWEEN 1 AND 240),
     status text NOT NULL CHECK (status IN ('queued', 'leased', 'started', 'done', 'failed', 'skipped')),
     reason text CHECK (char_length(reason) <= 500),
+    -- What happened, for an event run: written by the core from ids, never someone's words.
+    detail text CHECK (char_length(detail) <= 500),
     due_at timestamptz NOT NULL,
     not_before timestamptz NOT NULL DEFAULT now(),
     attempts integer NOT NULL DEFAULT 0,

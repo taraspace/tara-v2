@@ -35,6 +35,8 @@ pub struct Calendar {
     db: PgPool,
     people: People,
     live: Realtime,
+    /// Told of each invitation, so the guest's TaraTeam agents on `calendar.invite` run.
+    team: Option<tara_team::Team>,
 }
 
 impl Calendar {
@@ -43,6 +45,24 @@ impl Calendar {
             people: People::new(db.clone()),
             db,
             live: Realtime::off(),
+            team: None,
+        }
+    }
+
+    /// Each guest invited to a new event gets `calendar.invite`.
+    pub fn with_team(self, team: tara_team::Team) -> Self {
+        Self { team: Some(team), ..self }
+    }
+
+    /// Ids only: the title and notes are the inviter's words, and an agent reads this. A failure is logged, never
+    /// the caller's.
+    async fn invited(&self, event: Uuid, guests: &[Uuid]) {
+        let Some(team) = &self.team else { return };
+        let detail = format!("You were invited to an event (event id {event}).");
+        for guest in guests {
+            if let Err(error) = team.emit(*guest, "calendar.invite", &event.to_string(), &detail).await {
+                tracing::warn!(event = %event, error = %error.1, "team event not sent");
+            }
         }
     }
 

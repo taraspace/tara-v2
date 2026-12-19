@@ -208,11 +208,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Streaming needs the video server and R2 (the video server writes the recording there itself).
     let streams = Streams::new(db.clone(), storage.clone()).with_video(tara_streams::Video::read(reqwest::Client::new(), var));
     // Every copy of the core has the same key, so each accepts the file addresses the others signed.
-    let spaces = Spaces::new(db.clone(), auth.clone(), storage.clone(), format!("space-files:{}", app.api_key).as_bytes());
+    // TaraTeam: Spaces and the calendar tell it what happened, so agents on those events run.
+    let team = tara_team::Team::new(db.clone());
+    let spaces = Spaces::new(db.clone(), auth.clone(), storage.clone(), format!("space-files:{}", app.api_key).as_bytes()).with_team(team.clone());
     // Without the Supabase variables screens reload when looked at, and nothing is pushed.
     let live_updates = Realtime::read(realtime_client, var);
     let (people, messages) = (People::new(db.clone()), Messages::new(db.clone()).with_live(live_updates.clone()));
-    let calendar = Calendar::new(db.clone()).with_live(live_updates.clone());
+    let calendar = Calendar::new(db.clone()).with_live(live_updates.clone()).with_team(team.clone());
     let reviews = Reviews::new(db.clone());
     // Without the LiveKit variables codes and the queue work, but no call can be joined.
     let video = Video::read(video_client, var);
@@ -234,7 +236,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let notes = Notes::new(db.clone());
-    let team = tara_team::Team::new(db.clone());
     let skills = Skills::new(db.clone());
     let brain = tara_brain::Brain::new(db.clone());
     // The interpreter hears and translates through Tara Gateway on the member's credit; `INTERPRETER_MODEL` may name another route.

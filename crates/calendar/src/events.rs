@@ -336,6 +336,7 @@ impl Calendar {
         .await?;
         invite(&mut tx, id, &guests).await?;
         tx.commit().await?;
+        self.invited(id, &guests).await;
         self.tell(guests.into_iter().chain([account]));
         Ok(id)
     }

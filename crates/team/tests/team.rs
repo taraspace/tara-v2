@@ -389,17 +389,25 @@ async fn events_reach_only_their_owners_listening_agents() {
     )
     .await;
     let theirs = make(&team, other, Trigger::Event { topic: "spaces.upload".into() }).await;
-    assert_eq!(team.emit(owner, "spaces.upload", "upload-1").await.unwrap(), 1);
+    assert_eq!(team.emit(owner, "spaces.upload", "upload-1", "A file was added: file f1").await.unwrap(), 1);
     assert_eq!(
-        team.emit(owner, "spaces.upload", "upload-1").await.unwrap(),
+        team.emit(owner, "spaces.upload", "upload-1", "").await.unwrap(),
         0,
         "the same event queues nothing more"
     );
-    assert_eq!(team.emit(owner, "Bad Topic", "x").await.unwrap_err().0, StatusCode::BAD_REQUEST);
+    assert_eq!(team.emit(owner, "Bad Topic", "x", "").await.unwrap_err().0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        team.emit(owner, "spaces.upload", "y", &"d".repeat(501)).await.unwrap_err().0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(jobs(&db, listening).await.len(), 1);
     assert!(jobs(&db, elsewhere).await.is_empty() && jobs(&db, theirs).await.is_empty());
     team.tick(&chat, false).await.unwrap();
-    assert!(chat.started()[0].text.contains("event spaces.upload"));
+    let text = &chat.started()[0].text;
+    assert!(
+        text.contains("event spaces.upload") && text.contains("What happened: A file was added: file f1"),
+        "{text}"
+    );
 }
 
 #[tokio::test]

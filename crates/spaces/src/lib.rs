@@ -31,6 +31,8 @@ pub struct Spaces {
     /// Signs the short-lived file addresses, which a picture tag can load without a sign-in header.
     secret: Arc<[u8]>,
     uploads: Arc<Semaphore>,
+    /// Told of each upload, so the owner's TaraTeam agents on `spaces.upload` run.
+    team: Option<tara_team::Team>,
 }
 
 impl Spaces {
@@ -42,7 +44,14 @@ impl Spaces {
             storage,
             secret: secret.into(),
             uploads: Arc::new(Semaphore::new(UPLOADS_AT_ONCE)),
+            team: None,
         }
+    }
+
+    /// Uploads by people (not files Tara saves, which would wake the agent that saved them) emit `spaces.upload`
+    /// to the Space's owner.
+    pub fn with_team(self, team: tara_team::Team) -> Self {
+        Self { team: Some(team), ..self }
     }
 
     /// Keeps bytes under a key made of ids, outside any Space: for records staff must be able to read later.
