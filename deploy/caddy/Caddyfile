@@ -30,6 +30,8 @@ www.{$DOMAIN}, v2-beta.taraspace.space {
 			header Content-Type application/javascript*
 			header Content-Type text/javascript*
 			header Content-Type image/svg+xml*
+			# The noise classifier's 15 MB runtime shrinks to about 4 MB (phones drop long downloads).
+			header Content-Type application/wasm*
 		}
 	}
 	# live.caddy names the colour that gets the traffic: `import web web-blue` (written by switch.sh).
