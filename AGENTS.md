@@ -407,6 +407,10 @@ own chat and works only with `x-tara-service`. Old kinds read as new: `models` i
 - A scope Tara does not know is refused, not dropped (no scopes means full access). No key may take the built-in
   key's name. No key is made for a person on their own.
 
+## Adding a provider or model
+
+Follow `docs/adding-a-provider.md`. Most often forgotten: the provider id must be in the production `PROVIDERS` secret (GitHub environment `beta`) or its models never show, and a secret change needs a deploy.
+
 ## Gateway split
 
 Chat reaches Tara Gateway over HTTP like any customer (`crates/chat/src/upstream.rs`): `POST {GATEWAY_URL}/v1/chat/completions`
