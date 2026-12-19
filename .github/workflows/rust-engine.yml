@@ -66,7 +66,8 @@ jobs:
             if [ -e "$file" ]; then touch -h -d "$stamp" "$file"; fi
             if [ -d "$(dirname "$file")" ]; then touch -d "$stamp" "$(dirname "$file")"; fi
           done
-      - run: rustup component add rustfmt clippy
+      # The Rust in rust-toolchain.toml, with rustfmt and clippy.
+      - run: rustup toolchain install
       - run: cargo fmt --all --check
         working-directory: ${{ inputs.dir }}
       # A cold cache cannot build in time; stopping early leaves time to save, so the next run starts further on.
@@ -127,6 +128,8 @@ jobs:
             if [ -e "$file" ]; then touch -h -d "$stamp" "$file"; fi
             if [ -d "$(dirname "$file")" ]; then touch -d "$stamp" "$(dirname "$file")"; fi
           done
+      # The Rust in rust-toolchain.toml, with rustfmt and clippy.
+      - run: rustup toolchain install
       # Built first, stopping in time to save a partial build, so the next run starts further on.
       - id: build
         working-directory: ${{ inputs.dir }}

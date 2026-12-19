@@ -59,11 +59,13 @@ fn build_cpu(o: &HashMap<String, String>) -> Result<Simulation, String> {
         sim.restore(&snap)?;
         return Ok(sim);
     }
-    let mut pc = ParticleConfig::default();
-    pc.count = get(o, "particles", 5000);
+    let mut pc = ParticleConfig {
+        count: get(o, "particles", 5000),
+        spread: get(o, "spread", 0.8),
+        base_attraction: get(o, "base", 0.0),
+        ..Default::default()
+    };
     pc.params.kinds = get(o, "kinds", 4);
-    pc.spread = get(o, "spread", 0.8);
-    pc.base_attraction = get(o, "base", 0.0);
     let cfg = Config {
         seed: get(o, "seed", 1),
         ..Config::default()

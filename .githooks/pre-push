@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Refuses a push until what CI will run passes here (scripts/check.sh). A push of a branch deletion skips it.
+# Skip only with the user's say-so: git push --no-verify
+set -euo pipefail
+while read -r _ local_sha _ _; do
+  [ "$local_sha" = "0000000000000000000000000000000000000000" ] && exit 0
+done
+exec bash "$(git rev-parse --show-toplevel)/scripts/check.sh"

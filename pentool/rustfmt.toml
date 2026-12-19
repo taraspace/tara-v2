@@ -1,0 +1,1 @@
+# Its own formatting (rustfmt default), so the repo root's max_width = 160 does not apply here.

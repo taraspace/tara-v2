@@ -48,7 +48,14 @@ impl CudaModel {
         let host = self.stream.clone_dtoh(&self.logits)?;
         let row = &host[..active.min(host.len())];
         let special = match self.output_special_id {
-            Some(id) => Some((id, self.stream.clone_dtoh(&self.special_logit)?.first().copied().unwrap_or(f32::NEG_INFINITY))),
+            Some(id) => Some((
+                id,
+                self.stream
+                    .clone_dtoh(&self.special_logit)?
+                    .first()
+                    .copied()
+                    .unwrap_or(f32::NEG_INFINITY),
+            )),
             None => None,
         };
         let mut max = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
@@ -61,7 +68,10 @@ impl CudaModel {
         }
         let t = match special {
             Some((id, s)) if id == target => s,
-            _ => row.get(target as usize).copied().unwrap_or(f32::NEG_INFINITY),
+            _ => row
+                .get(target as usize)
+                .copied()
+                .unwrap_or(f32::NEG_INFINITY),
         };
         Ok(max + sum.ln() - t)
     }
@@ -489,14 +499,25 @@ impl CudaModel {
     /// e.g. audio-encoder output. Returns the greedy next token after the last row.
     pub fn forward_greedy_embeds(&mut self, embeds: &[f32], cache: &mut CudaKv) -> Result<u32> {
         let n_embd = self.cfg.n_embd;
-        if embeds.is_empty() || embeds.len() % n_embd != 0 {
-            bail!("embeddings length {} is not a multiple of n_embd {n_embd}", embeds.len());
+        if embeds.is_empty() || !embeds.len().is_multiple_of(n_embd) {
+            bail!(
+                "embeddings length {} is not a multiple of n_embd {n_embd}",
+                embeds.len()
+            );
         }
         let n_total = embeds.len() / n_embd;
         if cache.len + n_total > cache.max_seq {
-            bail!("context full ({} + {n_total} > {})", cache.len, cache.max_seq);
+            bail!(
+                "context full ({} + {n_total} > {})",
+                cache.len,
+                cache.max_seq
+            );
         }
-        let max_chunk = std::env::var("TARAFER_CHUNK").ok().and_then(|v| v.parse().ok()).unwrap_or(GEMM_DP4A_MAX_TOK).min(MAX_BATCH);
+        let max_chunk = std::env::var("TARAFER_CHUNK")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(GEMM_DP4A_MAX_TOK)
+            .min(MAX_BATCH);
         let dummy = vec![0u32; max_chunk];
         let mut offset = 0usize;
         while offset < n_total {
@@ -513,7 +534,11 @@ impl CudaModel {
             )?;
             if std::env::var_os("TARAFER_PROFILE").is_some() {
                 self.stream.synchronize()?;
-                eprintln!("profile | chunk pos0={} n={n} {:.1} ms", cache.len + offset, tc.elapsed().as_secs_f64() * 1e3);
+                eprintln!(
+                    "profile | chunk pos0={} n={n} {:.1} ms",
+                    cache.len + offset,
+                    tc.elapsed().as_secs_f64() * 1e3
+                );
             }
             offset += n;
         }

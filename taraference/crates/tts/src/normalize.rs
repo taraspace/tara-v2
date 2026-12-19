@@ -9,7 +9,18 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use std::path::Path;
 
-const DIGITS: [&str; 10] = ["သုည", "တစ်", "နှစ်", "သုံး", "လေး", "ငါး", "ခြောက်", "ခုနစ်", "ရှစ်", "ကိုး"];
+const DIGITS: [&str; 10] = [
+    "သုည",
+    "တစ်",
+    "နှစ်",
+    "သုံး",
+    "လေး",
+    "ငါး",
+    "ခြောက်",
+    "ခုနစ်",
+    "ရှစ်",
+    "ကိုး",
+];
 // (value, word, form used when more digits follow)
 const SCALES: [(u64, &str, &str); 6] = [
     (1_000_000, "သန်း", "သန်း"),
@@ -42,7 +53,8 @@ impl Lexicon {
     }
 
     pub fn from_file(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path).with_context(|| format!("read lexicon {}", path.display()))?;
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("read lexicon {}", path.display()))?;
         Ok(Self::parse(&text))
     }
 
@@ -81,7 +93,11 @@ pub fn number_words(n: u64) -> String {
         return DIGITS[0].to_string();
     }
     if n >= 1_000_000_000 {
-        return n.to_string().bytes().map(|b| DIGITS[(b - b'0') as usize]).collect();
+        return n
+            .to_string()
+            .bytes()
+            .map(|b| DIGITS[(b - b'0') as usize])
+            .collect();
     }
     if n < 10 {
         return DIGITS[n as usize].to_string();
@@ -118,7 +134,10 @@ fn read_number(token: &str) -> String {
     let int_digits = to_ascii_digits(int_part);
     let mut out = match int_digits.parse::<u64>() {
         Ok(n) => number_words(n),
-        Err(_) => int_digits.bytes().map(|b| DIGITS[(b - b'0') as usize]).collect(),
+        Err(_) => int_digits
+            .bytes()
+            .map(|b| DIGITS[(b - b'0') as usize])
+            .collect(),
     };
     if let Some(frac) = frac_part {
         out.push_str("ဒသမ");
@@ -139,7 +158,9 @@ pub fn normalize(text: &str, lexicon: &Lexicon) -> Normalized {
     s = s.replace('%', "ရာခိုင်နှုန်း");
     let number = Regex::new(r"[0-9၀-၉]+(?:,[0-9]{3})*(?:\.[0-9၀-၉]+)?").expect("number regex");
     s = number
-        .replace_all(&s, |caps: &regex::Captures| read_number(&caps[0].replace(',', "")))
+        .replace_all(&s, |caps: &regex::Captures| {
+            read_number(&caps[0].replace(',', ""))
+        })
         .into_owned();
 
     let latin = Regex::new(r"[A-Za-z][A-Za-z'’]*").expect("latin regex");
@@ -156,7 +177,12 @@ pub fn normalize(text: &str, lexicon: &Lexicon) -> Normalized {
     let kept: String = s
         .chars()
         .filter(|&c| {
-            let keep = is_burmese(c) || c.is_whitespace() || matches!(c, ',' | '.' | '!' | '?' | ';' | ':' | '-' | '\'' | '"' | '(' | ')');
+            let keep = is_burmese(c)
+                || c.is_whitespace()
+                || matches!(
+                    c,
+                    ',' | '.' | '!' | '?' | ';' | ':' | '-' | '\'' | '"' | '(' | ')'
+                );
             if !keep {
                 dropped_symbols += 1;
             }
@@ -169,7 +195,11 @@ pub fn normalize(text: &str, lexicon: &Lexicon) -> Normalized {
         .filter(|l| !l.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    Normalized { text, unknown_words, dropped_symbols }
+    Normalized {
+        text,
+        unknown_words,
+        dropped_symbols,
+    }
 }
 
 #[cfg(test)]

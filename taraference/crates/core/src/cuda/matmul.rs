@@ -22,7 +22,7 @@ const GEMV_BASELINE_SMEM_CAP: usize = 24 * 1024;
 
 pub(crate) fn lc_gemv(n_cols: u32, n_rows: u32) -> LaunchConfig {
     LaunchConfig {
-        grid_dim: ((n_cols + GEMV_WARPS - 1) / GEMV_WARPS, 1, 1),
+        grid_dim: (n_cols.div_ceil(GEMV_WARPS), 1, 1),
         block_dim: (GEMV_THREADS, 1, 1),
         shared_mem_bytes: n_rows * 4,
     }
@@ -30,7 +30,7 @@ pub(crate) fn lc_gemv(n_cols: u32, n_rows: u32) -> LaunchConfig {
 
 fn lc_q5_gemv(n_cols: u32, n_rows: u32) -> LaunchConfig {
     LaunchConfig {
-        grid_dim: ((n_cols + Q5_GEMV_WARPS - 1) / Q5_GEMV_WARPS, 1, 1),
+        grid_dim: (n_cols.div_ceil(Q5_GEMV_WARPS), 1, 1),
         block_dim: (Q5_GEMV_THREADS, 1, 1),
         shared_mem_bytes: n_rows * 4,
     }
@@ -38,7 +38,7 @@ fn lc_q5_gemv(n_cols: u32, n_rows: u32) -> LaunchConfig {
 
 fn lc_gemv_quantized(n_cols: u32, n_rows: u32, warps: u32) -> LaunchConfig {
     LaunchConfig {
-        grid_dim: ((n_cols + warps - 1) / warps, 1, 1),
+        grid_dim: (n_cols.div_ceil(warps), 1, 1),
         block_dim: (warps * 32, 1, 1),
         shared_mem_bytes: n_rows + (n_rows / 32) * 4,
     }
@@ -52,7 +52,7 @@ pub(crate) fn quantize_q8(
     q8_d: &mut CudaSlice<f32>,
     n_rows: i32,
 ) -> Result<()> {
-    let groups = (n_rows as u32 + 31) / 32;
+    let groups = (n_rows as u32).div_ceil(32);
     unsafe {
         stream
             .launch_builder(&k.quantize_q8)
@@ -61,7 +61,7 @@ pub(crate) fn quantize_q8(
             .arg(q8_d)
             .arg(&n_rows)
             .launch(LaunchConfig {
-                grid_dim: ((groups + 7) / 8, 1, 1),
+                grid_dim: (groups.div_ceil(8), 1, 1),
                 block_dim: (256, 1, 1),
                 shared_mem_bytes: 0,
             })?;
@@ -71,7 +71,7 @@ pub(crate) fn quantize_q8(
 
 fn lc_gemv_splitk(n_cols: u32, n_split: u32, rows_per_split: u32) -> LaunchConfig {
     LaunchConfig {
-        grid_dim: ((n_cols + GEMV_WARPS - 1) / GEMV_WARPS, n_split, 1),
+        grid_dim: (n_cols.div_ceil(GEMV_WARPS), n_split, 1),
         block_dim: (GEMV_THREADS, 1, 1),
         shared_mem_bytes: rows_per_split * 4,
     }
@@ -79,7 +79,7 @@ fn lc_gemv_splitk(n_cols: u32, n_split: u32, rows_per_split: u32) -> LaunchConfi
 
 fn lc_q5_gemv_splitk(n_cols: u32, n_split: u32, rows_per_split: u32) -> LaunchConfig {
     LaunchConfig {
-        grid_dim: ((n_cols + Q5_GEMV_WARPS - 1) / Q5_GEMV_WARPS, n_split, 1),
+        grid_dim: (n_cols.div_ceil(Q5_GEMV_WARPS), n_split, 1),
         block_dim: (Q5_GEMV_THREADS, 1, 1),
         shared_mem_bytes: rows_per_split * 4,
     }
@@ -232,17 +232,17 @@ pub(crate) fn try_gemv_global_q8(
             WType::Q4_0 => return Ok(false),
             WType::Q8_0 => (
                 &k.gemv_q8_global_splitk,
-                ((w.n_cols as u32 + GEMV_WARPS - 1) / GEMV_WARPS, n_split, 1),
+                ((w.n_cols as u32).div_ceil(GEMV_WARPS), n_split, 1),
                 (GEMV_THREADS, 1, 1),
             ),
             WType::Q6K if w.compact_data.is_some() => (
                 &k.gemv_q6_compact_global_splitk,
-                ((w.n_cols as u32 + 3) / 4, n_split, 1),
+                ((w.n_cols as u32).div_ceil(4), n_split, 1),
                 (128, 1, 1),
             ),
             WType::Q6K if w.decode_data.is_some() => (
                 &k.gemv_q6_repack_global_splitk,
-                ((w.n_cols as u32 + GEMV_WARPS - 1) / GEMV_WARPS, n_split, 1),
+                ((w.n_cols as u32).div_ceil(GEMV_WARPS), n_split, 1),
                 (GEMV_THREADS, 1, 1),
             ),
             _ => return Ok(false),
@@ -275,7 +275,7 @@ pub(crate) fn try_gemv_global_q8(
                 .arg(&use_res)
                 .arg(residual_ptr)
                 .launch(LaunchConfig {
-                    grid_dim: ((w.n_cols as u32 + 255) / 256, 1, 1),
+                    grid_dim: ((w.n_cols as u32).div_ceil(256), 1, 1),
                     block_dim: (256, 1, 1),
                     shared_mem_bytes: 0,
                 })?;
@@ -451,7 +451,7 @@ fn gemv_splitk(
         32usize
     };
     let n_blocks = w.n_rows / block;
-    let max_blocks_per_split = (n_blocks + n_split as usize - 1) / n_split as usize;
+    let max_blocks_per_split = n_blocks.div_ceil(n_split as usize);
     let rows_per_split = (max_blocks_per_split * block).max(block) as u32;
 
     let f = match w.wtype {
@@ -500,7 +500,7 @@ fn gemv_splitk(
             }
         }
         lb.launch(LaunchConfig {
-            grid_dim: ((w.n_cols as u32 + 255) / 256, 1, 1),
+            grid_dim: ((w.n_cols as u32).div_ceil(256), 1, 1),
             block_dim: (256, 1, 1),
             shared_mem_bytes: 0,
         })?;
@@ -694,7 +694,7 @@ pub(crate) fn try_gemv_q4_ffn(
                 .arg(&n_cols)
                 .arg(&col_bytes)
                 .launch(LaunchConfig {
-                    grid_dim: ((gate.n_cols as u32 + 31) / 32, 1, 1),
+                    grid_dim: ((gate.n_cols as u32).div_ceil(32), 1, 1),
                     block_dim: (1024, 1, 1),
                     shared_mem_bytes: smem_q8 as u32,
                 })?;
@@ -1043,7 +1043,7 @@ pub(crate) fn try_gemv_qkv(
                     .arg(&col_bytes)
                     .arg(&(n_split as i32))
                     .launch(LaunchConfig {
-                        grid_dim: (((n_tot + GEMV_WARPS - 1) / GEMV_WARPS), n_split, 1),
+                        grid_dim: (n_tot.div_ceil(GEMV_WARPS), n_split, 1),
                         block_dim: (GEMV_THREADS, 1, 1),
                         shared_mem_bytes: 0,
                     })?;
@@ -1062,7 +1062,7 @@ pub(crate) fn try_gemv_qkv(
                     .arg(bk_p)
                     .arg(bv_p)
                     .launch(LaunchConfig {
-                        grid_dim: ((n_tot + 255) / 256, 1, 1),
+                        grid_dim: (n_tot.div_ceil(256), 1, 1),
                         block_dim: (256, 1, 1),
                         shared_mem_bytes: 0,
                     })?;
@@ -1241,7 +1241,7 @@ pub(crate) fn try_gemv_gdn_4way(
                 b.arg(&col_bytes_q4);
             }
             b.arg(&(n_split as i32)).launch(LaunchConfig {
-                grid_dim: (((n_tot + warps - 1) / warps), n_split, 1),
+                grid_dim: (n_tot.div_ceil(warps), n_split, 1),
                 block_dim: (warps * 32, 1, 1),
                 shared_mem_bytes: 0,
             })?;
@@ -1258,7 +1258,7 @@ pub(crate) fn try_gemv_gdn_4way(
                 .arg(&n_alpha)
                 .arg(&(n_split as i32))
                 .launch(LaunchConfig {
-                    grid_dim: ((n_tot + 255) / 256, 1, 1),
+                    grid_dim: (n_tot.div_ceil(256), 1, 1),
                     block_dim: (256, 1, 1),
                     shared_mem_bytes: 0,
                 })?;
@@ -1390,7 +1390,7 @@ fn gemm_ntok_dp4a(
 ) -> Result<bool> {
     let n_rows = w.n_rows;
     let need_q = n_tok as usize * n_rows;
-    let need_d = n_tok as usize * ((n_rows + 31) / 32);
+    let need_d = n_tok as usize * n_rows.div_ceil(32);
     if q8_x.len() < need_q || q8_d.len() < need_d {
         return Ok(false);
     }
@@ -1407,7 +1407,7 @@ fn gemm_ntok_dp4a(
     let n_rows_i = n_rows as i32;
     let n_cols_i = w.n_cols as i32;
     let col_bytes_i = col_bytes as i32;
-    let groups = (n_rows as u32 + 31) / 32;
+    let groups = (n_rows as u32).div_ceil(32);
     unsafe {
         stream
             .launch_builder(&k.quantize_q8_rows)
@@ -1417,7 +1417,7 @@ fn gemm_ntok_dp4a(
             .arg(&n_rows_i)
             .arg(&n_tok)
             .launch(LaunchConfig {
-                grid_dim: ((groups + 7) / 8, n_tok as u32, 1),
+                grid_dim: (groups.div_ceil(8), n_tok as u32, 1),
                 block_dim: (256, 1, 1),
                 shared_mem_bytes: 0,
             })?;

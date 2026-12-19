@@ -25,7 +25,7 @@ impl CudaKv {
         // Zero recurrent state so the next turn starts clean.
         // (KV length alone is not enough for Gated DeltaNet.)
         for s in &mut self.ssm {
-            if s.len() > 0 {
+            if !s.is_empty() {
                 // Best-effort: mark dirty via host-side clear on next session
                 // by re-zeroing through the model when available. Length is the
                 // primary reset; explicit zeroing happens in Session::reset via

@@ -4,9 +4,9 @@ name: Pentool
 on:
   push:
     branches: [main]
-    paths: ["pentool/**", ".github/workflows/pentool.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["pentool/**", ".github/workflows/pentool.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
   pull_request:
-    paths: ["pentool/**", ".github/workflows/pentool.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["pentool/**", ".github/workflows/pentool.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
 
 permissions:
   contents: read

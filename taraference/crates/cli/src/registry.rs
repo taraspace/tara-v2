@@ -65,8 +65,18 @@ pub struct Entry {
     pub note: &'static str,
 }
 
-const fn f(local: &'static str, remote: &'static str, bytes: u64, sha256: &'static str) -> FileSpec {
-    FileSpec { local, remote, bytes, sha256 }
+const fn f(
+    local: &'static str,
+    remote: &'static str,
+    bytes: u64,
+    sha256: &'static str,
+) -> FileSpec {
+    FileSpec {
+        local,
+        remote,
+        bytes,
+        sha256,
+    }
 }
 
 /// Licences below come from the upstream Hugging Face model metadata (checked 2026-10-14).
@@ -216,7 +226,10 @@ pub const REGISTRY: &[Entry] = &[
         repo: "freococo/myanmar_asr",
         rev: "e40d48e354f6ee1b8e15e4fc513cfba7d624e80a",
         dir: "stt/myanmar-asr",
-        files: &[f("model.onnx", "", 77_400_000, ""), f("tokens.txt", "", 36_000, "")],
+        files: &[
+            f("model.onnx", "", 77_400_000, ""),
+            f("tokens.txt", "", 36_000, ""),
+        ],
         licence: "Apache-2.0",
         commercial: true,
         install: Install::Manual(
@@ -252,11 +265,36 @@ pub const REGISTRY: &[Entry] = &[
         rev: "7a623d0",
         dir: "image/sdxs-512",
         files: &[
-            f("unet_fp16.onnx", "unet_fp16.onnx", 631_778_188, "ada19736853c36825524d73eadf4ef91e827e5f5e6a90c2315f52a08bdc4650b"),
-            f("text_encoder_fp16.onnx", "text_encoder_fp16.onnx", 246_315_807, "76dae5ad8080f53edda5743a69583d8a446a0bc6b2316c43b13477e41db9ae93"),
-            f("vae_large_decoder_fp16.onnx", "vae_large_decoder_fp16.onnx", 99_085_225, "b53bb46ab03cd86aa43bb146c963fa2270c5b66771be1dd2d82462cdbfa00276"),
-            f("taesd_decoder_fp16.onnx", "taesd_decoder_fp16.onnx", 2_468_339, "4e3b6894e1d10aa4e3c9cf5426b505e7da42c7dc3455226b9fe7f9c506b245bd"),
-            f("tokenizer.json", "tokenizer.json", 3_642_034, "5f120510b5c01ccdb9a7d29d2beca07cac667f76472cab123ffb1c2f0b27cdeb"),
+            f(
+                "unet_fp16.onnx",
+                "unet_fp16.onnx",
+                631_778_188,
+                "ada19736853c36825524d73eadf4ef91e827e5f5e6a90c2315f52a08bdc4650b",
+            ),
+            f(
+                "text_encoder_fp16.onnx",
+                "text_encoder_fp16.onnx",
+                246_315_807,
+                "76dae5ad8080f53edda5743a69583d8a446a0bc6b2316c43b13477e41db9ae93",
+            ),
+            f(
+                "vae_large_decoder_fp16.onnx",
+                "vae_large_decoder_fp16.onnx",
+                99_085_225,
+                "b53bb46ab03cd86aa43bb146c963fa2270c5b66771be1dd2d82462cdbfa00276",
+            ),
+            f(
+                "taesd_decoder_fp16.onnx",
+                "taesd_decoder_fp16.onnx",
+                2_468_339,
+                "4e3b6894e1d10aa4e3c9cf5426b505e7da42c7dc3455226b9fe7f9c506b245bd",
+            ),
+            f(
+                "tokenizer.json",
+                "tokenizer.json",
+                3_642_034,
+                "5f120510b5c01ccdb9a7d29d2beca07cac667f76472cab123ffb1c2f0b27cdeb",
+            ),
         ],
         licence: "OpenRAIL++ (use restrictions apply)",
         commercial: true,
@@ -272,7 +310,9 @@ pub fn find(id: &str) -> Result<&'static Entry> {
         .iter()
         .find(|e| {
             e.id == key
-                || e.files.iter().any(|file| file.local.eq_ignore_ascii_case(id))
+                || e.files
+                    .iter()
+                    .any(|file| file.local.eq_ignore_ascii_case(id))
         })
         .with_context(|| {
             let ids: Vec<&str> = REGISTRY.iter().map(|e| e.id).collect();
@@ -292,7 +332,11 @@ impl Entry {
     }
 
     pub fn state(&self, root: &Path) -> State {
-        let present = self.files.iter().filter(|x| self.path(root, x).is_file()).count();
+        let present = self
+            .files
+            .iter()
+            .filter(|x| self.path(root, x).is_file())
+            .count();
         match present {
             0 => State::Missing,
             n if n == self.files.len() => State::Installed,
@@ -339,8 +383,8 @@ fn human(bytes: u64) -> String {
 
 pub fn list(root: &Path, task: Option<Task>, commercial_only: bool) {
     eprintln!(
-        "{:12} {:7} {:10} {:9} {:11} {}",
-        "id", "task", "state", "size", "commercial", "licence / note"
+        "{:12} {:7} {:10} {:9} {:11} licence / note",
+        "id", "task", "state", "size", "commercial"
     );
     eprintln!("{}", "-".repeat(100));
     for e in REGISTRY {
@@ -379,9 +423,19 @@ pub fn info(root: &Path, id: &str) -> Result<()> {
     eprintln!("state     {}", e.state(root).label());
     for file in e.files {
         let path = e.path(root, file);
-        let size = fs::metadata(&path).map(|m| human(m.len())).unwrap_or_else(|_| "missing".into());
-        let pin = if file.sha256.is_empty() { "unpinned" } else { &file.sha256[..12] };
-        eprintln!("  {:30} {:>10}  sha256 {pin}", path.display().to_string(), size);
+        let size = fs::metadata(&path)
+            .map(|m| human(m.len()))
+            .unwrap_or_else(|_| "missing".into());
+        let pin = if file.sha256.is_empty() {
+            "unpinned"
+        } else {
+            &file.sha256[..12]
+        };
+        eprintln!(
+            "  {:30} {:>10}  sha256 {pin}",
+            path.display().to_string(),
+            size
+        );
     }
     Ok(())
 }
@@ -404,7 +458,10 @@ fn sha256_file(path: &Path) -> Result<String> {
 pub fn verify(root: &Path, id: Option<&str>) -> Result<usize> {
     let entries: Vec<&Entry> = match id {
         Some(id) => vec![find(id)?],
-        None => REGISTRY.iter().filter(|e| e.state(root) != State::Missing).collect(),
+        None => REGISTRY
+            .iter()
+            .filter(|e| e.state(root) != State::Missing)
+            .collect(),
     };
     let mut failures = 0;
     for e in entries {
@@ -447,13 +504,20 @@ pub fn remove(root: &Path, id: &str) -> Result<()> {
 }
 
 fn confirm_licence(e: &Entry, accept: bool) -> Result<()> {
-    eprintln!("licence | {} | commercial use: {}", e.licence, if e.commercial { "yes" } else { "no" });
+    eprintln!(
+        "licence | {} | commercial use: {}",
+        e.licence,
+        if e.commercial { "yes" } else { "no" }
+    );
     eprintln!("source  | https://huggingface.co/{}", e.repo);
     if e.commercial || accept {
         return Ok(());
     }
     if !std::io::stdin().is_terminal() {
-        bail!("{} is non-commercial; re-run with --accept-license to confirm", e.id);
+        bail!(
+            "{} is non-commercial; re-run with --accept-license to confirm",
+            e.id
+        );
     }
     eprint!("This model is non-commercial only. Continue? [y/N] ");
     std::io::stderr().flush().ok();
@@ -489,9 +553,13 @@ pub fn pull(root: &Path, ids: &[String], force: bool, accept: bool) -> Result<Ve
                 eprintln!("hash differs for {}; re-downloading", dest.display());
             }
             if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+                fs::create_dir_all(parent)
+                    .with_context(|| format!("create {}", parent.display()))?;
             }
-            let url = format!("https://huggingface.co/{}/resolve/{}/{}", e.repo, e.rev, file.remote);
+            let url = format!(
+                "https://huggingface.co/{}/resolve/{}/{}",
+                e.repo, e.rev, file.remote
+            );
             eprintln!("download {} ({})\n  <- {url}", e.id, human(file.bytes));
             download_file(&url, &dest, file.sha256)?;
         }
@@ -509,16 +577,24 @@ fn download_file(url: &str, dest: &Path, expect_sha256: &str) -> Result<()> {
         .timeout_connect(Duration::from_secs(30))
         .timeout_read(Duration::from_secs(3600))
         .build();
-    let mut req = agent.get(url).set("User-Agent", concat!("taraference/", env!("CARGO_PKG_VERSION")));
-    if let Ok(token) = std::env::var("HF_TOKEN").or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN")) {
+    let mut req = agent.get(url).set(
+        "User-Agent",
+        concat!("taraference/", env!("CARGO_PKG_VERSION")),
+    );
+    if let Ok(token) =
+        std::env::var("HF_TOKEN").or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN"))
+    {
         if !token.is_empty() {
             req = req.set("Authorization", &format!("Bearer {token}"));
         }
     }
     let resp = req.call().with_context(|| format!("HTTP GET {url}"))?;
-    let total = resp.header("Content-Length").and_then(|s| s.parse::<u64>().ok());
+    let total = resp
+        .header("Content-Length")
+        .and_then(|s| s.parse::<u64>().ok());
     let mut reader = resp.into_reader();
-    let mut file = File::create(&partial).with_context(|| format!("create {}", partial.display()))?;
+    let mut file =
+        File::create(&partial).with_context(|| format!("create {}", partial.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];
     let (mut done, t0, mut last) = (0u64, Instant::now(), Instant::now());
@@ -533,7 +609,12 @@ fn download_file(url: &str, dest: &Path, expect_sha256: &str) -> Result<()> {
         if last.elapsed().as_millis() > 500 {
             let mbps = done as f64 / 1e6 / t0.elapsed().as_secs_f64().max(1e-6);
             match total {
-                Some(t) => eprint!("\r  {:5.1}%  {} / {}  {mbps:.1} MB/s   ", 100.0 * done as f64 / t as f64, human(done), human(t)),
+                Some(t) => eprint!(
+                    "\r  {:5.1}%  {} / {}  {mbps:.1} MB/s   ",
+                    100.0 * done as f64 / t as f64,
+                    human(done),
+                    human(t)
+                ),
                 None => eprint!("\r  {}   ", human(done)),
             }
             last = Instant::now();
@@ -547,7 +628,12 @@ fn download_file(url: &str, dest: &Path, expect_sha256: &str) -> Result<()> {
         bail!("SHA-256 mismatch for {url}\n  expected {expect_sha256}\n  actual   {actual}");
     }
     fs::rename(&partial, dest).with_context(|| format!("install {}", dest.display()))?;
-    eprintln!("\r  done  {} in {:.1}s, sha256 {}   ", human(done), t0.elapsed().as_secs_f64(), &actual[..12]);
+    eprintln!(
+        "\r  done  {} in {:.1}s, sha256 {}   ",
+        human(done),
+        t0.elapsed().as_secs_f64(),
+        &actual[..12]
+    );
     Ok(())
 }
 
@@ -558,9 +644,17 @@ mod tests {
     #[test]
     fn ids_are_unique_and_pinned_downloads_have_hashes() {
         for (i, a) in REGISTRY.iter().enumerate() {
-            assert!(REGISTRY[i + 1..].iter().all(|b| b.id != a.id), "duplicate {}", a.id);
+            assert!(
+                REGISTRY[i + 1..].iter().all(|b| b.id != a.id),
+                "duplicate {}",
+                a.id
+            );
             if matches!(a.install, Install::Download) {
-                assert!(a.files.iter().all(|x| x.sha256.len() == 64), "{} unpinned", a.id);
+                assert!(
+                    a.files.iter().all(|x| x.sha256.len() == 64),
+                    "{} unpinned",
+                    a.id
+                );
                 assert!(!a.rev.is_empty());
             }
         }

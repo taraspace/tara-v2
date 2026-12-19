@@ -1,0 +1,7 @@
+# One Rust for CI and every machine, so a new Rust release cannot turn CI red on its own.
+# Move it on purpose, in its own PR, after `cargo fmt --check` and clippy pass on the new one everywhere.
+# (The core's Docker build does not copy this file; it uses deploy/core.Dockerfile's image.)
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

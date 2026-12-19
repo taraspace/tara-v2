@@ -1,0 +1,3 @@
+# GPU and numeric kernels take many plain arguments and nested types by design.
+too-many-arguments-threshold = 20
+type-complexity-threshold = 500

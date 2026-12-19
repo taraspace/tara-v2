@@ -9,7 +9,13 @@ fn main() -> anyhow::Result<()> {
     if let Some(t) = a[2].strip_prefix("text:") {
         let tk = taraference_core::Tokenizer::from_gguf(&gguf)?;
         let ids = tk.encode(t, false);
-        println!("{}", ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
+        println!(
+            "{}",
+            ids.iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
         return Ok(());
     }
     let ids: Vec<u32> = a[2].split(',').map(|s| s.trim().parse().unwrap()).collect();
@@ -20,7 +26,11 @@ fn main() -> anyhow::Result<()> {
     let top = |m: &CudaModel| -> anyhow::Result<String> {
         let mut l = m.current_logits()?;
         l.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap());
-        Ok(l.iter().take(5).map(|(i, v)| format!("{i}:{v:.3}")).collect::<Vec<_>>().join(" "))
+        Ok(l.iter()
+            .take(5)
+            .map(|(i, v)| format!("{i}:{v:.3}"))
+            .collect::<Vec<_>>()
+            .join(" "))
     };
     if batch {
         m.forward_greedy(&ids, &mut kv)?;

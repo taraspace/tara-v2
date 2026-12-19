@@ -23,6 +23,7 @@ const WINDOW_TOK: usize = 104;
 const ID_IM_END: u32 = 151645;
 const ID_ENDOFTEXT: u32 = 151643;
 const ID_ASR_TEXT: u32 = 151704;
+#[allow(dead_code)]
 const ID_AUDIO_PAD: u32 = 151676;
 
 // ───────────────────────── mel frontend (WhisperFeatureExtractor) ─────────────────────────
@@ -51,7 +52,9 @@ fn mel_to_hz(m: f64) -> f64 {
 
 fn mel_filters() -> Vec<f32> {
     let n_freq = N_FFT / 2 + 1;
-    let fft_freqs: Vec<f64> = (0..n_freq).map(|i| i as f64 * 8000.0 / (n_freq - 1) as f64).collect();
+    let fft_freqs: Vec<f64> = (0..n_freq)
+        .map(|i| i as f64 * 8000.0 / (n_freq - 1) as f64)
+        .collect();
     let (lo, hi) = (hz_to_mel(0.0), hz_to_mel(8000.0));
     let pts: Vec<f64> = (0..N_MELS + 2)
         .map(|i| mel_to_hz(lo + (hi - lo) * i as f64 / (N_MELS + 1) as f64))
@@ -84,7 +87,9 @@ pub fn log_mel(samples: &[f32]) -> (Vec<f32>, usize) {
         }
         samples[i.clamp(0, last) as usize]
     };
-    let padded: Vec<f32> = (0..n + 2 * pad).map(|i| reflect(i as isize - pad as isize)).collect();
+    let padded: Vec<f32> = (0..n + 2 * pad)
+        .map(|i| reflect(i as isize - pad as isize))
+        .collect();
     let frames = n / HOP; // stft frames minus the dropped last one
     let n_freq = N_FFT / 2 + 1;
     let window: Vec<f32> = (0..N_FFT)
@@ -109,7 +114,10 @@ pub fn log_mel(samples: &[f32]) -> (Vec<f32>, usize) {
             }
             for k in 0..n_freq {
                 let (mut re, mut im) = (0f32, 0f32);
-                let (c, s) = (&cos_t[k * N_FFT..(k + 1) * N_FFT], &sin_t[k * N_FFT..(k + 1) * N_FFT]);
+                let (c, s) = (
+                    &cos_t[k * N_FFT..(k + 1) * N_FFT],
+                    &sin_t[k * N_FFT..(k + 1) * N_FFT],
+                );
                 for t in 0..N_FFT {
                     re += buf[t] * c[t];
                     im -= buf[t] * s[t];
@@ -119,7 +127,12 @@ pub fn log_mel(samples: &[f32]) -> (Vec<f32>, usize) {
             (0..N_MELS)
                 .map(|m| {
                     let row = &fb[m * n_freq..(m + 1) * n_freq];
-                    row.iter().zip(&power).map(|(a, b)| a * b).sum::<f32>().max(1e-10).log10()
+                    row.iter()
+                        .zip(&power)
+                        .map(|(a, b)| a * b)
+                        .sum::<f32>()
+                        .max(1e-10)
+                        .log10()
                 })
                 .collect()
         })
@@ -259,24 +272,35 @@ extern "C" __global__ void attn_window(const float* q,const float* k,const float
 "#;
 
 fn tensor_f32(g: &GgufFile, name: &str) -> Result<Vec<f32>> {
-    let info = g.tensor(name).ok_or_else(|| anyhow!("mmproj missing tensor {name}"))?;
+    let info = g
+        .tensor(name)
+        .ok_or_else(|| anyhow!("mmproj missing tensor {name}"))?;
     let data = g.tensor_data(info);
     let n = info.n_elements() as usize;
     Ok(match info.ggml_type {
-        GgmlType::F32 => data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
+        GgmlType::F32 => data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect(),
         GgmlType::F16 => data
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| f16_to_f32(u16::from_le_bytes([c[0], c[1]])))
             .collect(),
         GgmlType::Q8_0 => {
             use rayon::prelude::*;
             let mut out = vec![0f32; n];
-            out.par_chunks_mut(32).zip(data.par_chunks_exact(34)).for_each(|(o, blk)| {
-                let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
-                for (dst, &q) in o.iter_mut().zip(&blk[2..34]) {
-                    *dst = (q as i8) as f32 * d;
-                }
-            });
+            out.par_chunks_mut(32)
+                .zip(data.par_chunks_exact(34))
+                .for_each(|(o, blk)| {
+                    let d = f16_to_f32(u16::from_le_bytes([blk[0], blk[1]]));
+                    for (dst, &q) in o.iter_mut().zip(&blk[2..34]) {
+                        *dst = (q as i8) as f32 * d;
+                    }
+                });
             out
         }
         other => bail!("{name}: unsupported type {}", other.name()),
@@ -325,7 +349,9 @@ impl AudioEncoder {
             bail!("{} is not a qwen3a audio mmproj", mmproj.display());
         }
         let meta = |k: &str| -> Result<usize> {
-            g.meta_u64(&format!("clip.audio.{k}")).map(|v| v as usize).ok_or_else(|| anyhow!("mmproj missing clip.audio.{k}"))
+            g.meta_u64(&format!("clip.audio.{k}"))
+                .map(|v| v as usize)
+                .ok_or_else(|| anyhow!("mmproj missing clip.audio.{k}"))
         };
         let (d, heads, ff, n_layers, out_dim) = (
             meta("embedding_length")?,
@@ -353,10 +379,16 @@ impl AudioEncoder {
         ] {
             f.insert(name, module.load_function(name)?);
         }
-        let up = |name: &str| -> Result<CudaSlice<f32>> { Ok(stream.clone_htod(&tensor_f32(&g, name)?)?) };
+        let up = |name: &str| -> Result<CudaSlice<f32>> {
+            Ok(stream.clone_htod(&tensor_f32(&g, name)?)?)
+        };
         let lin = |name: &str, n: usize, k: usize, bias: bool| -> Result<Linear> {
             let w = up(&format!("{name}.weight"))?;
-            let b = if bias { Some(up(&format!("{name}.bias"))?) } else { None };
+            let b = if bias {
+                Some(up(&format!("{name}.bias"))?)
+            } else {
+                None
+            };
             Ok(Linear { w, b, n, k })
         };
         let conv = [
@@ -370,8 +402,14 @@ impl AudioEncoder {
         for i in 0..n_layers {
             let p = format!("a.blk.{i}");
             layers.push(EncLayer {
-                ln1: (up(&format!("{p}.ln1.weight"))?, up(&format!("{p}.ln1.bias"))?),
-                ln2: (up(&format!("{p}.ln2.weight"))?, up(&format!("{p}.ln2.bias"))?),
+                ln1: (
+                    up(&format!("{p}.ln1.weight"))?,
+                    up(&format!("{p}.ln1.bias"))?,
+                ),
+                ln2: (
+                    up(&format!("{p}.ln2.weight"))?,
+                    up(&format!("{p}.ln2.bias"))?,
+                ),
                 q: lin(&format!("{p}.attn_q"), d, d, true)?,
                 k: lin(&format!("{p}.attn_k"), d, d, true)?,
                 v: lin(&format!("{p}.attn_v"), d, d, true)?,
@@ -383,10 +421,31 @@ impl AudioEncoder {
         let post_ln = (up("a.post_ln.weight")?, up("a.post_ln.bias")?);
         let proj1 = lin("mm.a.mlp.1", d, d, true)?;
         let proj2 = lin("mm.a.mlp.2", out_dim, d, true)?;
-        Ok(Self { stream, f, conv, conv_out, pos, layers, post_ln, proj1, proj2, d, heads, ff, out_dim })
+        Ok(Self {
+            stream,
+            f,
+            conv,
+            conv_out,
+            pos,
+            layers,
+            post_ln,
+            proj1,
+            proj2,
+            d,
+            heads,
+            ff,
+            out_dim,
+        })
     }
 
-    fn linear(&self, l: &Linear, x: &CudaSlice<f32>, y: &mut CudaSlice<f32>, m: usize, gelu: bool) -> Result<()> {
+    fn linear(
+        &self,
+        l: &Linear,
+        x: &CudaSlice<f32>,
+        y: &mut CudaSlice<f32>,
+        m: usize,
+        gelu: bool,
+    ) -> Result<()> {
         let (mi, ni, ki, act) = (m as i32, l.n as i32, l.k as i32, gelu as i32);
         let null_bias;
         let bias = match &l.b {
@@ -416,7 +475,13 @@ impl AudioEncoder {
         Ok(())
     }
 
-    fn layernorm(&self, g: &(CudaSlice<f32>, CudaSlice<f32>), x: &CudaSlice<f32>, y: &mut CudaSlice<f32>, m: usize) -> Result<()> {
+    fn layernorm(
+        &self,
+        g: &(CudaSlice<f32>, CudaSlice<f32>),
+        x: &CudaSlice<f32>,
+        y: &mut CudaSlice<f32>,
+        m: usize,
+    ) -> Result<()> {
         let (n, eps) = (self.d as i32, 1e-5f32);
         unsafe {
             self.stream
@@ -427,7 +492,11 @@ impl AudioEncoder {
                 .arg(y)
                 .arg(&n)
                 .arg(&eps)
-                .launch(LaunchConfig { grid_dim: (m as u32, 1, 1), block_dim: (256, 1, 1), shared_mem_bytes: 0 })?;
+                .launch(LaunchConfig {
+                    grid_dim: (m as u32, 1, 1),
+                    block_dim: (256, 1, 1),
+                    shared_mem_bytes: 0,
+                })?;
         }
         Ok(())
     }
@@ -490,7 +559,7 @@ impl AudioEncoder {
             }
             debug_assert_eq!((h, w), (16, TOK_PER_CHUNK));
             let vt = conv_len(valid);
-            let (cf, wo, vt_i, off_i) = ((480 * 16) as i32, w as i32, vt as i32, tok_off as i32);
+            let (cf, wo, vt_i, off_i) = ((480 * 16), w as i32, vt as i32, tok_off as i32);
             unsafe {
                 s.launch_builder(&self.f["reorder"])
                     .arg(&cur)
@@ -599,7 +668,13 @@ impl RajSession {
         let mut dec = CudaModel::load(&gguf)?;
         dec.set_cuda_graph(true);
         let kv = dec.alloc_kv(SESSION_MAX_SEQ)?;
-        Ok(Self { enc, dec, tok, kv, load_ms: t.elapsed().as_secs_f64() * 1e3 })
+        Ok(Self {
+            enc,
+            dec,
+            tok,
+            kv,
+            load_ms: t.elapsed().as_secs_f64() * 1e3,
+        })
     }
 
     /// Transcribe 16 kHz mono samples.
@@ -617,19 +692,28 @@ impl RajSession {
         let encode_ms = t.elapsed().as_secs_f64() * 1e3;
 
         if n_audio + max_new + 64 > SESSION_MAX_SEQ {
-            bail!("audio too long ({n_audio} tokens); max about {} s", (SESSION_MAX_SEQ - max_new - 64) / 13);
+            bail!(
+                "audio too long ({n_audio} tokens); max about {} s",
+                (SESSION_MAX_SEQ - max_new - 64) / 13
+            );
         }
         let (dec, tok) = (&mut self.dec, &self.tok);
         // One KV cache for the session: the decode CUDA graph is bound to its buffers.
         let kv = &mut self.kv;
         kv.len = 0;
-        let prefix = tok.encode("<|im_start|>system
+        let prefix = tok.encode(
+            "<|im_start|>system
 <|im_end|>
 <|im_start|>user
-<|audio_start|>", false);
-        let suffix = tok.encode("<|audio_end|><|im_end|>
+<|audio_start|>",
+            false,
+        );
+        let suffix = tok.encode(
+            "<|audio_end|><|im_end|>
 <|im_start|>assistant
-", false);
+",
+            false,
+        );
 
         let t = Instant::now();
         dec.forward_greedy(&prefix, kv)?;
@@ -652,7 +736,12 @@ impl RajSession {
             Some(p) => (&ids[..p], &ids[p + 1..]),
             None => (&ids[..0], &ids[..]),
         };
-        let language = tok.decode(lang_ids).trim().trim_start_matches("language").trim().to_string();
+        let language = tok
+            .decode(lang_ids)
+            .trim()
+            .trim_start_matches("language")
+            .trim()
+            .to_string();
         Ok(RajResult {
             language,
             text: tok.decode(text_ids).trim().to_string(),
@@ -668,6 +757,11 @@ impl RajSession {
 }
 
 /// One-shot helper: load, transcribe, drop.
-pub fn transcribe(model: &Path, mmproj: &Path, samples: &[f32], max_new: usize) -> Result<RajResult> {
+pub fn transcribe(
+    model: &Path,
+    mmproj: &Path,
+    samples: &[f32],
+    max_new: usize,
+) -> Result<RajResult> {
     RajSession::load(model, mmproj)?.transcribe(samples, max_new)
 }

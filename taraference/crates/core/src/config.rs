@@ -275,7 +275,13 @@ impl ModelConfig {
                 .map(|v| v.into_iter().map(|x| x as usize).collect())
                 .unwrap_or_else(|| vec![0, n_layer / 2, n_layer.saturating_sub(1)]);
             let theta = (0..n_layer)
-                .map(|i| if globals.contains(&i) { rope_theta } else { local_theta })
+                .map(|i| {
+                    if globals.contains(&i) {
+                        rope_theta
+                    } else {
+                        local_theta
+                    }
+                })
                 .collect();
             let win = (0..n_layer)
                 .map(|i| if globals.contains(&i) { 0 } else { window })
@@ -322,7 +328,10 @@ impl ModelConfig {
     }
 
     pub fn layer_theta(&self, li: usize) -> f32 {
-        self.layer_rope_theta.get(li).copied().unwrap_or(self.rope_theta)
+        self.layer_rope_theta
+            .get(li)
+            .copied()
+            .unwrap_or(self.rope_theta)
     }
 
     pub fn layer_window(&self, li: usize) -> usize {

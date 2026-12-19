@@ -144,9 +144,7 @@ impl Text {
     pub async fn load(bytes: Vec<u8>, context: usize) -> Result<Text, JsError> {
         let file = GgufFile::from_bytes(bytes).map_err(|e| fail(e.into()))?;
         let chat = Chat::new(&file).map_err(fail)?;
-        let model = WgpuModel::load_async(&file, context)
-            .await
-            .map_err(fail)?;
+        let model = WgpuModel::load_async(&file, context).await.map_err(fail)?;
         Ok(Text {
             model,
             chat,
@@ -203,11 +201,7 @@ impl Text {
         top_p: f32,
         repetition_penalty: f32,
     ) -> Result<u32, JsError> {
-        let mut token = self
-            .model
-            .forward_greedy_async(&ids)
-            .await
-            .map_err(fail)?;
+        let mut token = self.model.forward_greedy_async(&ids).await.map_err(fail)?;
         self.history.extend_from_slice(&ids);
         if temperature > 0.0 || repetition_penalty > 1.0 {
             let logits = self

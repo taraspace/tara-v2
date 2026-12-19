@@ -265,7 +265,10 @@ fn resolve_model(arg: Option<&str>) -> Result<PathBuf> {
             if p.exists() {
                 return Ok(p);
             }
-            bail!("model '{m}' is not installed. Run: tarafer models pull {}", e.id);
+            bail!(
+                "model '{m}' is not installed. Run: tarafer models pull {}",
+                e.id
+            );
         }
         bail!("model not found: {m}");
     }
@@ -282,7 +285,11 @@ fn resolve_model(arg: Option<&str>) -> Result<PathBuf> {
         0 => bail!("no model installed. Run: tarafer models pull 4b"),
         _ => bail!(
             "several models in ./models; choose one with -m (or set TARAFER_MODEL):\n  {}",
-            found.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n  ")
+            found
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("\n  ")
         ),
     }
 }
@@ -306,7 +313,10 @@ fn load_engine(rt: &Runtime, model: &Path) -> Result<InferenceEngine> {
         rt.experimental,
     )?;
     if rt.think && !engine.backend_kind.uses_thinking_template() {
-        bail!("--think is not supported by model family {}", engine.backend_kind.name());
+        bail!(
+            "--think is not supported by model family {}",
+            engine.backend_kind.name()
+        );
     }
     Ok(engine)
 }
@@ -352,10 +362,21 @@ pub fn run() -> Result<()> {
             let model = resolve_model(rt.model.as_deref())?;
             run_serve(&rt, &model, port)
         }
-        Cmd::Bench { task: Some(BenchTask::Speech { device, runs, steps, audio }), .. } => {
-            tts_commands::bench(device, runs, steps, audio)
-        }
-        Cmd::Bench { rt, prompt, task: None } => {
+        Cmd::Bench {
+            task:
+                Some(BenchTask::Speech {
+                    device,
+                    runs,
+                    steps,
+                    audio,
+                }),
+            ..
+        } => tts_commands::bench(device, runs, steps, audio),
+        Cmd::Bench {
+            rt,
+            prompt,
+            task: None,
+        } => {
             let model = resolve_model(rt.model.as_deref())?;
             let mut engine = load_engine(&rt, &model)?;
             bench::run(&mut engine, prompt, rt.max_new)
@@ -376,7 +397,14 @@ pub fn run() -> Result<()> {
 
 fn run_text(cmd: TextCmd) -> Result<()> {
     match cmd {
-        TextCmd::Gen { prompt, rt, sampling, raw, json, backend } => {
+        TextCmd::Gen {
+            prompt,
+            rt,
+            sampling,
+            raw,
+            json,
+            backend,
+        } => {
             let prompt = read_text(prompt)?;
             if prompt.trim().is_empty() {
                 bail!("no prompt provided");
@@ -387,13 +415,40 @@ fn run_text(cmd: TextCmd) -> Result<()> {
                 bail!("native wgpu text requires a build with --features wgpu");
                 #[cfg(feature = "wgpu")]
                 {
-                    if rt.think || rt.experimental { bail!("--think and --experimental are not supported by the Qwen2 wgpu backend"); }
+                    if rt.think || rt.experimental {
+                        bail!("--think and --experimental are not supported by the Qwen2 wgpu backend");
+                    }
                     let context = rt.ctx.min(2048);
-                    if context != rt.ctx { eprintln!("wgpu   | context {} -> {context} (current backend limit)", rt.ctx); }
-                    let options = taraference_core::sampler::SamplingOptions { temperature: sampling.temperature, top_p: sampling.top_p, top_k: sampling.top_k, repetition_penalty: sampling.repetition_penalty };
-                    let result = taraference_wgpu::runner::generate_file(&model, &prompt, raw, rt.max_new, context, options, sampling.seed, !json)?;
-                    if json { println!("{}", serde_json::to_string(&result)?); }
-                    else { eprintln!("wgpu | {} | {:.2} tok/s decode | {:.2} tok/s prefill | {:.0} ms TTFT", result.model, result.decode_tps, result.prefill_tps, result.ttft_ms); }
+                    if context != rt.ctx {
+                        eprintln!(
+                            "wgpu   | context {} -> {context} (current backend limit)",
+                            rt.ctx
+                        );
+                    }
+                    let options = taraference_core::sampler::SamplingOptions {
+                        temperature: sampling.temperature,
+                        top_p: sampling.top_p,
+                        top_k: sampling.top_k,
+                        repetition_penalty: sampling.repetition_penalty,
+                    };
+                    let result = taraference_wgpu::runner::generate_file(
+                        &model,
+                        &prompt,
+                        raw,
+                        rt.max_new,
+                        context,
+                        options,
+                        sampling.seed,
+                        !json,
+                    )?;
+                    if json {
+                        println!("{}", serde_json::to_string(&result)?);
+                    } else {
+                        eprintln!(
+                            "wgpu | {} | {:.2} tok/s decode | {:.2} tok/s prefill | {:.0} ms TTFT",
+                            result.model, result.decode_tps, result.prefill_tps, result.ttft_ms
+                        );
+                    }
                     return Ok(());
                 }
             }
@@ -472,11 +527,20 @@ fn run_serve(rt: &Runtime, model: &Path, port: u16) -> Result<()> {
 
 fn run_models(cmd: ModelsCmd) -> Result<()> {
     match cmd {
-        ModelsCmd::List { task, commercial, root } => {
+        ModelsCmd::List {
+            task,
+            commercial,
+            root,
+        } => {
             registry::list(&root.models_dir, task, commercial);
             Ok(())
         }
-        ModelsCmd::Pull { ids, force, accept_license, root } => {
+        ModelsCmd::Pull {
+            ids,
+            force,
+            accept_license,
+            root,
+        } => {
             registry::pull(&root.models_dir, &ids, force, accept_license)?;
             Ok(())
         }
@@ -495,7 +559,10 @@ fn run_models(cmd: ModelsCmd) -> Result<()> {
 fn run_doctor(models_dir: &Path) -> Result<()> {
     eprintln!("tarafer {}", env!("CARGO_PKG_VERSION"));
     match std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"])
+        .args([
+            "--query-gpu=name,memory.total,driver_version",
+            "--format=csv,noheader",
+        ])
         .output()
     {
         Ok(o) if o.status.success() => {
@@ -506,11 +573,19 @@ fn run_doctor(models_dir: &Path) -> Result<()> {
     for e in REGISTRY {
         match e.state(models_dir) {
             State::Installed => eprintln!("{:8} {:12} installed", e.task.name(), e.id),
-            State::Partial => eprintln!("{:8} {:12} PARTIAL (tarafer models pull {} --force)", e.task.name(), e.id, e.id),
+            State::Partial => eprintln!(
+                "{:8} {:12} PARTIAL (tarafer models pull {} --force)",
+                e.task.name(),
+                e.id,
+                e.id
+            ),
             State::Missing => {}
         }
     }
-    if REGISTRY.iter().all(|e| e.state(models_dir) == State::Missing) {
+    if REGISTRY
+        .iter()
+        .all(|e| e.state(models_dir) == State::Missing)
+    {
         eprintln!("no models installed; try `tarafer models list`, then `tarafer models pull 4b`");
     }
     Ok(())
