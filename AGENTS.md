@@ -42,6 +42,7 @@ Rust is pinned in `rust-toolchain.toml` (CI and every machine use the same one).
 it is moved only on purpose, in its own PR, after every check above passes on it. Each engine keeps its own
 `rustfmt.toml`; the root's `max_width = 160` is for our crates only. Touch shared workflow files only when needed:
 a change there runs every engine's checks.
+CI runs the engines on Ubuntu, so a crate that needs a Linux system library gets it through the `apt` input in its engine workflow, and this Windows machine cannot catch a missing one: when adding such a dependency, add the package there too.
 
 ## Layout
 
