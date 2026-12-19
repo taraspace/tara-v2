@@ -1,4 +1,4 @@
-import { createTaraTeam, type NewTeamAgent, type TeamTriggerInput } from "@tara/sdk";
+import { createTaraTeam, type NewTeamAgent, type TeamAgent, type TeamTriggerInput } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
 
@@ -89,3 +89,27 @@ export function agentFrom(form: AgentForm): { agent: NewTeamAgent } | { problem:
 
 /** A moment as the person reads it, in their own zone. */
 export const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+
+/** `2026-12-24T09:00` in the browser's zone, for a `datetime-local` box. */
+export function localInput(iso: string | null): string {
+  if (!iso) return "";
+  const moment = new Date(iso);
+  if (Number.isNaN(moment.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${moment.getFullYear()}-${pad(moment.getMonth() + 1)}-${pad(moment.getDate())}T${pad(moment.getHours())}:${pad(moment.getMinutes())}`;
+}
+
+/** An agent as the form shows it, so editing starts from what is saved. */
+export function formFrom(agent: TeamAgent): AgentForm {
+  const form: AgentForm = { ...blankForm(agent.model), name: agent.name, brief: agent.brief, kind: agent.trigger.kind };
+  switch (agent.trigger.kind) {
+    case "cron":
+      return { ...form, cron: agent.trigger.cron, zone: agent.trigger.zone };
+    case "every":
+      return { ...form, hours: String(agent.trigger.seconds / 3600) };
+    case "once":
+      return { ...form, at: localInput(agent.trigger.at) };
+    case "event":
+      return { ...form, topic: agent.trigger.topic };
+  }
+}

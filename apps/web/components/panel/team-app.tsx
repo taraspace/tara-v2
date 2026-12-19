@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { MessageSquare, Pause, Play, Plus, RefreshCw, Trash2, Zap } from "lucide-react";
+import { MessageSquare, Pencil, Pause, Play, Plus, RefreshCw, Save, Trash2, Zap } from "lucide-react";
 
 import { describeTeamTrigger, type TeamAgent, type TeamRun } from "@tara/sdk";
 import { AppBar } from "@/components/panel/app-bar";
@@ -13,7 +13,7 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { Textarea } from "@tara/ui/ui/textarea";
 import { errorText } from "@/lib/api";
-import { agentFrom, blankForm, teamClient, TOPICS, when, type AgentForm, type TriggerKind } from "@/lib/team/client";
+import { agentFrom, blankForm, formFrom, teamClient, TOPICS, when, type AgentForm, type TriggerKind } from "@/lib/team/client";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -46,7 +46,9 @@ function Team({ bar, onText }: Props) {
   const [again, setAgain] = useState(0);
   const [agents, setAgents] = useState<TeamAgent[]>();
   const [openId, setOpenId] = useState<string | null>(null);
+  /** The form open, and the agent it changes (none: a new one). */
   const [making, setMaking] = useState<AgentForm | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [runs, setRuns] = useState<{ agentId: string; chatId: string; runs: TeamRun[] }>();
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -74,22 +76,25 @@ function Team({ bar, onText }: Props) {
     return () => { stale = true; };
   }, [looking, openId, again, changed]);
 
-  const create = (form: AgentForm) => {
+  const save = (form: AgentForm) => {
     const made = agentFrom(form);
     if ("problem" in made) return setProblem(made.problem);
     return act(async () => {
-      const agent = await teamClient.create(made.agent, { yes: true });
+      // A trigger sent on a change replaces the old one whole, so the form always sends all of it.
+      const agent = editing ? await teamClient.update(editing, made.agent, { yes: true }) : await teamClient.create(made.agent, { yes: true });
       setMaking(null);
+      setEditing(null);
       setOpenId(agent.agentId);
-      setSaid("Made. It runs on your credit when its time comes.");
+      setSaid(editing ? "Saved." : "Made. It runs on your credit when its time comes.");
     });
   };
+  const close = () => { setMaking(null); setEditing(null); setProblem(null); };
   const menu = [
     { label: "Refresh", icon: RefreshCw, onSelect: reload },
     { label: "Ask Tara to plan an agent", icon: MessageSquare, onSelect: () => onText("Help me plan a TaraTeam agent for something I do again and again.") },
   ];
   const crumbs = making
-    ? [{ label: "TaraTeam", onSelect: () => setMaking(null) }, { label: "New agent" }]
+    ? [{ label: "TaraTeam", onSelect: () => { close(); setOpenId(null); } }, { label: editing ? `Edit ${open?.name ?? "agent"}` : "New agent" }]
     : open
       ? [{ label: "TaraTeam", onSelect: () => setOpenId(null) }, { label: open.name }]
       : [{ label: "TaraTeam" }];
@@ -99,15 +104,16 @@ function Team({ bar, onText }: Props) {
     <div className="@container mx-auto w-full max-w-3xl space-y-3 p-4">
       {problem || actProblem ? <p role="alert" className="text-sm text-destructive">{problem ?? actProblem}</p> : null}
       {said ? <p role="status" className="text-sm text-muted-foreground">{said}</p> : null}
-      {making ? <NewAgent form={making} busy={busy} onChange={(form) => { setMaking(form); setProblem(null); }} onMake={() => create(making)} />
+      {making ? <AgentEditor form={making} editing={Boolean(editing)} busy={busy} onChange={(form) => { setMaking(form); setProblem(null); }} onSave={() => save(making)} onCancel={close} />
         : open ? <Agent agent={open} runs={runs?.agentId === open.agentId ? runs : undefined} busy={busy}
           onToggle={() => act(async () => { await teamClient.update(open.agentId, { enabled: !open.enabled }, { yes: true }); setSaid(open.enabled ? "Turned off." : "Turned on."); })}
           onRun={() => act(async () => { await teamClient.runNow(open.agentId, { yes: true }); setSaid("Queued. The run shows in its chat."); })}
+          onEdit={() => { setEditing(open.agentId); setMaking(formFrom(open)); setSaid(null); }}
           onRemove={() => act(async () => { await teamClient.remove(open.agentId, { yes: true }); setOpenId(null); setSaid("Removed. Its chat and past runs stay."); })} />
         : <section aria-label="Agents" className="space-y-2">
           <div className="flex items-center gap-2">
             <h2 className="flex-1 text-sm font-medium">Your agents</h2>
-            <Button variant="accent" onClick={() => { setMaking(blankForm(model ?? "")); setSaid(null); }}><Plus aria-hidden="true" /> New agent</Button>
+            <Button variant="accent" onClick={() => { setEditing(null); setMaking(blankForm(model ?? "")); setSaid(null); }}><Plus aria-hidden="true" /> New agent</Button>
           </div>
           {!agents ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
           {agents && !agents.length ? <p className="text-sm text-muted-foreground">No agents yet. An agent runs by itself, on a schedule or when something happens, and writes in its own chat.</p> : null}
@@ -122,9 +128,16 @@ function Team({ bar, onText }: Props) {
   </ScrollArea>;
 }
 
-function NewAgent({ form, busy, onChange, onMake }: { form: AgentForm; busy: boolean; onChange: (form: AgentForm) => void; onMake: () => void }) {
+function AgentEditor({ form, editing, busy, onChange, onSave, onCancel }: {
+  form: AgentForm;
+  editing: boolean;
+  busy: boolean;
+  onChange: (form: AgentForm) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
   const set = (change: Partial<AgentForm>) => onChange({ ...form, ...change });
-  return <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); onMake(); }}>
+  return <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); onSave(); }}>
     <label className="block space-y-1 text-sm">
       <span className="font-medium">Name</span>
       <Input maxLength={80} value={form.name} onChange={(event) => set({ name: event.target.value })} placeholder="Morning brief" />
@@ -169,7 +182,10 @@ function NewAgent({ form, busy, onChange, onMake }: { form: AgentForm; busy: boo
       </select>
     </label> : null}
     <p className="text-xs text-muted-foreground">Each run is a reply in the agent&apos;s own chat and spends your credit. It never does anything that needs your yes.</p>
-    <Button type="submit" variant="accent" disabled={busy}><Plus aria-hidden="true" /> Make agent</Button>
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" variant="accent" disabled={busy}>{editing ? <><Save aria-hidden="true" /> Save</> : <><Plus aria-hidden="true" /> Make agent</>}</Button>
+      <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
+    </div>
   </form>;
 }
 
@@ -182,12 +198,13 @@ const RUN_WORDS: Record<TeamRun["status"], string> = {
   skipped: "Skipped",
 };
 
-function Agent({ agent, runs, busy, onToggle, onRun, onRemove }: {
+function Agent({ agent, runs, busy, onToggle, onRun, onEdit, onRemove }: {
   agent: TeamAgent;
   runs: { chatId: string; runs: TeamRun[] } | undefined;
   busy: boolean;
   onToggle: () => void;
   onRun: () => void;
+  onEdit: () => void;
   onRemove: () => void;
 }) {
   return <div className="space-y-3">
@@ -197,6 +214,7 @@ function Agent({ agent, runs, busy, onToggle, onRun, onRemove }: {
     <div className="flex flex-wrap gap-2">
       <Button variant="outline" disabled={busy} onClick={onRun}><Zap aria-hidden="true" /> Run now</Button>
       <Button variant="outline" disabled={busy} onClick={onToggle}>{agent.enabled ? <><Pause aria-hidden="true" /> Turn off</> : <><Play aria-hidden="true" /> Turn on</>}</Button>
+      <Button variant="outline" disabled={busy} onClick={onEdit}><Pencil aria-hidden="true" /> Edit</Button>
       <Button variant="outline" disabled={busy} onClick={onRemove}><Trash2 aria-hidden="true" /> Remove</Button>
       <Button variant="outline" nativeButton={false} render={<Link href={`/chat/${agent.chatId}`} />}><MessageSquare aria-hidden="true" /> Open its chat</Button>
     </div>
