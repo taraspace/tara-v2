@@ -216,24 +216,8 @@ export function NoiseApp({ bar, onText }: Props) {
     if (!ortMod.current) {
       const mod = await blobImport<OrtModule>("/noise/ort.wasm.min.mjs");
       mod.env.wasm.wasmPaths = "/noise/";
-      // No proxy worker and no threads: phones abort the worker's own 15 MB wasm
-      // fetch ("network error"). The main page downloads it, retries, and hands over the bytes.
-      mod.env.wasm.proxy = false;
+      mod.env.wasm.proxy = true;
       mod.env.wasm.numThreads = 1;
-      let bytes: ArrayBuffer | null = null;
-      let failure: unknown = null;
-      for (let attempt = 0; attempt < 3 && !bytes; attempt++) {
-        try {
-          const res = await fetch("/noise/ort-wasm-simd-threaded.wasm", { cache: "force-cache" });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          bytes = await res.arrayBuffer();
-        } catch (error) {
-          failure = error;
-          await new Promise((done) => setTimeout(done, 800 * (attempt + 1)));
-        }
-      }
-      if (!bytes) throw new Error(`could not download the sound model runtime (${failure instanceof Error ? failure.message : "network error"}) — check your connection and try again`, { cause: failure });
-      (mod.env.wasm as unknown as { wasmBinary: Uint8Array }).wasmBinary = new Uint8Array(bytes);
       ortMod.current = mod;
       tensorOf.current = mod.Tensor;
     }
