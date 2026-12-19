@@ -2,6 +2,7 @@ import Link from "next/link";
 import { TaraLogo } from "@tara/ui/brand/tara-logo";
 
 const links = [
+  { href: "/our-mission", label: "Our mission" },
   { href: "/languages", label: "Languages" },
   { href: "/privacy", label: "Privacy" },
   { href: "/usage-policy", label: "Usage policy" },
