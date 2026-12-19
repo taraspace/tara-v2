@@ -6,6 +6,8 @@
 set -euo pipefail
 # CI has no graphics card, so the liquid solver runs on the CPU there; do the same here.
 export TARALAB_NO_GPU=1
+# ort-sys would download onnxruntime; nothing here links or runs it (same as CI).
+export ORT_SKIP_DOWNLOAD=1
 cd "$(git rev-parse --show-toplevel)"
 
 lint_args() {
