@@ -228,9 +228,38 @@ export function NoiseApp({ bar, onText }: Props) {
       return;
     }
     setPhase("loading");
+    setNote("Asking for the microphone…");
+    // Phones only allow the microphone prompt and audio start inside the tap itself,
+    // so both are begun here, before any download or await of ours.
+    let stream: MediaStream;
+    let ctx: AudioContext;
+    try {
+      const asking = navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+      });
+      const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      ctx = new AudioCtor({ sampleRate: SR });
+      void ctx.resume().catch(() => {});
+      stream = await asking;
+    } catch (error) {
+      setPhase("error");
+      setNote(
+        error instanceof DOMException && error.name === "NotAllowedError"
+          ? "Microphone blocked — allow it for this site, then start again."
+          : !window.isSecureContext || !navigator.mediaDevices?.getUserMedia
+            ? "This browser or page cannot use the microphone (it needs https)."
+            : "Could not open the microphone here.",
+      );
+      return;
+    }
+    const release = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      void ctx.close().catch(() => {});
+    };
     setNote("Starting the audio engine…");
     const eng = await ensureEngine();
     if (!eng) {
+      release();
       setPhase("error");
       setNote(engineFailed.current ? `The audio engine could not start: ${engineFailed.current}` : "The audio engine could not start here.");
       return;
@@ -246,10 +275,6 @@ export function NoiseApp({ bar, onText }: Props) {
         labels.current = names;
         session.current = create;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-      });
-      const ctx = new AudioContext({ sampleRate: SR });
       const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
       try {
         await ctx.audioWorklet.addModule(url);
@@ -283,8 +308,10 @@ export function NoiseApp({ bar, onText }: Props) {
       setPhase("live");
       setNote("listening…");
     } catch (error) {
+      release();
+      console.error("Noise classifier: could not start listening", error);
       setPhase("error");
-      setNote(error instanceof DOMException && error.name === "NotAllowedError" ? "Microphone blocked — allow it for this site, then start again." : "Could not start listening here.");
+      setNote(`Could not start listening: ${error instanceof Error ? error.message : "unknown error"}`);
     }
   }
 
