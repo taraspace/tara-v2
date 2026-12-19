@@ -36,6 +36,7 @@ import { MessagesApp } from "@/components/panel/messages-app";
 import { NoiseApp } from "@/components/panel/noise-app";
 import { NotMovedApp } from "@/components/panel/not-moved-app";
 import { SkillsApp } from "@/components/panel/skills-app";
+import { TeamApp } from "@/components/panel/team-app";
 import { NotesApp } from "@/components/panel/notes-app";
 import { ErpApp } from "@/components/panel/erp-app";
 import { ActionsApp } from "@/components/panel/actions-app";
@@ -293,6 +294,7 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
               : app === "leaderboard" ? <LeaderboardApp bar={active === app ? bar : null} />
               : app === "spaces" ? <SpacesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
               : app === "settings" ? <SettingsApp />
+              : app === "team" ? <TeamApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
               : app === "skills" ? <SkillsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
               : app === "arcade" ? <ArcadeApp bar={active === app ? bar : null} />
               : app === "local-ai" ? <LocalAiApp bar={active === app ? bar : null} />
