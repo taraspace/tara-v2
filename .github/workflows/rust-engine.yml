@@ -99,7 +99,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     strategy:
       fail-fast: false
       matrix:
@@ -147,10 +147,11 @@ jobs:
         # shellcheck disable=SC2086 # APT is a list of packages
         run: sudo apt-get install -y --no-install-recommends $APT || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends $APT; }
       # Built first, stopping in time to save a partial build, so the next run starts further on.
+      # 110 s: rustup and apt take about 20 s, and a crate such as naga that cannot finish in what is left never does.
       - id: build
         working-directory: ${{ inputs.dir }}
         run: |
-          left=$(( 45 - ($(date +%s) - STEPS_START) ))
+          left=$(( 110 -($(date +%s) - STEPS_START) ))
           # shellcheck disable=SC2086 # ARGS is a list of cargo arguments
           if [ "$left" -ge 5 ] && timeout "$left" cargo test --locked $ARGS --no-run; then exit 0; fi
           echo "partial=true" >> "$GITHUB_OUTPUT"
