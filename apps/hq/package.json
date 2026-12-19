@@ -11,7 +11,7 @@
     "test": "bun test test"
   },
   "dependencies": {
-    "@better-auth/passkey": "^1.7.29",
+    "@better-auth/passkey": "^1.7.30",
     "better-auth": "^1.7.29",
     "clsx": "^2.1.1",
     "lucide-react": "^1.21.0",
