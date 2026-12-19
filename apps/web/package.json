@@ -27,7 +27,7 @@
     "d3-selection": "^3.0.1",
     "d3-zoom": "^3.0.1",
     "fumadocs-core": "^16.19.11",
-    "fumadocs-mdx": "^15.6.6",
+    "fumadocs-mdx": "^16.1.4",
     "fumadocs-ui": "npm:@fumadocs/base-ui@^16.19.11",
     "livekit-client": "^2.25.0",
     "lucide-react": "^1.21.0",
