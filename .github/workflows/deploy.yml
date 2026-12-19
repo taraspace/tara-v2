@@ -1,9 +1,13 @@
 # Deploy: once CI has passed on a push to main, build only the images whose code changed since the last deploy,
 # push them to GitHub's registry, and have the server switch to them with no downtime (deploy/switch.sh,
 # blue-green). Pull requests never deploy; they only run ci.yml. A red CI deploys nothing, and neither does a change
-# to docs alone. Run by hand (Actions > Deploy) to rebuild and deploy main as it is, CI or not.
+# to docs alone. Run by hand (Actions > Deploy) to rebuild and deploy main as it is, CI or not; a run by hand on any
+# other branch deploys nothing. A commit older than the one already live is never switched to, so two pushes whose CI
+# finish out of order cannot roll the site back.
 #
-# Not CI: ci.yml keeps 2 minutes a job. A Rust image built without cache takes longer, so these jobs have their own.
+# Every action is pinned to a commit: this workflow holds the server's key and every app secret.
+#
+# Not CI: ci.yml keeps 3 minutes a job. A Rust image built without cache takes longer, so these jobs have their own.
 #
 # Repo secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (a key made only for this), DEPLOY_KNOWN_HOSTS.
 # Repo variable: SITE_URL. The app's own settings are the `beta` environment's secrets and variables, written to the
@@ -35,7 +39,7 @@ jobs:
   # What changed since the last successful deploy: which images to build, and whether to deploy at all.
   changes:
     # Only a CI run on a push that passed; the weekly scheduled CI run never deploys.
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
@@ -45,7 +49,7 @@ jobs:
       hq: ${{ steps.diff.outputs.hq }}
       deploy: ${{ steps.diff.outputs.deploy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { fetch-depth: 0, ref: "${{ env.SHA }}" }
       - id: diff
         env:
@@ -58,6 +62,15 @@ jobs:
           else
             echo "since the last deploy, $before"
             files=$(git diff --name-only "$before" "$SHA")
+          fi
+          # Runs are one at a time (concurrency), so the last successful deploy is what is live. Two pushes close
+          # together whose CI finished out of order: the newer commit is live already, and this older one must not
+          # replace it (nor move the :beta images back).
+          if [ -n "$before" ] && [ "$before" != "$SHA" ] && git cat-file -e "$before^{commit}" 2>/dev/null \
+            && git merge-base --is-ancestor "$SHA" "$before"; then
+            echo "::notice::$before is newer than $SHA and already deployed; nothing to do"
+            for name in core api web hq deploy; do echo "$name=false" >> "$GITHUB_OUTPUT"; done
+            exit 0
           fi
           printf '%s\n' "$files"
           hit() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
@@ -90,8 +103,8 @@ jobs:
           - name: hq
             file: deploy/web.Dockerfile
     steps:
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -102,10 +115,10 @@ jobs:
         if: needs.changes.outputs[matrix.name] != 'true'
         continue-on-error: true
         run: docker buildx imagetools create -t "$REGISTRY/${{ matrix.name }}:$SHA" "$REGISTRY/${{ matrix.name }}:beta"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
         with: { ref: "${{ env.SHA }}" }
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
         with:
           context: .
@@ -127,14 +140,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: beta
+    # Secrets reach the scripts as environment variables, never written into their text.
+    env:
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with: { ref: "${{ env.SHA }}" }
       - name: SSH key
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
       # The settings live in GitHub (the beta environment's secrets and variables) and are written to the server on
       # every deploy: names Compose fills in go to .env, every other one to core.env. A value with a newline or a
       # single quote is refused rather than written wrong. GitHub refuses secret names that start with GITHUB_, so the
@@ -166,16 +185,19 @@ jobs:
           echo "$(wc -l < "$RUNNER_TEMP/settings/.env") compose settings, $(wc -l < "$RUNNER_TEMP/settings/core.env") core settings"
       - name: Copy the deploy files and settings
         run: |
-          target="${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}"
-          ssh -i ~/.ssh/deploy "$target" 'mkdir -p /opt/tara/caddy'
+          ssh -i ~/.ssh/deploy "$TARGET" 'mkdir -p /opt/tara/caddy'
           scp -i ~/.ssh/deploy deploy/compose.yml deploy/app.yml deploy/switch.sh deploy/backup.sh \
-            "$RUNNER_TEMP/settings/.env" "$RUNNER_TEMP/settings/core.env" "$RUNNER_TEMP/settings/backup.env" "$target:/opt/tara/"
-          scp -i ~/.ssh/deploy deploy/caddy/Caddyfile "$target:/opt/tara/caddy/Caddyfile"
+            "$RUNNER_TEMP/settings/.env" "$RUNNER_TEMP/settings/core.env" "$RUNNER_TEMP/settings/backup.env" "$TARGET:/opt/tara/"
+          scp -i ~/.ssh/deploy deploy/caddy/Caddyfile "$TARGET:/opt/tara/caddy/Caddyfile"
           rm -rf "$RUNNER_TEMP/settings"
+      # The registry token goes in as the script's first line on stdin, not on the ssh command line, so it never shows
+      # in the server's process list.
       - name: Switch to the new images (blue-green)
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ssh -i ~/.ssh/deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
-            "REGISTRY='${{ env.REGISTRY }}' TAG='${{ env.SHA }}' GHCR_USER='${{ github.actor }}' GHCR_TOKEN='${{ secrets.GITHUB_TOKEN }}' bash -s" <<'EOF'
+          { printf 'GHCR_USER=%q GHCR_TOKEN=%q\n' "$GHCR_USER" "$GHCR_TOKEN"; cat <<'EOF'; } | ssh -i ~/.ssh/deploy "$TARGET" "REGISTRY='$REGISTRY' TAG='$SHA' bash -s"
           set -euo pipefail
           cd /opt/tara
           chmod 600 .env core.env backup.env
@@ -192,10 +214,15 @@ jobs:
           [ "$(cat deployed 2>/dev/null)" = "$TAG" ] || { echo "the new images are not live"; exit 1; }
           echo "live: $TAG"
           EOF
+      # The page (web) and a core route through it: any answer below 500 from the core (401 here, it needs a key)
+      # means the core is up; a 5xx means the web could not reach it.
       - name: Check the site answers
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
         run: |
           for i in $(seq 1 30); do
-            if curl -fsS -o /dev/null "${{ vars.SITE_URL }}"; then echo "up"; exit 0; fi
+            core=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL/v1/models" || true)
+            if curl -fsS -o /dev/null "$SITE_URL" && [ "$core" -ge 200 ] && [ "$core" -lt 500 ]; then echo "up"; exit 0; fi
             sleep 5
           done
-          echo "the site did not answer" && exit 1
+          echo "the site did not answer (core: $core)" && exit 1
