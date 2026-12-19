@@ -47,6 +47,24 @@ pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
 pub use store::set_pinned;
+
+/// Starts a reply in `chat` as if the account had sent `text`, for work that runs by itself (TaraTeam). The app
+/// cannot answer questions, so `ask_first` tools are not offered. Sending the same `turn` again changes nothing.
+pub async fn start_turn(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, model: &str, text: &str) -> tara_db::Result<()> {
+    let sent = store::Sent {
+        model,
+        effort: None,
+        text,
+        can_ask: false,
+        images: &[],
+        device: None,
+        genius: false,
+    };
+    store::send(db, account, chat, turn, &sent).await
+}
+
+/// `(status, error)` of the account's own turn: `queued`, `running`, `waiting`, `done`, `failed` or `stopped`.
+pub use store::status as turn_status;
 pub use worker::work;
 
 /// A tool the model may call.

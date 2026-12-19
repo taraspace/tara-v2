@@ -58,6 +58,7 @@ pub struct ChatTools {
     pub markets: tara_markets::Markets,
     pub projects: tara_projects::Projects,
     pub notes: tara_notes::Notes,
+    pub team: tara_team::Team,
     pub skills: tara_skills::Skills,
     pub design: tara_design::Design,
     pub interpreter: tara_interpreter::Interpreter,
@@ -332,6 +333,11 @@ impl ChatTools {
             }
             if self.notes.specs().iter().any(|tool| tool.name == name) {
                 let result = self.notes.run(account, name, arguments, once).await.map_err(|error| error.1);
+                record(name, result.is_ok());
+                return result;
+            }
+            if self.team.specs().iter().any(|tool| tool.name == name) {
+                let result = self.team.run(account, name, arguments, once).await.map_err(|error| error.1);
                 record(name, result.is_ok());
                 return result;
             }
@@ -936,6 +942,14 @@ impl Tools for ChatTools {
                 description: tool.description.into(),
                 input_schema: tool.input_schema,
                 repeatable: true,
+                ask_first: tool.ask_first,
+            }))
+            // TaraTeam: making, changing and running an agent ask first, so a run (which cannot ask) never makes more.
+            .chain(self.team.specs().into_iter().map(|tool| ToolSpec {
+                name: tool.name.into(),
+                description: tool.description.into(),
+                input_schema: tool.input_schema,
+                repeatable: !tool.ask_first,
                 ask_first: tool.ask_first,
             }))
             .chain(self.interpreter.specs().into_iter().map(|tool| ToolSpec {

@@ -71,3 +71,4 @@ tara-streams = { path = "crates/streams" }
 tara-orbit = { path = "crates/orbit" }
 tara-erp = { path = "crates/erp" }
 tara-wallet = { path = "crates/wallet" }
+tara-team = { path = "crates/team" }

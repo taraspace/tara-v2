@@ -26,6 +26,7 @@ tara-nexteditor.workspace = true
 tara-swarm.workspace = true
 tara-brain.workspace = true
 tara-notes.workspace = true
+tara-team.workspace = true
 tara-skills.workspace = true
 tara-interpreter.workspace = true
 tara-tarafold.workspace = true

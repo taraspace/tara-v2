@@ -3571,6 +3571,7 @@ dependencies = [
  "tara-streams",
  "tara-swarm",
  "tara-tarafold",
+ "tara-team",
  "tara-video",
  "tara-wallet",
  "tokio",
@@ -4093,6 +4094,21 @@ dependencies = [
  "sqlx",
  "tara-db",
  "tara-files",
+ "tara-wallet",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "tara-team"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tara-db",
  "tara-wallet",
  "tokio",
  "tracing",

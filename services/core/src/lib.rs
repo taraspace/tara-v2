@@ -17,6 +17,7 @@ pub mod public_audit;
 pub mod public_crafts;
 pub mod public_reviews;
 pub mod stream_routes;
+pub mod team_runner;
 pub mod tools;
 pub mod video_app;
 

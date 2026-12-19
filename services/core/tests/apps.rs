@@ -73,6 +73,7 @@ fn app_on(db: PgPool) -> Router {
             streams: tara_streams::Streams::new(db.clone(), Storage::Off),
             leaderboard,
             notes,
+            team: tara_team::Team::new(db.clone()),
             skills,
             // Off: no keys, so none of these reach an outside service here.
             code: tara_code::Code::new(
@@ -167,6 +168,10 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/notes/write"),
         ("POST", "/v1/apps/skills/install"),
         ("POST", "/v1/apps/notes/read"),
+        ("POST", "/v1/apps/team/list"),
+        ("POST", "/v1/apps/team/create"),
+        ("POST", "/v1/apps/team/run"),
+        ("POST", "/v1/apps/team/runs"),
         ("POST", "/v1/apps/gather/start"),
         ("POST", "/v1/apps/gather/meet"),
         ("POST", "/v1/apps/audit/run"),
@@ -590,4 +595,38 @@ async fn only_a_signed_in_person_uses_the_mcp_server_routes() {
             "{path}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_team_agent_is_made_only_with_a_yes_and_only_its_owner_runs_it() {
+    let Some(db) = tara_db::testing::pool().await else { return };
+    let app = app_on(db.clone());
+    let (owner, other) = (sign_in(&db).await, sign_in(&db).await);
+    let agent = json!({"name": "Brief", "brief": "Sum up my day", "model": "m", "trigger": "every", "everySeconds": 3600});
+    let path = "/v1/apps/team/create";
+    assert_eq!(
+        call(&app, Some(&owner), "POST", path, &[], Some(agent.clone())).await.0,
+        StatusCode::PRECONDITION_REQUIRED
+    );
+    let yes = &[("tara-confirm", "yes")];
+    let (status, made) = call(&app, Some(&owner), "POST", path, yes, Some(agent)).await;
+    assert_eq!(status, StatusCode::OK);
+    let id = made["result"]["agentId"].clone();
+    let run = json!({"agentId": id});
+    assert_eq!(
+        call(&app, Some(&other), "POST", "/v1/apps/team/run", yes, Some(run.clone())).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        call(&app, Some(&other), "POST", "/v1/apps/team/runs", &[], Some(run.clone())).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, listed) = call(&app, Some(&other), "POST", "/v1/apps/team/list", &[], Some(json!({}))).await;
+    assert_eq!((status, &listed["result"]["agents"]), (StatusCode::OK, &json!([])));
+    assert_eq!(
+        call(&app, Some(&owner), "POST", "/v1/apps/team/run", &[], Some(run.clone())).await.0,
+        StatusCode::PRECONDITION_REQUIRED
+    );
+    let (status, queued) = call(&app, Some(&owner), "POST", "/v1/apps/team/run", yes, Some(run)).await;
+    assert_eq!((status, queued["result"]["status"].as_str()), (StatusCode::OK, Some("queued")));
 }

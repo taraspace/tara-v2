@@ -43,4 +43,5 @@ export * from "./models";
 export * from "./sandboxes";
 export * from "./spaces";
 export * from "./secrets";
+export * from "./team";
 export * from "./thread-style";

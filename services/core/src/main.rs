@@ -234,6 +234,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let notes = Notes::new(db.clone());
+    let team = tara_team::Team::new(db.clone());
     let skills = Skills::new(db.clone());
     let brain = tara_brain::Brain::new(db.clone());
     // The interpreter hears and translates through Tara Gateway on the member's credit; `INTERPRETER_MODEL` may name another route.
@@ -318,6 +319,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             markets: markets.clone(),
             projects: projects.clone(),
             notes: notes.clone(),
+            team: team.clone(),
             skills: skills.clone(),
             design: design.clone(),
             interpreter: interpreter.clone(),
@@ -337,6 +339,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     tokio::spawn(tara_chat::brain_watch(chat.clone()));
     let worker = tokio::spawn(tara_chat::work(chat.clone()));
+    // TaraTeam's scheduler on every copy: jobs are leased, so each run starts once.
+    tokio::spawn(team.clone().work(Arc::new(tara_core::team_runner::ChatRunner::new(db.clone()))));
 
     let address = var("CORE_BIND").unwrap_or_else(|| "127.0.0.1:4870".into());
     let listener = tokio::net::TcpListener::bind(&address).await?;
@@ -364,6 +368,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 markets,
                 projects,
                 notes,
+                team,
                 skills,
                 brain,
                 interpreter,

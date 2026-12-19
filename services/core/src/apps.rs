@@ -176,6 +176,24 @@ const APPS: &[Manifest] = &[
         keywords: &["note", "write", "report", "research", "document", "save"],
     },
     Manifest {
+        app: "team",
+        name: "TaraTeam",
+        description: "Agents that work for you by themselves, on a schedule or when something happens, each in its own chat on your credit",
+        keywords: &[
+            "team",
+            "agent",
+            "agents",
+            "proactive",
+            "schedule",
+            "cron",
+            "every",
+            "remind",
+            "routine",
+            "automation",
+            "background",
+        ],
+    },
+    Manifest {
         app: "skills",
         name: "Skills",
         description: "Reusable instructions from skills.sh and GitHub that Tara reads and follows when a task fits",
@@ -391,6 +409,7 @@ pub(crate) enum Kind {
     Live,
     Leaderboard,
     Notes,
+    Team,
     Skills,
     Brain,
     Interpreter,
@@ -678,6 +697,8 @@ pub struct Services {
     pub streams: Streams,
     pub leaderboard: Leaderboard,
     pub notes: Notes,
+    /// Proactive agents: what they are, and the jobs the scheduler runs for them.
+    pub team: tara_team::Team,
     /// Skills installed from public GitHub repositories, found through skills.sh.
     pub skills: Skills,
     pub brain: tara_brain::Brain,
@@ -783,6 +804,7 @@ impl Apps {
             "live" => (Kind::Live, actions!(services.streams.specs())),
             "leaderboard" => (Kind::Leaderboard, actions!(services.leaderboard.specs())),
             "notes" => (Kind::Notes, actions!(services.notes.specs())),
+            "team" => (Kind::Team, actions!(services.team.specs())),
             "skills" => (Kind::Skills, actions!(services.skills.specs())),
             "brain" => (Kind::Brain, actions!(services.brain.specs())),
             "interpreter" => (Kind::Interpreter, actions!(services.interpreter.specs())),
@@ -841,6 +863,7 @@ impl Apps {
             Kind::Live => services.streams.run(user, tool, arguments, once).await,
             Kind::Leaderboard => services.leaderboard.run(user, tool, arguments).await,
             Kind::Notes => services.notes.run(user, tool, arguments, once).await,
+            Kind::Team => services.team.run(user, tool, arguments, once).await,
             Kind::Skills => services.skills.run(user, tool, arguments, once).await,
             Kind::Brain => services.brain.run(user, tool, arguments).await,
             Kind::Interpreter => services.interpreter.run(user, tool, arguments, once).await,
@@ -927,6 +950,7 @@ mod tests {
                 "projects",
                 "brain",
                 "notes",
+                "team",
                 "skills",
                 "audit",
                 "nexteditor",
@@ -955,6 +979,7 @@ mod tests {
         assert_eq!(found("vps"), ["servers"]);
         assert_eq!(found("SHARE files"), ["spaces"]);
         assert!(found("share rockets").is_empty());
+        assert_eq!(found("proactive agent"), ["team"]);
     }
 
     #[test]
@@ -973,7 +998,7 @@ mod tests {
         assert_eq!(call("open_app", json!({"app": "bank"})), None);
         assert!(screen_run(&json!({"app": "bank"})).is_err());
         // Every app with a screen of its own can be opened; these have none yet.
-        for app in APPS.iter().filter(|app| !["people", "tarafold", "design"].contains(&app.app)) {
+        for app in APPS.iter().filter(|app| !["people", "tarafold", "design", "team"].contains(&app.app)) {
             assert!(SCREENS.contains(&app.app), "{}", app.app);
         }
         assert_eq!(show("write_note", &json!({}), &json!({"noteId": "n2"})).unwrap().id, "n2");
