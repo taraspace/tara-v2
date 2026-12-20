@@ -56,7 +56,7 @@ case "${1:-deploy}" in
     healthy "$back" || { echo "$back is not healthy; still on $live"; exit 1; }
     point "$back"
     sleep "$DRAIN"
-    app "$live" stop -t 60
+    app "$live" stop -t 15
     exit 0 ;;
   deploy) ;;
   *) echo "usage: $0 [deploy|rollback|status]"; exit 2 ;;
@@ -107,7 +107,7 @@ echo "$TAG" > deployed
 if [ "$live" != none ]; then
   # Let requests and streams on the old colour finish (a chat stream reconnects to the new one), then stop it.
   sleep "$DRAIN"
-  app "$live" stop -t 60
+  app "$live" stop -t 15
 fi
 docker image prune -f >/dev/null
 echo "done: $next live at $TAG"
