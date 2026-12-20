@@ -37,7 +37,6 @@ const MAX_STEPS: usize = 100;
 /// The answer asked for when summarising earlier work.
 const DIGEST_TOKENS: u64 = 4_096;
 /// Room for a whole file in one tool call: a reply cut off inside a call loses it.
-const MAX_OUTPUT_TOKENS: u64 = 16_384;
 const MAX_RESULT_CHARS: usize = 100_000;
 const MAX_ANSWER_BYTES: usize = 2 * 1024 * 1024;
 /// A model that stays busy this long after the message was sent is given up on.
@@ -588,7 +587,7 @@ fn keep_extra(extra: &mut Map<String, Value>, event: &Value) {
 /// One model call. The charge and the request log are the gateway's, the same as for any other caller.
 async fn ask(chat: &Chat, claimed: &Claimed, user: User, history: Vec<Value>, run: &Run) -> std::result::Result<Value, Outcome> {
     let message_tokens = context::tokens(&history);
-    let mut body = json!({"model": claimed.model, "stream": true, "max_tokens": MAX_OUTPUT_TOKENS, "messages": history});
+    let mut body = json!({"model": claimed.model, "stream": true, "max_tokens": context::output(&claimed.model), "messages": history});
     let tools = tools_offered(chat, claimed);
     if !tools.is_empty() {
         body["tools"] = json!(tools);

@@ -2,7 +2,7 @@
 import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, Gamepad2, Landmark, ScanSearch, AtSign, Bot, Briefcase, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, SquareTerminal, Star, Store, Trophy, Users, type LucideIcon } from "lucide-react";
 
 export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "linux" | "settings" | "noise"
-  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "erp" | "distributor" | "live" | "crafts" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills";
+  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "erp" | "distributor" | "live" | "crafts" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads";
 
 export type OrbitApp = {
   name: string;
@@ -40,6 +40,8 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   notes: { name: "Notes", note: "Jot things down, and read reports from Tara", icon: NotebookPen, needsAccount: false, group: "everyday" },
   linux: { name: "Unkernel Linux", note: "A Linux shell in your browser", icon: SquareTerminal, needsAccount: false, group: "more" },
   argus: { name: "ARGUS", note: "Watch places with pictures: what is seen, and alerts to review", icon: Eye, needsAccount: true, group: "more" },
+  ads: { name: "Tara Ads", note: "Run ads from your credit, or earn when ads show on your work", icon: Megaphone, needsAccount: true, group: "everyday" },
+  unslop: { name: "Unslop", note: "Short vertical videos, rated by a model, in a feed ranked for you", icon: Clapperboard, needsAccount: true, group: "everyday" },
   interpreter: { name: "Interpreter", note: "Record or type Thai, English or Burmese: exact words, translation and who spoke", icon: Languages, needsAccount: true, group: "everyday" },
   lsi: { name: "LSI research", note: "A public library of research findings, and questions waiting for answers", icon: FlaskConical, needsAccount: true, group: "more" },
   // A hosted app: its own stack and its own sign-in, shown in a sandboxed frame (`lib/orbit/hosted.ts`). Viewable signed out.

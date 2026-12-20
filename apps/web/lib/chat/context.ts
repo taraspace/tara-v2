@@ -7,7 +7,7 @@ export type ContextReport = {
   window: number;
   budget: number;
   ceiling: number;
-  /** True when Tara's 160K ceiling (not 75% of the window) is what limits the budget. */
+  /** True when Tara's 400K ceiling (not 75% of the window) is what limits the budget. */
   capped: boolean;
   output_reserve: number;
   headroom: number;

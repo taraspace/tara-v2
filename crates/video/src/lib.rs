@@ -695,9 +695,225 @@ async fn inside(
     Ok(made)
 }
 
+/// The size every short is made at (9:16), the longest one may play and the most a made file may be.
+pub const SHORT_SIZE: (u32, u32) = (720, 1280);
+pub const SHORT_SECONDS: u32 = 60;
+pub const SHORT_MAX_BYTES: usize = 15 * 1024 * 1024;
+
+/// A video made into a short: vertical MP4, a still, and a strip of three frames for a judge to look at.
+pub struct Short {
+    pub video: Vec<u8>,
+    pub poster: Vec<u8>,
+    pub sheet: Vec<u8>,
+    /// Seconds of the original (at most `SHORT_SECONDS` are kept), as the program reported; 0 if it did not say.
+    pub seconds: f64,
+}
+
+/// Seconds from the `Duration: 00:00:12.34` line the program prints when it lists a file.
+fn seconds_of(listing: &str) -> f64 {
+    listing
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("Duration: "))
+        .and_then(|rest| rest.split(',').next())
+        .map(|clock| clock.trim().split(':').fold(0.0, |all, part| all * 60.0 + part.parse::<f64>().unwrap_or(0.0)))
+        .unwrap_or(0.0)
+}
+
+/// Makes any accepted video into a TikTok-style short: 720x1280 at 30 frames, the whole picture shown over a blurred
+/// copy of itself (nothing is cut off), stereo sound (silence where there is none), at most a minute, set up to
+/// start playing before it has all arrived. Same scratch folder, empty environment and limits as `edit`.
+pub async fn vertical(binary: &Path, source: &[u8]) -> std::result::Result<Short, Failure> {
+    if source.is_empty() || source.len() > MAX_BYTES {
+        return Err(Failure::Theirs("That video is too big".into()));
+    }
+    let container = kind(source).ok_or_else(|| Failure::Theirs("That file is not an MP4, MOV, WebM, MKV or GIF video".into()))?;
+    let _slot = slots().acquire().await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let folder = std::env::temp_dir().join(format!("ffmpeg-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&folder).await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let result = tokio::time::timeout(Duration::from_secs(SECONDS), short_inside(binary, &folder, source, container)).await;
+    let _ = tokio::fs::remove_dir_all(&folder).await;
+    result.unwrap_or(Err(Failure::Late))
+}
+
+async fn short_inside(binary: &Path, folder: &Path, source: &[u8], container: &str) -> std::result::Result<Short, Failure> {
+    let ours = |error: std::io::Error| Failure::Ours(error.to_string());
+    tokio::fs::write(folder.join("input"), source).await.map_err(ours)?;
+    let listing = match run(
+        binary,
+        folder,
+        list(&["-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-f", container, "-i", "input"]),
+    )
+    .await
+    {
+        Ok(said) | Err((_, said)) => said,
+    };
+    if !listing.contains("Video:") {
+        return Err(Failure::Theirs("There is no picture in that file".into()));
+    }
+    let sound = listing.contains("Audio:");
+    let (w, h) = SHORT_SIZE;
+    let graph = format!(
+        "[0:v:0]split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2[back];\
+         [b]scale={w}:{h}:force_original_aspect_ratio=decrease[front];[back][front]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,format=yuv420p[v]"
+    );
+    let length = SHORT_SECONDS.to_string();
+    let mut args = list(&[
+        "-nostdin",
+        "-threads",
+        "2",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-f",
+        container,
+        "-i",
+        "input",
+    ]);
+    if sound {
+        args.extend(list(&[
+            "-filter_complex",
+            &graph,
+            "-map",
+            "[v]",
+            "-map",
+            "0:a:0",
+            "-af",
+            "aresample=44100,aformat=channel_layouts=stereo",
+        ]));
+    } else {
+        args.extend(list(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=44100:cl=stereo",
+            "-filter_complex",
+            &graph,
+            "-map",
+            "[v]",
+            "-map",
+            "1:a:0",
+            "-shortest",
+        ]));
+    }
+    args.extend(list(&[
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "27",
+        "-maxrate",
+        "1800k",
+        "-bufsize",
+        "3600k",
+        // A keyframe every second at 30 frames: playback and seeking begin within a second of the first bytes.
+        "-g",
+        "30",
+        "-keyint_min",
+        "30",
+        "-sc_threshold",
+        "0",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-t",
+        &length,
+        "-movflags",
+        "+faststart",
+        "-f",
+        "mp4",
+        "short.mp4",
+    ]));
+    run(binary, folder, args).await.map_err(|(failure, _)| failure)?;
+    let (poster, sheet) = stills(binary, folder).await?;
+    let video = tokio::fs::read(folder.join("short.mp4")).await.map_err(ours)?;
+    if video.is_empty() {
+        return Err(Failure::Theirs("nothing was left of that video".into()));
+    }
+    if video.len() > SHORT_MAX_BYTES {
+        return Err(Failure::Theirs("that video is too heavy once made vertical; send a shorter one".into()));
+    }
+    Ok(Short {
+        video,
+        poster,
+        sheet,
+        seconds: seconds_of(&listing),
+    })
+}
+
+/// A still from a second in (or the first frame of a shorter video) and a strip of three frames, from `short.mp4`.
+async fn stills(binary: &Path, folder: &Path) -> std::result::Result<(Vec<u8>, Vec<u8>), Failure> {
+    let ours = |error: std::io::Error| Failure::Ours(error.to_string());
+    let still = |at: &str, name: &str, filter: &str| {
+        list(&[
+            "-nostdin",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            "mp4",
+            "-ss",
+            at,
+            "-i",
+            "short.mp4",
+            "-vf",
+            filter,
+            "-frames:v",
+            "1",
+            "-q:v",
+            "4",
+            name,
+        ])
+    };
+    if run(binary, folder, still("1", "poster.jpg", "scale=360:-2")).await.is_err() || !folder.join("poster.jpg").is_file() {
+        run(binary, folder, still("0", "poster.jpg", "scale=360:-2"))
+            .await
+            .map_err(|(failure, _)| failure)?;
+    }
+    run(binary, folder, still("0", "sheet.jpg", "fps=1/2,scale=240:-2,tile=3x1"))
+        .await
+        .map_err(|(failure, _)| failure)?;
+    Ok((
+        tokio::fs::read(folder.join("poster.jpg")).await.map_err(ours)?,
+        tokio::fs::read(folder.join("sheet.jpg")).await.map_err(ours)?,
+    ))
+}
+
+/// The still and the strip of frames of a video already made by `vertical`, for judging it again.
+pub async fn frames(binary: &Path, short: &[u8]) -> std::result::Result<(Vec<u8>, Vec<u8>), Failure> {
+    if kind(short) != Some("mov,mp4,m4a,3gp,3g2,mj2") {
+        return Err(Failure::Theirs("not an MP4".into()));
+    }
+    let _slot = slots().acquire().await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let folder = std::env::temp_dir().join(format!("ffmpeg-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&folder).await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let made = async {
+        tokio::fs::write(folder.join("short.mp4"), short)
+            .await
+            .map_err(|error| Failure::Ours(error.to_string()))?;
+        stills(binary, &folder).await
+    };
+    let result = tokio::time::timeout(Duration::from_secs(SECONDS), made).await;
+    let _ = tokio::fs::remove_dir_all(&folder).await;
+    result.unwrap_or(Err(Failure::Late))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_duration_line() {
+        assert_eq!(seconds_of("  Duration: 00:01:02.50, start: 0.0, bitrate: 1 kb/s"), 62.5);
+        assert_eq!(seconds_of("nothing here"), 0.0);
+    }
 
     #[test]
     fn bad_steps_are_refused() {
@@ -773,6 +989,48 @@ mod tests {
     }
 
     /// Makes a short test video with the real program when `FFMPEG_BIN` is set, edits it and reads the result.
+    #[tokio::test]
+    async fn makes_a_real_vertical_short() {
+        let Some(binary) = std::env::var_os("FFMPEG_BIN") else { return };
+        let folder = std::env::temp_dir().join(format!("ff-short-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let made = std::process::Command::new(&binary)
+            .current_dir(&folder)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=4:size=640x360:rate=15",
+                "-pix_fmt",
+                "yuv420p",
+                "wide.mp4",
+            ])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let source = std::fs::read(folder.join("wide.mp4")).unwrap();
+        let short = vertical(std::path::Path::new(&binary), &source).await.unwrap();
+        assert_eq!(kind(&short.video), Some("mov,mp4,m4a,3gp,3g2,mj2"));
+        assert!(short.poster.starts_with(&[0xFF, 0xD8]));
+        assert!(short.sheet.starts_with(&[0xFF, 0xD8]));
+        assert!((short.seconds - 4.0).abs() < 1.0, "{}", short.seconds);
+        std::fs::write(folder.join("out.mp4"), &short.video).unwrap();
+        let probe = std::process::Command::new(&binary)
+            .current_dir(&folder)
+            .args(["-i", "out.mp4"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&probe.stderr);
+        assert!(text.contains("720x1280"), "{text}");
+        assert!(text.contains("Audio:"), "{text}");
+        let again = frames(std::path::Path::new(&binary), &short.video).await.unwrap();
+        assert!(again.0.starts_with(&[0xFF, 0xD8]));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[tokio::test]
     async fn edits_a_real_video() {
         let Some(binary) = std::env::var_os("FFMPEG_BIN") else { return };

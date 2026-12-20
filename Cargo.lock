@@ -3426,6 +3426,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tara-ads"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tara-auth",
+ "tara-db",
+ "tara-wallet",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "tara-argus"
 version = "0.1.0"
 dependencies = [
@@ -3639,6 +3654,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tara-ads",
  "tara-argus",
  "tara-artifacts",
  "tara-attachments",
@@ -3682,6 +3698,7 @@ dependencies = [
  "tara-streams",
  "tara-swarm",
  "tara-tarafold",
+ "tara-unslop",
  "tara-video",
  "tara-wallet",
  "tokio",
@@ -3861,6 +3878,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tara-ads",
  "tara-db",
  "tara-distributors",
  "tara-gather",
@@ -4223,6 +4241,28 @@ dependencies = [
  "tara-db",
  "tara-files",
  "tara-wallet",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "tara-unslop"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "hmac 0.12.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tara-auth",
+ "tara-db",
+ "tara-gateway",
+ "tara-spaces",
+ "tara-video",
  "tokio",
  "tracing",
  "uuid",

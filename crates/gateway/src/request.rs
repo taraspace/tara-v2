@@ -36,7 +36,7 @@ const MAX_AUDIO_PER_REQUEST: usize = 1;
 /// Coding harnesses (Claude Code, opencode) send long histories, big system prompts and many tools, and ask for
 /// large outputs. These bound a request well above that, below the 2 MB body limit.
 const MAX_MESSAGES: usize = 2000;
-const MAX_MESSAGE_BYTES: usize = 1_500_000;
+const MAX_MESSAGE_BYTES: usize = 3_000_000;
 const MAX_TOOLS: usize = 256;
 const MAX_TOOL_BYTES: usize = 400_000;
 pub const DEFAULT_OUTPUT_TOKENS: u64 = 4096;

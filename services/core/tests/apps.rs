@@ -57,6 +57,10 @@ fn app_on(db: PgPool) -> Router {
     let secrets = tara_secrets::Secrets::new(db.clone(), auth.clone(), |_| None);
     // ARGUS's own database is not connected here; refusals come before it is needed.
     let interpreter = tara_interpreter::Interpreter::new(db.clone(), gateway.clone(), None).with_auth(auth.clone());
+    let unslop = tara_unslop::Unslop::new(db.clone(), gateway.clone(), Storage::Off, spaces.clone(), None, None).with_auth(auth.clone());
+    let unslop_routes = tara_unslop::router(unslop.clone());
+    let ads = tara_ads::Ads::new(db.clone()).with_auth(auth.clone());
+    let ads_routes = tara_ads::router(ads.clone());
     let argus = tara_argus::Argus::new(None, Storage::Off, gateway.clone(), None).with_auth(auth.clone());
     let pictures = tara_argus::router(argus.clone());
     apps::router(
@@ -93,6 +97,8 @@ fn app_on(db: PgPool) -> Router {
             lsi: tara_lsi::Lsi::new(None),
             argus,
             interpreter,
+            unslop,
+            ads,
             crafts: tara_crafts::Crafts::open(),
             audit: tara_audit::Audit::new(db.clone(), "test-salt"),
             nexteditor: tara_nexteditor::Nexteditor::new(None),
@@ -105,6 +111,8 @@ fn app_on(db: PgPool) -> Router {
         },
     )
     .merge(pictures)
+    .merge(unslop_routes)
+    .merge(ads_routes)
 }
 
 async fn call(app: &Router, token: Option<&str>, method: &str, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> (StatusCode, Value) {
@@ -181,6 +189,17 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/crafts/read"),
         ("POST", "/v1/apps/interpreter/projects"),
         ("POST", "/v1/apps/interpreter/create"),
+        ("POST", "/v1/apps/ads/campaigns"),
+        ("POST", "/v1/apps/ads/create_campaign"),
+        ("POST", "/v1/apps/ads/request_payout"),
+        ("POST", "/v1/ads/serve"),
+        ("GET", "/v1/ads/creator"),
+        ("PUT", "/v1/ads/profile"),
+        ("POST", "/v1/apps/unslop/feed"),
+        ("POST", "/v1/apps/unslop/upload"),
+        ("POST", "/v1/unslop/videos?once=a&title=a"),
+        ("GET", "/v1/unslop/videos/00000000-0000-0000-0000-000000000000/video"),
+        ("GET", "/v1/unslop/videos/00000000-0000-0000-0000-000000000000/poster"),
         ("POST", "/v1/apps/argus/projects"),
         ("POST", "/v1/apps/argus/create"),
         ("POST", "/v1/apps/argus/review"),
@@ -192,6 +211,25 @@ async fn nobody_and_bad_tokens_are_refused() {
             call(&app, Some("not-a-token"), method, path, &[], Some(json!({}))).await.0,
             StatusCode::UNAUTHORIZED
         );
+    }
+}
+
+/// The signed address answers without a sign-in, so only a good signature opens it: anything else is a 404 and
+/// never says whether the video exists.
+#[tokio::test]
+async fn an_unsigned_or_forged_unslop_address_is_not_found() {
+    let Some(db) = tara_db::testing::pool().await else { return };
+    let app = app_on(db);
+    let id = "00000000-0000-0000-0000-000000000000";
+    for path in [
+        format!("/v1/unslop/f/{id}/video"),
+        format!("/v1/unslop/f/{id}/video?expires=1&signature=00"),
+        format!("/v1/unslop/f/{id}/video?expires=99999999999&signature=00"),
+        format!("/v1/unslop/f/{id}/poster?expires=99999999999&signature=00"),
+        format!("/v1/unslop/f/{id}/other?expires=99999999999&signature=00"),
+    ] {
+        let status = call(&app, None, "GET", &path, &[], None).await.0;
+        assert!(status == StatusCode::NOT_FOUND || status == StatusCode::BAD_REQUEST, "{path}: {status}");
     }
 }
 

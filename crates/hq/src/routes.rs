@@ -20,6 +20,7 @@ use crate::{
 };
 
 mod accounts;
+mod ads;
 mod announcements;
 mod cloud;
 mod distributors;
@@ -80,6 +81,9 @@ pub const ROUTES: &[Access] = &[
     see("/hq/moderation", Permission::Moderate),
     change("/hq/moderation/{kind}/{id}/{action}", Permission::Moderate),
     // Who is named needs accounts too; see `distributors`.
+    see("/hq/ads", Permission::Ads),
+    change("/hq/ads/profiles/{id}", Permission::Ads),
+    change("/hq/ads/payouts/{id}", Permission::Ads),
     see("/hq/distributors", Permission::Distributors),
     change("/hq/distributors/applications/{id}", Permission::Distributors),
     change("/hq/distributors/purchases/{id}", Permission::Distributors),
@@ -117,6 +121,9 @@ fn handler(access: &Access) -> MethodRouter<Hq> {
         ("POST", "/hq/announcements/{id}/end") => post(announcements::end),
         ("GET", "/hq/moderation") => get(moderation::list),
         ("POST", "/hq/moderation/{kind}/{id}/{action}") => post(moderation::act),
+        ("GET", "/hq/ads") => get(ads::list),
+        ("POST", "/hq/ads/profiles/{id}") => post(ads::profile),
+        ("POST", "/hq/ads/payouts/{id}") => post(ads::payout),
         ("GET", "/hq/distributors") => get(distributors::list),
         ("POST", "/hq/distributors/applications/{id}") => post(distributors::application),
         ("POST", "/hq/distributors/purchases/{id}") => post(distributors::purchase),

@@ -13,6 +13,7 @@ sha2.workspace = true
 sqlx.workspace = true
 tara-db.workspace = true
 tara-distributors.workspace = true
+tara-ads.workspace = true
 tara-gather.workspace = true
 tara-promotions.workspace = true
 tara-wallet.workspace = true

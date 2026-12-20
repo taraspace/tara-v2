@@ -10,6 +10,10 @@ Brain is the map of what a person has done with Tara: their chats as dots, the t
 - Screen: the Orbit app `brain` (`apps/web/components/panel/brain-app.tsx`, `lib/brain/client.ts`): canvas map with search, hover to light a neighbourhood, click a chat for its summary and "Open timeline", and "Ask Tara" to put a question about that chat in the message box.
 - Gaps: not run signed in against a real account yet; no time slider, type filters, artifact or note nodes, no CLI or desktop screen, no tests, and the map is capped at the latest 80 chats.
 
+## Next: search what the person said
+
+Find anything a person has said to Tara and highlight it on the map, in the timeline and in the words. This is the one place Brain would read message text, so it is owner-only and designed first: see `docs/brain-search.md` (not built).
+
 ## Where it goes: teams
 
 Friends and organizations are planned. When a person joins a team, the team's Brain is the union of what members chose to share, so everyone can see a much larger context: every session and task the team has had, and which tools and artifacts they touched.
