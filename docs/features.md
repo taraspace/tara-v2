@@ -96,7 +96,7 @@ asks the core to charge (with a service key) and never edits a balance; a Space 
 | Calendar, events, ICS, planner | **core**: events with invitations, tasks, day planning, bookings shown, as an Orbit app (web screen, CLI and Tara use it). Desktop screen, ICS, invite emails, Meet room and message thread per event to do |
 | Meet rooms (LiveKit) | **core**: start a call, share the link, up to four, with screen sharing and chat (web). Desktop screen to do |
 | Gather: meet now, drop-ins, matching, circles | **core**: meet now, with a ready check, as an Orbit app (web screen, CLI and Tara use it). Drop-ins, daily matching and circles need a scheduled job |
-| Messages | **core**: threads, requests, blocks, reports, as an Orbit app (web screen, CLI and Tara use it). Desktop screen, staff review of reports to do. Live updates through Supabase Realtime (kept): the web listens, CLI and desktop do not |
+| Messages | **core**: threads, requests, blocks, reports, as an Orbit app (web screen, CLI and Tara use it). Desktop screen, staff review of reports to do. Live updates through our own Redis: the web listens, CLI and desktop do not |
 | Profiles, people, leaderboard | **core**: handle, about, listed, find, block (CLI and Tara use it; web has them inside Messages). Occupation and interests to do |
 | Leaderboard | **core**: overall, Tara and reviews boards over a week, a month or all time, named only if asked, as an Orbit app (web screen, CLI and Tara use it); signed in only. Meetings and Space replies boards (wait for Gather and Space questions), a public page and a desktop screen to do |
 | Spaces: pages, answers, inbox, stats, business fields | **core and web (Orbit app)**: files, pages and doors ([spaces.md](spaces.md)). Public web address, CLI and desktop screens, answers, inbox, stats and business fields to do; replies charged through the core |
@@ -147,7 +147,7 @@ This is months of work, not days. A first launch can be steps 1 to 3; v1 keeps r
 - Launch with steps 1 to 3, or wait for everything?
 - Sign-in: Google for anyone, plus email accounts made by distributors (v1 platform has no open sign-up)?
 - Does free weekly credit work with API keys? (Built as no, apps only; change if wanted.)
-- Realtime: Supabase, kept for now.
+- Realtime: our own Redis (`crates/realtime`).
 
 ## Risks
 

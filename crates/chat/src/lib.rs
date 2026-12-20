@@ -46,7 +46,7 @@ pub use brainnote::{note as brain_note, watch as brain_watch};
 pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
-pub use store::set_pinned;
+pub use store::{Sent, send as send_message, set_pinned};
 pub use worker::work;
 
 /// A tool the model may call.

@@ -15,7 +15,6 @@
     "@livekit/components-react": "^2.9.26",
     "@livekit/components-styles": "^1.2.0",
     "@monaco-editor/react": "^4.7.0",
-    "@supabase/realtime-js": "2.119.2",
     "@tara/sdk": "workspace:*",
     "@tara/ui": "workspace:*",
     "@xterm/addon-fit": "^0.11.0",

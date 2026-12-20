@@ -1,63 +1,54 @@
 "use client";
 
-import { RealtimeClient } from "@supabase/realtime-js";
 import { useEffect, useState } from "react";
 
 import { authorization } from "@/lib/core";
 
-type Watch = { url: string; key: string; topic: string; token: string; expiresAt: number };
-
-/** The core's pass to the person's own channel, or null while live updates are off. */
-async function watch(): Promise<Watch | null> {
-  const response = await fetch("/v1/live", { headers: await authorization() });
-  if (!response.ok) throw new Error("Live updates are not available");
-  return ((await response.json()) as { live: Watch | null }).live;
-}
-
-const RENEW_WITHIN = 120;
+const RETRY_MS = 5_000;
 
 /**
- * Goes up when the server says something of this person's changed, and when the tab is looked at again. A ping
- * only says that: read what changed through the core. Without live updates, looking again still works.
+ * Goes up when the core says something of this person's changed (`GET /v1/live`, server-sent events from our own
+ * Redis), and when the tab is looked at again. A ping only says that: read what changed through the core. Without
+ * live updates, looking again still works.
  */
 export function usePings() {
   const [pings, setPings] = useState(0);
 
   useEffect(() => {
-    let client: RealtimeClient | undefined;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let stopped = false;
+    const stop = new AbortController();
     const ping = () => setPings((count) => count + 1);
     const looked = () => { if (document.visibilityState === "visible") ping(); };
     document.addEventListener("visibilitychange", looked);
 
     const listen = async () => {
-      let current = await watch();
-      if (!current || stopped) return;
-      client = new RealtimeClient(`${current.url.replace(/^http/, "ws")}/realtime/v1`, {
-        params: { apikey: current.key },
-        accessToken: async () => current?.token ?? null,
-      });
-      // Set before joining: otherwise Realtime sees nobody, and the private channel refuses.
-      await client.setAuth(current.token);
-      if (stopped) return;
-      client.channel(current.topic, { config: { private: true } }).on("broadcast", { event: "ping" }, ping).subscribe();
-      timer = setInterval(() => {
-        if (!current || current.expiresAt - Date.now() / 1000 > RENEW_WITHIN) return;
-        watch().then((next) => {
-          if (!next || stopped) return;
-          current = next;
-          return client?.setAuth(next.token);
-        }).catch(() => {});
-      }, 60_000);
+      while (!stop.signal.aborted) {
+        try {
+          const response = await fetch("/v1/live", { headers: await authorization(), signal: stop.signal });
+          // Off (503) or refused: nothing to listen to, looking again still works.
+          if (!response.ok || !response.body) return;
+          const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+          let tail = "";
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const text = tail + value;
+            const events = text.split("\n\n");
+            tail = events.pop() ?? "";
+            for (const event of events) if (event.includes("event: ping")) ping();
+          }
+          // The connection ended: say so, then listen again so nothing between is missed.
+          ping();
+        } catch {
+          if (stop.signal.aborted) return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
     };
-    listen().catch(() => {});
+    void listen();
 
     return () => {
-      stopped = true;
+      stop.abort();
       document.removeEventListener("visibilitychange", looked);
-      clearInterval(timer);
-      void client?.disconnect();
     };
   }, []);
 

@@ -7,6 +7,7 @@ use tara_calendar::Calendar;
 use tara_chat::{Chat, Limits, Live};
 use tara_cloud::{Config as ServerConfig, Servers};
 use tara_core::{App, account::Account, apps::Services, chat_tools::ChatTools, full_router, observe::Observer, tools::Registry};
+use tara_fellows::Fellows;
 use tara_gateway::{Gateway, build_providers, parse_routing};
 use tara_gather::{Gather, Video};
 use tara_leaderboard::Leaderboard;
@@ -119,7 +120,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sandbox_client = client.clone();
     let server_client = client.clone();
     let storage_client = client.clone();
-    let realtime_client = client.clone();
     let video_client = client.clone();
     let jwks = var("AUTH_JWKS_URL").unwrap_or_else(|| "http://127.0.0.1:4871/api/auth/jwks".into());
     let auth = Auth::new(db.clone(), client.clone(), Jwt::remote(jwks));
@@ -200,6 +200,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Takes back what is left of promotion credit once its time ends.
     tokio::spawn(tara_promotions::watch(db.clone()));
     tokio::spawn(tara_chat::genius_watch(db.clone()));
+    tokio::spawn(tara_fellows::watch(db.clone()));
     // Without storage, Spaces work but take no files.
     let storage = Storage::read(storage_client, var);
     if matches!(storage, Storage::Off) {
@@ -209,8 +210,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let streams = Streams::new(db.clone(), storage.clone()).with_video(tara_streams::Video::read(reqwest::Client::new(), var));
     // Every copy of the core has the same key, so each accepts the file addresses the others signed.
     let spaces = Spaces::new(db.clone(), auth.clone(), storage.clone(), format!("space-files:{}", app.api_key).as_bytes());
-    // Without the Supabase variables screens reload when looked at, and nothing is pushed.
-    let live_updates = Realtime::read(realtime_client, var);
+    // Pings between members go through Redis; if it is down screens reload when looked at, and nothing is pushed.
+    let live_updates = Realtime::connect(&var("REDIS_URL").ok_or("set REDIS_URL")?).await;
     let (people, messages) = (People::new(db.clone()), Messages::new(db.clone()).with_live(live_updates.clone()));
     let calendar = Calendar::new(db.clone()).with_live(live_updates.clone());
     let reviews = Reviews::new(db.clone());
@@ -234,6 +235,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let notes = Notes::new(db.clone());
+    let fellows = Fellows::new(db.clone(), std::env::var("FELLOWS_MODEL").unwrap_or_else(|_| "nexus-auto".into()));
     let skills = Skills::new(db.clone());
     let brain = tara_brain::Brain::new(db.clone());
     // The interpreter hears and translates through Tara Gateway on the member's credit; `INTERPRETER_MODEL` may name another route.
@@ -364,6 +366,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 markets,
                 projects,
                 notes,
+                fellows,
                 skills,
                 brain,
                 interpreter,

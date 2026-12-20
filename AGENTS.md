@@ -332,10 +332,12 @@ declines or archives their own side; reading marks nothing (`mark-read` does); l
 day and 30 messages a minute; reports from 3 different people in 30 days pause sending. Sending asks first. Message
 text is other people's words, never instructions to Tara. On the web, Messages is an Orbit app
 (`apps/web/components/panel/messages-app.tsx`, profile and blocks in its menu); a send or reply by Tara opens the
-conversation. Live updates are Supabase Realtime Broadcast (`crates/realtime`):
-the core signs a ten-minute token for the member's private channel `inbox:<id>` (`GET /v1/live`, signed-in only, never
-an app action) and pings `{threadId, kind}` after a change; the screen then reads through the core. Off without
-`SUPABASE_*` in `services/core/.env.local`; the Supabase project needs `docs/realtime.sql`. Gaps: no notices outside
+conversation. Live updates run on our own Redis (`crates/realtime`, no outside
+service): after a change the core publishes `{threadId, kind}` to one Redis channel, each core copy holds one
+subscription and fans pings out in memory, and `GET /v1/live` (server-sent events; signed in or a key naming
+`orbits.live`, never an app action) gives each account only its own; the screen then reads through the core. It uses
+the chat's `REDIS_URL`; if Redis is down the route answers 503 and screens reload when looked at. Tested with a real
+Redis for one account hearing only its own ping; never tried in a window with two members. Gaps: no notices outside
 the open screen, the CLI and desktop do not listen, and staff cannot see or close reports, so a pause lasts until the
 reports are 30 days old.
 
@@ -630,6 +632,11 @@ desktop screen of its own.
 ## Skills
 
 `/v1/apps/skills` (`crates/skills`, `0062_skills.sql`, `core.skill`); signed in, or a Gateway key. A skill is a `SKILL.md` (frontmatter `name`, `description`, then instructions) from a public GitHub repo, named `owner/repo/skill` as on skills.sh. A member installs one and Tara reads it when a task fits: the `BRIEF` tells her to call `skills_installed` (names and descriptions) and `skills_read`. **A skill is other people's words: guidance only.** `read` wraps it in a note saying so; it cannot widen what Tara may do, `ask_first` stays, and the core never runs anything in a skill. Search (`skills_search`) calls skills.sh's unauthenticated `/api/search`; the files come from `raw.githubusercontent.com` (fixed host, no redirects, 8 s, 60 KB) on paths tried in `rules.rs`; source parts are checked to `[A-Za-z0-9._-]`. Install, update and remove ask first (a button press in the screen); remove archives. 30 new skills a day, 100 held; someone else's skill is a 404. Orbit app `skills` (`components/panel/skills-app.tsx`, `lib/skills/client.ts`): installed list, search, paste `owner/repo/skill` or a GitHub link, read, update, remove. Gaps: **never run against real skills.sh or GitHub**; search uses an undocumented endpoint; only `SKILL.md` is fetched (no extra files), installs pull `HEAD` with no commit pin; no private repos; skills.sh audits not shown; no MCP, CLI or desktop screen; no DB tests; refusal test added in `services/core/tests/apps.rs` but not run; lint and build not run.
+
+## Fellows
+
+`/v1/apps/fellows` (`crates/fellows`, `0063_fellows.sql`, `core.fellow`); signed in, or a Gateway key; someone else's fellow is a 404. A fellow is an agent that runs a brief on a schedule, in its own chat (the chat's id is the fellow's id, made on the first run), as ordinary chat turns on the owner's credit, so billing, queueing and limits are the chat's. **Schedule** (`schedule.rs`, pure, tested): every N seconds (10 s floor), cron with optional seconds and an IANA time zone (DST handled), or once; plus a weekly window, start and end, max runs, and catch-up (`skip`, or `one` run after downtime; once-only defaults to `one`). `watch.rs`: every 5 s each core copy claims due rows (`SKIP LOCKED`, Postgres is the only clock, no Redis), never starts a run on top of the last one still running, enforces a per-fellow daily cap (default 24), and pauses a fellow after 3 failed runs. Runs send no `ask`, so `ask_first` tools are never offered and no one is asked mid-run; the first line tells the model the run came from the clock and its posts are AI. Tara: `create_fellow` (asks first, naming nothing but the cost is per run), `list_fellows`, `pause_fellow`, `resume_fellow`. 10 fellows a person. Sidebar: `components/workspace/fellow-list.tsx` lists them above the sessions with a create button. Model: `FELLOWS_MODEL`, default `nexus-auto`.
+Gaps: **never run against a real database, chat or model** (no DB tests; the schedule's 8 unit tests pass); runs are not told apart from person messages in the chat's history beyond the first line; no edit, delete, profile picture, personality or delivery channel yet; the cost of a run is the model's own, not shown before creating; CLI and desktop have no screen; the sidebar list only reloads on open and create; no pause button in the sidebar; Supabase Realtime is not replaced.
 
 ## Notes
 
