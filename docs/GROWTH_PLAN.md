@@ -1,6 +1,6 @@
 # TaraSpace growth plan
 
-Last updated Dec 19, 2026 (second pass)
+Last updated Dec 20, 2026
 
 Ideas to bring TaraSpace more members and more revenue, read from the tara-v2 repository (main at commit feb0186). Each idea says where it comes from in the code. Where an idea is a guess and not something the code shows, it says so. This file is updated on each hourly planning pass.
 
@@ -32,6 +32,7 @@ TaraSpace is a chat with Tara, an AI that works across apps, next to Orbit, a pa
 - **A few hero features on the landing page.** The product has dozens of apps; a new visitor needs three reasons to sign up. Pick the ones that work end to end today. Effort: small. Touches components/marketing/landing. Guess: which three; that needs usage numbers from HQ.
 - **New, 19 Dec: a public model and price list.** docs/features.md says the model catalog needs a sign-in or a key. A public page listing each model and its price is something developers search for, and it gives them a reason to make a Gateway key. Effort: medium. Touches the core's model list route, a new marketing page, and seo.ts. Needs real prices first.
 - **New, 19 Dec: send the home page's second button to something that works.** Since commit 605bd1e the home page's second button is "Read documentation", which goes to /docs. AGENTS.md says those docs are unchecked drafts. Until they are checked, a button to the free site audit (/audit), which works signed out, shows a visitor something real. Effort: small. Touches apps/web/components/marketing/landing/platform-landing.tsx. Guess: that the audit converts better than the docs; it needs a click count to confirm.
+- **New, 20 Dec: let Fellows deliver their results, so people come back.** Fellows (added in commit 870eca8) are agents that run a brief on a schedule. Their results stay in their own chat, and AGENTS.md lists "no delivery channel yet" as a gap. An email or a Messages note when a run finds something brings members back to TaraSpace without them having to remember to look. Effort: medium. Touches crates/fellows and the email code in crates/platform. Guess: that members want results pushed to them.
 
 ## Revenue
 
@@ -42,6 +43,7 @@ TaraSpace is a chat with Tara, an AI that works across apps, next to Orbit, a pa
 - **Credit packs with a bonus.** Larger top-ups add a little extra credit, which pulls more money in up front. Effort: small once payments exist. Guess.
 - **Ads, later.** docs/ads.md has a full plan, credit only, 60% shared with places that show ads. It needs many members to be worth it, so it comes after growth. Effort: large.
 - **New, 19 Dec: decide what the Shop sells, then build it.** The new home page has a "Discover digital products" section with a Browse Shop link, but AGENTS.md says the Shop and Tarapoints are not built. A Shop where members sell digital products (designs, artifacts, templates) for credit, with TaraSpace keeping a share, would be a second revenue line that grows with members. Until it exists, the link sends visitors to an empty place. Effort: large. Touches a new shop crate, crates/wallet, and bag-app.tsx. Guess: that members have products to sell.
+- **New, 20 Dec: ready-made Fellows with the cost shown up front.** Each Fellow run is an ordinary chat turn on the owner's credit, so every Fellow is steady, repeat spending. Today the cost of a run is not shown before creating one. A few templates built on apps that already work (a weekly site audit of your own site, a daily news summary, a weekly check of a code project) with an estimated monthly cost would make Fellows easy to start and easy to trust. Effort: medium. Touches crates/fellows (templates and a cost estimate), fellow-list.tsx, and crates/audit for the audit template. Needs self-serve credit (Do next, item 1) to pay off fully.
 
 ## Product changes
 
@@ -54,3 +56,4 @@ TaraSpace is a chat with Tara, an AI that works across apps, next to Orbit, a pa
 
 - 19 Dec 2026: first pass, at main commit feb0186. The live site could not be opened from where this pass ran, so everything here comes from the code.
 - 19 Dec 2026, second pass, at main commit 605bd1e: one change since the first pass (a new home page header and footer). Added a public model and price list, a better second home page button, and the Shop.
+- 20 Dec 2026, at main commit 870eca8: Fellows (scheduled agents) and Tara reading her own context were added. Added Fellow templates with cost shown, and Fellow results delivered by email or Messages.
