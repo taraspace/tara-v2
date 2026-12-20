@@ -75,7 +75,7 @@ services:
     env_file: [core.env]
     environment: *core-env
     volumes: ["core-data:/app/.data"]
-    stop_grace_period: 60s
+    stop_grace_period: 15s  # a reply cut here is picked up by the new colour (only its unfinished step is lost)
     depends_on: { api: { condition: service_healthy } }
     networks:
       default: { aliases: ["core-${COLOR}"] }
