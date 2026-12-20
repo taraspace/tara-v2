@@ -1,0 +1,18 @@
+[package]
+name = "tara-ads"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tara-auth.workspace = true
+tara-db.workspace = true
+tara-wallet.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

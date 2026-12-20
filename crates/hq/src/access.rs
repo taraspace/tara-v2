@@ -36,10 +36,12 @@ pub enum Permission {
     /// Pause, end and extend promotions (credit every member may claim). Making one, or raising its budget, is
     /// for owners.
     Promotions,
+    /// Check creators' payment profiles and pay their payouts off-site (Tara Ads).
+    Ads,
 }
 
 impl Permission {
-    pub const GRANTABLE: [Permission; 11] = [
+    pub const GRANTABLE: [Permission; 12] = [
         Permission::SeeAccounts,
         Permission::DisableAccounts,
         Permission::AddCredit,
@@ -51,6 +53,7 @@ impl Permission {
         Permission::Moderate,
         Permission::Distributors,
         Permission::Promotions,
+        Permission::Ads,
     ];
 
     pub fn key(self) -> &'static str {
@@ -68,6 +71,7 @@ impl Permission {
             Permission::Moderate => "content.moderate",
             Permission::Distributors => "distributors.manage",
             Permission::Promotions => "promotions.manage",
+            Permission::Ads => "ads.manage",
         }
     }
 
@@ -92,6 +96,7 @@ impl Permission {
             Permission::Moderate => "Hide and restore what members posted",
             Permission::Distributors => "Approve distributors and their stock",
             Permission::Promotions => "Pause, end and extend promotions",
+            Permission::Ads => "Check creator payment profiles and pay payouts",
         }
     }
 
@@ -99,7 +104,7 @@ impl Permission {
     pub fn sensitive(self) -> bool {
         matches!(
             self,
-            Permission::DisableAccounts | Permission::AddCredit | Permission::ManageStaff | Permission::Distributors | Permission::Promotions
+            Permission::DisableAccounts | Permission::AddCredit | Permission::ManageStaff | Permission::Distributors | Permission::Promotions | Permission::Ads
         )
     }
 }

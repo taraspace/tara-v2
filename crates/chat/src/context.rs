@@ -14,10 +14,10 @@
 use serde_json::{Value, json};
 
 /// Room left for the answer.
-pub const OUTPUT_RESERVE: u64 = 16_384;
+pub const OUTPUT_RESERVE: u64 = 32_768;
 /// What is sent stays under this however large the window: past it each step costs more and answers slower,
 /// and the model uses a long middle poorly.
-pub const CEILING: u64 = 160_000;
+pub const CEILING: u64 = 400_000;
 const BYTES_PER_TOKEN: f64 = 3.0;
 pub const EARLIER_SHARE: f64 = 0.35;
 pub const KEEP_RECENT: usize = 8;
@@ -36,13 +36,27 @@ const HARD_RESULT_CHARS: usize = 8_000;
 ///   `lookupFireworksModelLimits("auto").contextWindow === 1_048_575`, and Claude Code gets `auto[1m]`).
 ///   Underlying models: Fireworks `/v1/models` lists DeepSeek V4.1 Flash and GLM 5.3/Flash/Fast at 1,048,576
 ///   (the CLI spec has Kimi K3 at 1,040,000); the Nexus Codex catalog's OpenAI fallback is 1,050,000; the
-///   Claude 5 family is 1M. All are far above the 160k budget ceiling, so the router's figure is used.
+///   Claude 5 family is 1M. All are far above the 400k budget ceiling, so the router's figure is used.
 pub fn window(model: &str) -> u64 {
     match model {
         "kimi-k3" => 1_000_000,
         "nemotron-3-ultra-550b" => 262_144,
         "nexus-auto" => 1_048_575,
         _ => 128_000,
+    }
+}
+
+/// Most tokens one model call may write, from each provider's documentation; a model not listed gets [`OUTPUT_RESERVE`].
+/// Reasoning counts toward it. Sent as `max_tokens` and held as credit before the call, so it is never left open.
+/// - Nova Micro, Lite and Pro: 5,000 (AWS's Bedrock model cards; its user guide says 10,000, the lower is used).
+/// - Kimi K2.5 on Bedrock: 16,384 (third-party listings agree; AWS's card not read).
+///
+/// Not checked against a real call: whether a provider clamps or refuses a larger value.
+pub fn output(model: &str) -> u64 {
+    match model {
+        "nova-micro" | "nova-lite" | "nova-pro" => 5_000,
+        "kimi-k2.5" => 16_384,
+        _ => OUTPUT_RESERVE,
     }
 }
 

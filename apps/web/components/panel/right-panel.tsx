@@ -30,6 +30,8 @@ import { ArcadeApp } from "@/components/panel/arcade-app";
 import { LocalAiApp } from "@/components/panel/local-ai-app";
 import { ArgusApp } from "@/components/panel/argus-app";
 import { ImagesApp } from "@/components/panel/images-app";
+import { AdsApp } from "@/components/panel/ads-app";
+import { UnslopApp } from "@/components/panel/unslop-app";
 import { InterpreterApp } from "@/components/panel/interpreter-app";
 import { LsiApp } from "@/components/panel/lsi-app";
 import { MessagesApp } from "@/components/panel/messages-app";
@@ -297,6 +299,8 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
               : app === "arcade" ? <ArcadeApp bar={active === app ? bar : null} />
               : app === "local-ai" ? <LocalAiApp bar={active === app ? bar : null} />
               : app === "images" ? <ImagesApp bar={active === app ? bar : null} />
+              : app === "ads" ? <AdsApp bar={active === app ? bar : null} />
+              : app === "unslop" ? <UnslopApp bar={active === app ? bar : null} />
               : app === "interpreter" ? <InterpreterApp bar={active === app ? bar : null} />
               : app === "argus" ? <ArgusApp bar={active === app ? bar : null} />
               : app === "lsi" ? <LsiApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />

@@ -51,7 +51,7 @@ pub async fn chat(gateway: Arc<Gateway>, user: tara_auth::User, body: Value) -> 
 /// Images arrive as base64 inside the JSON.
 const MAX_IMAGE_BODY_BYTES: usize = 24 * 1024 * 1024;
 /// Long histories and a few images fit well under this.
-const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// Chat requests one account may have running at once. Spend is bounded by the balance; this keeps one account
 /// from using up the shared provider rate limits.
 const MAX_INFLIGHT_PER_ACCOUNT: usize = 8;

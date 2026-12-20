@@ -31,7 +31,7 @@ export async function hq<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-export type Permission = "accounts.see" | "accounts.disable" | "credit.add" | "traffic.see" | "audit.money" | "audit.all" | "staff.manage" | "announce" | "content.moderate" | "distributors.manage" | "promotions.manage";
+export type Permission = "accounts.see" | "accounts.disable" | "credit.add" | "traffic.see" | "audit.money" | "audit.all" | "staff.manage" | "announce" | "content.moderate" | "distributors.manage" | "promotions.manage" | "ads.manage";
 
 export type Promotion = {
   id: string;
@@ -148,6 +148,15 @@ export type Flagged = {
   updated: string;
   reports: number;
   reasons: string[];
+};
+
+export type AdsBoard = {
+  profiles: { account: string; email: string; method: string; holder: string; details: string; earned: number; paid: number; at: string }[];
+  payouts: { id: string; account: string; email: string; amount: number; method: string; holder: string; details: string; status: string; reference: string; note: string; at: string }[];
+  spent: number;
+  earned: number;
+  paid: number;
+  held: number;
 };
 
 export type DistributorBoard = {

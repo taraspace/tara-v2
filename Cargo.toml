@@ -42,6 +42,8 @@ tara-fellows = { path = "crates/fellows" }
 tara-notes = { path = "crates/notes" }
 tara-skills = { path = "crates/skills" }
 tara-interpreter = { path = "crates/interpreter" }
+tara-unslop = { path = "crates/unslop" }
+tara-ads = { path = "crates/ads" }
 tara-distributors = { path = "crates/distributors" }
 tara-markets = { path = "crates/markets" }
 tara-projects = { path = "crates/projects" }

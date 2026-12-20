@@ -104,7 +104,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let slots = var("CORE_MAX_CALLS").and_then(|value| value.parse().ok()).unwrap_or(256);
     let app = Arc::new(App {
         registry: Registry::new(apps)?,
-        api_key,
+        api_key: api_key.clone(),
         observer: Observer::default(),
         slots: Semaphore::new(slots),
     });
@@ -240,6 +240,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let brain = tara_brain::Brain::new(db.clone());
     // The interpreter hears and translates through Tara Gateway on the member's credit; `INTERPRETER_MODEL` may name another route.
     let interpreter = tara_interpreter::Interpreter::new(db.clone(), gateway.clone(), var("INTERPRETER_MODEL")).with_auth(auth.clone());
+    // Unslop: short vertical videos made by `ffmpeg` (FFMPEG_BIN), kept in Spaces storage and judged by a model on the uploader's credit.
+    let unslop = tara_unslop::Unslop::new(
+        db.clone(),
+        gateway.clone(),
+        storage.clone(),
+        spaces.clone(),
+        var("FFMPEG_BIN").map(Into::into),
+        var("UNSLOP_MODEL"),
+    )
+    .with_auth(auth.clone())
+    .with_secret(format!("unslop-links:{api_key}").into_bytes());
+    let ads = tara_ads::Ads::new(db.clone()).with_auth(auth.clone());
     // The `tarafold` program (TARAFOLD_BIN) does the work; without it the app lists but refuses to run.
     let tarafold = tara_tarafold::Tarafold::new(db.clone(), var("TARAFOLD_BIN").map(|path| tara_tarafold::program(path.into())));
     tokio::spawn(tarafold.clone().work());
@@ -323,6 +335,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             skills: skills.clone(),
             design: design.clone(),
             interpreter: interpreter.clone(),
+            unslop: unslop.clone(),
+            ads: ads.clone(),
             argus: argus.clone(),
             lsi: lsi.clone(),
             crafts: crafts.clone(),
@@ -370,6 +384,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 skills,
                 brain,
                 interpreter,
+                unslop,
+                ads,
                 tarafold,
                 design,
                 lsi,

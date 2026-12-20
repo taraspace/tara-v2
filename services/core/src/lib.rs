@@ -84,6 +84,8 @@ pub fn full_router(
     let public_audit = public_audit::router(services.audit.clone());
     let argus = tara_argus::router(services.argus.clone());
     let interpreter = tara_interpreter::router(services.interpreter.clone());
+    let unslop = tara_unslop::router(services.unslop.clone());
+    let ads = tara_ads::router(services.ads.clone());
     let code_env = code_env_routes::router(account.auth.clone(), services.code.clone());
     let deployment_env = deployment_routes::router(account.auth.clone(), services.deployments.clone());
     let live = stream_routes::router(account.auth.clone(), services.streams.clone());
@@ -110,6 +112,8 @@ pub fn full_router(
             .merge(public_audit)
             .merge(argus)
             .merge(interpreter)
+            .merge(unslop)
+            .merge(ads)
             .merge(live)
             .merge(crowd)
             .merge(image_routes::router(

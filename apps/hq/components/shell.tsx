@@ -24,6 +24,7 @@ const pages: { href: string; label: string; icon: typeof Users; needs?: Permissi
   { href: "/gather", label: "Gather", icon: Video, needs: ["traffic.see"] },
   { href: "/announcements", label: "Announcements", icon: Megaphone, needs: ["announce"] },
   { href: "/promotions", label: "Promotions", icon: Gift, needs: ["promotions.manage"] },
+  { href: "/ads", label: "Tara Ads", icon: Megaphone, needs: ["ads.manage"] },
   { href: "/distributors", label: "Distributors", icon: HandCoins, needs: ["distributors.manage"] },
   { href: "/moderation", label: "Moderation", icon: Flag, needs: ["content.moderate"] },
   { href: "/log", label: "Log", icon: ScrollText, needs: ["audit.money", "audit.all"] },
