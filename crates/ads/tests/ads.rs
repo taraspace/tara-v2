@@ -19,7 +19,15 @@ async fn member(db: &PgPool, credit: i64) -> Uuid {
 }
 
 fn cpc(budget: i64) -> Campaign<'static> {
-    Campaign { name: "n", title: "Try Tara", body: "A short line", url: "https://example.com/x", model: "cpc", bid: 20, budget }
+    Campaign {
+        name: "n",
+        title: "Try Tara",
+        body: "A short line",
+        url: "https://example.com/x",
+        model: "cpc",
+        bid: 20,
+        budget,
+    }
 }
 
 #[tokio::test]
@@ -48,7 +56,11 @@ async fn a_click_pays_the_creator_and_ending_gives_back_the_rest() {
     ads.click(id).await.unwrap();
     let cid: Uuid = made["id"].as_str().unwrap().parse().unwrap();
     let c = ads.campaign(biz, cid).await.unwrap();
-    assert_eq!((c["clicks"].as_i64(), c["spent"].as_i64()), (Some(1), Some(20)), "one click, counted once, costs the bid");
+    assert_eq!(
+        (c["clicks"].as_i64(), c["spent"].as_i64()),
+        (Some(1), Some(20)),
+        "one click, counted once, costs the bid"
+    );
     let earned = ads.creator(creator).await.unwrap();
     assert_eq!(earned["earned"].as_i64(), Some(14), "70% of 20");
 
@@ -68,7 +80,18 @@ async fn a_payout_needs_an_approved_profile_and_staff_pay_it_once() {
     let (biz, creator, staff_id) = (member(&db, 50_000).await, member(&db, 0).await, member(&db, 0).await);
     ads.set_profile(creator, "Bank", "A Person", "123456789").await.unwrap();
     // Give the creator earnings the real way: shown and clicked ads, many viewers.
-    let made = ads.create_campaign(biz, Campaign { bid: 1000, budget: 50_000, ..cpc(0) }, "k").await.unwrap();
+    let made = ads
+        .create_campaign(
+            biz,
+            Campaign {
+                bid: 1000,
+                budget: 50_000,
+                ..cpc(0)
+            },
+            "k",
+        )
+        .await
+        .unwrap();
     for _ in 0..16 {
         let v = member(&db, 0).await;
         let id: Uuid = ads.serve(v, Some(creator)).await.unwrap()["ad"]["id"].as_str().unwrap().parse().unwrap();
@@ -80,7 +103,10 @@ async fn a_payout_needs_an_approved_profile_and_staff_pay_it_once() {
     assert!(ads.request_payout(creator, 10_000, "p1").await.is_err(), "profile not approved yet");
 
     let listed = staff::overview(&db).await.unwrap();
-    assert!(listed["profiles"].as_array().unwrap().iter().any(|p| p["account"] == creator.to_string()), "staff see it: {listed}");
+    assert!(
+        listed["profiles"].as_array().unwrap().iter().any(|p| p["account"] == creator.to_string()),
+        "staff see it: {listed}"
+    );
     let mut tx = db.begin().await.unwrap();
     staff::review_profile(&mut tx, creator, true, "", staff_id).await.unwrap();
     tx.commit().await.unwrap();
@@ -88,7 +114,11 @@ async fn a_payout_needs_an_approved_profile_and_staff_pay_it_once() {
     ads.request_payout(creator, 10_000, "p2").await.unwrap();
     ads.request_payout(creator, 10_000, "p2").await.unwrap();
     let c = ads.creator(creator).await.unwrap();
-    assert_eq!((c["held"].as_i64(), c["available"].as_i64()), (Some(10_000), Some(1_200)), "one hold for a retry");
+    assert_eq!(
+        (c["held"].as_i64(), c["available"].as_i64()),
+        (Some(10_000), Some(1_200)),
+        "one hold for a retry"
+    );
     let payout: Uuid = c["payouts"][0]["id"].as_str().unwrap().parse().unwrap();
 
     let mut tx = db.begin().await.unwrap();
@@ -98,6 +128,9 @@ async fn a_payout_needs_an_approved_profile_and_staff_pay_it_once() {
     assert_eq!((c["held"].as_i64(), c["paid"].as_i64()), (Some(0), Some(10_000)));
 
     let mut tx = db.begin().await.unwrap();
-    assert!(staff::review_payout(&mut tx, payout, true, "REF-2", "", staff_id).await.is_err(), "already decided");
+    assert!(
+        staff::review_payout(&mut tx, payout, true, "REF-2", "", staff_id).await.is_err(),
+        "already decided"
+    );
     let _ = made;
 }
