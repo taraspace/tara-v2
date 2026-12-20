@@ -177,6 +177,8 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/notes/write"),
         ("POST", "/v1/apps/fellows/create"),
         ("POST", "/v1/apps/fellows/list"),
+        ("POST", "/v1/apps/fellows/add_task"),
+        ("POST", "/v1/apps/fellows/stop_task"),
         ("POST", "/v1/apps/skills/install"),
         ("POST", "/v1/apps/notes/read"),
         ("POST", "/v1/apps/gather/start"),
