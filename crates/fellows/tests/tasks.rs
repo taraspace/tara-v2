@@ -27,21 +27,61 @@ async fn a_fellow_keeps_many_tasks_and_only_its_owner_changes_them() {
     let (owner, other) = (member(&db).await, member(&db).await);
     let now = Utc::now();
 
-    let first = [NewTask { brief: "Watch the site", schedule: every(300) }];
+    let first = [NewTask {
+        brief: "Watch the site",
+        schedule: every(300),
+    }];
     let made = fellows
-        .create(owner, New { name: "Ploy", brief: "Calm and brief", model: None, tasks: first.into(), max_per_day: None }, now)
+        .create(
+            owner,
+            New {
+                name: "Ploy",
+                brief: "Calm and brief",
+                model: None,
+                tasks: first.into(),
+                max_per_day: None,
+            },
+            now,
+        )
         .await
         .unwrap();
     assert_eq!(made.tasks.len(), 1);
 
-    let daily = Schedule { rule: Rule::Cron { pattern: "0 9 * * *".into() }, ..every(60) };
-    let added = fellows.add_task(owner, made.id, NewTask { brief: "Morning summary", schedule: daily }, now).await.unwrap();
+    let daily = Schedule {
+        rule: Rule::Cron { pattern: "0 9 * * *".into() },
+        ..every(60)
+    };
+    let added = fellows
+        .add_task(
+            owner,
+            made.id,
+            NewTask {
+                brief: "Morning summary",
+                schedule: daily,
+            },
+            now,
+        )
+        .await
+        .unwrap();
     let read = fellows.read(owner, made.id).await.unwrap();
     assert_eq!(read.tasks.len(), 2);
     assert!(read.next_run_at.is_some());
 
     // Someone else's fellow and task do not exist for them.
-    assert!(fellows.add_task(other, made.id, NewTask { brief: "x", schedule: every(300) }, now).await.is_err());
+    assert!(
+        fellows
+            .add_task(
+                other,
+                made.id,
+                NewTask {
+                    brief: "x",
+                    schedule: every(300)
+                },
+                now
+            )
+            .await
+            .is_err()
+    );
     assert!(fellows.stop_task(other, added.id).await.is_err());
     assert!(fellows.read(other, made.id).await.is_err());
 
