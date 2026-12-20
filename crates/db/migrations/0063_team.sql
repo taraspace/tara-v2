@@ -1,6 +1,7 @@
 -- TaraTeam: a member's proactive agents and the jobs that run them (crates/team). An agent has one trigger; each fire
 -- is one job row, unique on (agent_id, key), and a job's id is the id of the chat turn it starts. Only the owner
--- reads or changes an agent. Nothing is deleted: a removed agent keeps `deleted_at`, its jobs stay as the record.
+-- reads or changes an agent. A removed agent keeps `deleted_at`; a finished job is kept 90 days (`Team::prune`), its
+-- reply stays in the agent's chat.
 CREATE TABLE core.team_agent (
     id uuid PRIMARY KEY,
     account_id uuid NOT NULL REFERENCES core.account(id),
@@ -62,4 +63,5 @@ CREATE INDEX team_job_ready_idx ON core.team_job (not_before) WHERE status IN ('
 CREATE INDEX team_job_started_idx ON core.team_job (checked_at NULLS FIRST) WHERE status = 'started';
 CREATE INDEX team_job_agent_idx ON core.team_job (agent_id, created_at DESC);
 CREATE INDEX team_job_account_idx ON core.team_job (account_id) WHERE status IN ('leased', 'started');
+CREATE INDEX team_job_finished_idx ON core.team_job (finished_at) WHERE status IN ('done', 'failed', 'skipped');
 ALTER TABLE core.team_job ENABLE ROW LEVEL SECURITY;

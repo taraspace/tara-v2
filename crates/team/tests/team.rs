@@ -601,3 +601,43 @@ async fn a_turned_off_account_is_skipped_without_counting_against_its_agent() {
     assert_eq!(jobs(&db, id).await[0].2.as_deref(), Some("The account is turned off"));
     assert_eq!(team.read(owner, id).await.unwrap()["failures"], 0);
 }
+
+#[tokio::test]
+async fn only_finished_jobs_past_their_keep_are_pruned() {
+    let Some((db, team)) = setup().await else { return };
+    let owner = member(&db, 0).await;
+    let id = make(&team, owner, every(3600)).await;
+    let add = |key: &'static str, status: &'static str, days_ago: i32| {
+        let db = db.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO core.team_job (id, agent_id, account_id, key, status, due_at, created_at, finished_at)
+                 VALUES ($1, $2, $3, $4, $5, now() - make_interval(days => $6), now() - make_interval(days => $6),
+                         CASE WHEN $5 IN ('done', 'failed', 'skipped') THEN now() - make_interval(days => $6) END)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(id)
+            .bind(owner)
+            .bind(key)
+            .bind(status)
+            .bind(days_ago)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    };
+    let keep = tara_team::KEEP_DAYS;
+    add("old-done", "done", keep + 1).await;
+    add("old-failed", "failed", keep + 5).await;
+    add("old-skipped", "skipped", keep + 30).await;
+    add("recent-done", "done", keep - 1).await;
+    add("old-queued", "queued", keep + 30).await;
+    add("old-started", "started", keep + 30).await;
+    assert_eq!(team.prune().await.unwrap(), 3);
+    assert_eq!(team.prune().await.unwrap(), 0, "nothing more to do");
+    let left: Vec<String> = jobs(&db, id).await.into_iter().map(|job| job.0).collect();
+    assert_eq!(left.len(), 3);
+    for key in ["recent-done", "old-queued", "old-started"] {
+        assert!(left.contains(&key.to_string()), "{key} kept: {left:?}");
+    }
+}

@@ -585,6 +585,27 @@ impl Team {
         }))
     }
 
+    /// Deletes finished jobs older than [`crate::KEEP_DAYS`], in batches so no one statement holds many rows. Queued,
+    /// leased and started jobs are never touched. Safe on many copies. Returns how many went.
+    pub async fn prune(&self) -> Result<u64> {
+        let mut gone = 0;
+        loop {
+            let batch = sqlx::query(
+                "DELETE FROM core.team_job WHERE id IN (
+                     SELECT id FROM core.team_job WHERE status IN ('done', 'failed', 'skipped')
+                     AND finished_at < now() - make_interval(days => $1) LIMIT 1000 FOR UPDATE SKIP LOCKED)",
+            )
+            .bind(crate::KEEP_DAYS)
+            .execute(&self.db)
+            .await?
+            .rows_affected();
+            gone += batch;
+            if batch < 1000 {
+                return Ok(gone);
+            }
+        }
+    }
+
     pub async fn stats(&self) -> Result<Stats> {
         let row = sqlx::query(
             "SELECT count(*) FILTER (WHERE status = 'queued' AND not_before <= now()) AS waiting,

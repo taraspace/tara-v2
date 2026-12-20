@@ -39,6 +39,8 @@ pub const GRACE_SECS: i64 = 3600;
 pub const EVENTS_PER_HOUR: i64 = 60;
 /// A run that has waited this long to start means the scheduler is behind or not running.
 pub const BEHIND_SECS: i64 = 60;
+/// Finished jobs are kept this long, then pruned. Their replies stay in the agents' chats.
+pub const KEEP_DAYS: i32 = 90;
 
 /// What the scheduler may spend. The defaults are the ones in the design; tests shrink them.
 #[derive(Clone, Copy, Debug)]
@@ -127,7 +129,16 @@ impl Team {
     pub async fn work(self, runner: Arc<dyn Runner>) {
         let mut last_follow = std::time::Instant::now() - Duration::from_secs(60);
         let mut last_health = std::time::Instant::now();
+        let mut last_prune = std::time::Instant::now() - Duration::from_secs(3600);
         loop {
+            if last_prune.elapsed() >= Duration::from_secs(3600) {
+                last_prune = std::time::Instant::now();
+                match self.prune().await {
+                    Ok(0) => {}
+                    Ok(gone) => tracing::info!(target: "team.job", gone, "old jobs pruned"),
+                    Err(error) => tracing::warn!(target: "team.job", error = %error.1, "old jobs not pruned"),
+                }
+            }
             // Behind is logged as an error once a minute, so log alerts catch a scheduler that stalls; HQ shows it too.
             if last_health.elapsed() >= Duration::from_secs(60) {
                 last_health = std::time::Instant::now();
