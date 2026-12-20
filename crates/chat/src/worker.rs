@@ -476,6 +476,7 @@ pub(crate) fn tools_offered(chat: &Chat, claimed: &Claimed) -> Vec<Value> {
         .filter(|tool| tool.name != SPAWN && tool.name != ASK && (offered || !tool.ask_first))
         .map(|tool| json!({"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema}}))
         .collect();
+    let apps = tools.len();
     if claimed.can_ask {
         tools.push(json!({"type": "function", "function": {
             "name": ASK,
@@ -514,8 +515,18 @@ pub(crate) fn tools_offered(chat: &Chat, claimed: &Claimed) -> Vec<Value> {
                 json!({"type": "integer", "description": "Model steps the helper may take. 1 to 40, default 12."});
         }
     }
+    // Providers take at most 256 functions in one call. The tools that make a reply work (ask, helpers, the
+    // person's computer, her own context) are never the ones left out; the rest are cut from the end.
+    if tools.len() > MAX_TOOLS {
+        let fixed = tools.split_off(apps);
+        tools.truncate(MAX_TOOLS.saturating_sub(fixed.len()));
+        tools.extend(fixed);
+    }
     tools
 }
+
+/// The most functions a model provider accepts in one request.
+const MAX_TOOLS: usize = 256;
 
 fn provider_failed(error: Error, age: f64) -> Outcome {
     let Error(status, why) = error;
