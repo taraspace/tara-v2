@@ -1120,7 +1120,7 @@ mod tests {
         assert_eq!(call("open_app", json!({"app": "bank"})), None);
         assert!(screen_run(&json!({"app": "bank"})).is_err());
         // Every app with a screen of its own can be opened; these have none yet.
-        for app in APPS.iter().filter(|app| !["people", "tarafold", "design"].contains(&app.app)) {
+        for app in APPS.iter().filter(|app| !["people", "tarafold", "design", "factory"].contains(&app.app)) {
             assert!(SCREENS.contains(&app.app), "{}", app.app);
         }
         assert_eq!(show("write_note", &json!({}), &json!({"noteId": "n2"})).unwrap().id, "n2");

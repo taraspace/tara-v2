@@ -10,13 +10,13 @@ cd "$(git rev-parse --show-toplevel)"
 all=false; [ "${1:-}" = "--all" ] && all=true
 git fetch -q origin main 2>/dev/null || true
 changed=$(git diff --name-only origin/main... 2>/dev/null; git diff --name-only HEAD; git ls-files --others --exclude-standard)
-touched() { $all || printf '%s\n' "$changed" | grep -Eq "$1"; }
+touched() { $all || printf '%s\n' "$changed" | grep -E "$1" >/dev/null; }
 step() { echo; echo "== $*"; }
 
 # Same filters as the jobs in .github/workflows/ci.yml (the engines have their own workflows).
 engines='^(pentool|tarafold|taraference|taralab|ringos)/'
 core_ci=false
-if $all || printf '%s\n' "$changed" | grep -Ev "$engines" | grep -q .; then core_ci=true; fi
+if $all || printf '%s\n' "$changed" | grep -Ev "$engines" >/dev/null; then core_ci=true; fi
 
 if $core_ci && touched '^(apps|packages|services/api)/|^package.json$|^bun.lock$|^\.github/workflows/ci.yml$'; then
   step "web: install, lint, typecheck, tests, audit, builds (ci.yml web, web-build, apps-build)"
