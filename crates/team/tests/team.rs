@@ -583,3 +583,21 @@ async fn actions_work_through_the_app_contract() {
     );
     assert_eq!(team.run(owner, "team_list_agents", json!({}), "h").await.unwrap(), json!({"agents": []}));
 }
+
+#[tokio::test]
+async fn a_turned_off_account_is_skipped_without_counting_against_its_agent() {
+    let Some((db, team)) = setup().await else { return };
+    let chat = Chat::default();
+    let owner = member(&db, 10_000).await;
+    let id = make(&team, owner, every(3600)).await;
+    sqlx::query("UPDATE core.account SET active = false WHERE id = $1")
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    team.run_now(owner, id, "k").await.unwrap();
+    assert_eq!(team.tick(&chat, false).await.unwrap().skipped, 1);
+    assert!(chat.started().is_empty());
+    assert_eq!(jobs(&db, id).await[0].2.as_deref(), Some("The account is turned off"));
+    assert_eq!(team.read(owner, id).await.unwrap()["failures"], 0);
+}

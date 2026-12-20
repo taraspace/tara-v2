@@ -259,7 +259,8 @@ impl Team {
             "SELECT a.chat_id, a.name, a.brief, a.model, a.enabled, a.deleted_at IS NOT NULL AS removed, a.trigger_kind, a.cron, a.zone,
                     a.topic, j.detail, to_char(j.due_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI \"UTC\"') AS due,
                     EXISTS (SELECT 1 FROM core.team_job o WHERE o.agent_id = a.id AND o.id <> j.id AND o.status = 'started') AS busy,
-                    (SELECT count(*) FROM core.team_job d WHERE d.agent_id = a.id AND d.started_at > now() - interval '1 day') AS today
+                    (SELECT count(*) FROM core.team_job d WHERE d.agent_id = a.id AND d.started_at > now() - interval '1 day') AS today,
+                    coalesce((SELECT active FROM core.account c WHERE c.id = j.account_id), false) AS active
              FROM core.team_job j JOIN core.team_agent a ON a.id = j.agent_id WHERE j.id = $1",
         )
         .bind(job.id)
@@ -270,6 +271,10 @@ impl Team {
         };
         if agent.get::<bool, _>("removed") {
             return Ok(Outcome::Skipped("The agent was removed".into()));
+        }
+        // The chat would refuse it anyway; skipped, it does not count as the agent's failure.
+        if !agent.get::<bool, _>("active") {
+            return Ok(Outcome::Skipped("The account is turned off".into()));
         }
         let manual = kind_of(&job.key) == "manual";
         if !agent.get::<bool, _>("enabled") && !manual && kind_of(&job.key) != "once" {
@@ -572,7 +577,7 @@ impl Team {
             "waiting": stats.waiting,
             "oldestWaitSecs": stats.oldest_wait_secs,
             // Over a minute behind means the scheduler is slow or no core copy is running it.
-            "behind": stats.oldest_wait_secs > 60,
+            "behind": stats.oldest_wait_secs > crate::BEHIND_SECS,
             "running": stats.started,
             "lastHour": stats.last_hour,
             "agents": {"live": agents.get::<i64, _>("live"), "on": agents.get::<i64, _>("on"), "paused": agents.get::<i64, _>("paused"), "accounts": agents.get::<i64, _>("accounts")},

@@ -37,6 +37,8 @@ pub const MAX_TRIES: i32 = 5;
 pub const GRACE_SECS: i64 = 3600;
 /// Event runs per agent in an hour; more are recorded as skipped.
 pub const EVENTS_PER_HOUR: i64 = 60;
+/// A run that has waited this long to start means the scheduler is behind or not running.
+pub const BEHIND_SECS: i64 = 60;
 
 /// What the scheduler may spend. The defaults are the ones in the design; tests shrink them.
 #[derive(Clone, Copy, Debug)]
@@ -124,7 +126,20 @@ impl Team {
     /// starts jobs and follows started ones until the process ends.
     pub async fn work(self, runner: Arc<dyn Runner>) {
         let mut last_follow = std::time::Instant::now() - Duration::from_secs(60);
+        let mut last_health = std::time::Instant::now();
         loop {
+            // Behind is logged as an error once a minute, so log alerts catch a scheduler that stalls; HQ shows it too.
+            if last_health.elapsed() >= Duration::from_secs(60) {
+                last_health = std::time::Instant::now();
+                match self.stats().await {
+                    Ok(stats) if stats.oldest_wait_secs > BEHIND_SECS => tracing::error!(
+                        target: "team.health", waiting = stats.waiting, oldest_wait_secs = stats.oldest_wait_secs,
+                        running = stats.started, "team scheduler is behind"
+                    ),
+                    Ok(_) => {}
+                    Err(error) => tracing::warn!(target: "team.health", error = %error.1, "team health not read"),
+                }
+            }
             let follow = last_follow.elapsed() >= Duration::from_secs(5);
             if follow {
                 last_follow = std::time::Instant::now();
