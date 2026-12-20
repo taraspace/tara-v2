@@ -25,6 +25,7 @@ tara-crafts.workspace = true
 tara-nexteditor.workspace = true
 tara-swarm.workspace = true
 tara-brain.workspace = true
+tara-fellows.workspace = true
 tara-notes.workspace = true
 tara-skills.workspace = true
 tara-interpreter.workspace = true

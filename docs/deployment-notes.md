@@ -146,7 +146,6 @@ The deploy key exists only in GitHub and the machine; to replace it, make a new 
   client, or it refuses.
 - Production shares development's provider, R2, Supabase, LiveKit and email accounts (and the R2 bucket), and real
   members are on it now: give production its own.
-- Supabase Realtime needs `docs/realtime.sql` on its project (already there if development uses the same one).
 - No contact email for Let's Encrypt, so no expiry warnings (Caddy renews on its own).
 - HQ is online at hq.taraspace.space (`HQ_ORIGIN`); `switch.sh` runs it in each colour (`docs/hq.md`).
 - A chat stream open during a switch ends when the old colour stops 20 seconds later; the page reconnects.

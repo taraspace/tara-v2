@@ -15,7 +15,7 @@ planning guesses, not measurements; the only measured figures are in `docs/bench
 | Postgres | `core.*` and the sign-in tables; one migration command, `bun run db:migrate` | managed | everything that lasts |
 | Redis | pieces of replies being made, queues' fast paths | managed | short-lived only |
 | Object storage | Spaces files and code snapshots (`SPACES_R2_*`, S3-compatible) | managed | files |
-| Outside services | E2B (sandboxes), LiveKit (calls), Supabase Realtime (live pings), Bedrock and NVIDIA (models), Openverse, Exa | theirs | theirs |
+| Outside services | E2B (sandboxes), LiveKit (calls), Bedrock and NVIDIA (models), Openverse, Exa | theirs | theirs |
 
 Both servers already have what a deploy needs: `/health`, a bind address from the environment (`CORE_BIND`,
 `CORE_HQ_BIND`), and a clean stop on SIGTERM. A core copy that dies loses only its unfinished step (leases and
@@ -158,8 +158,7 @@ from it.
 - **Aurora at its largest writer**, more readers, and Aurora Serverless v2 for the readers so they follow the day's
   load.
 - **Queue and stream fan-out** stay in Valkey, now a cluster (sharded), not one primary.
-- **Our own realtime.** Supabase Realtime pings the inbox today; at this size, running the pings ourselves on the
-  core's API copies (they already hold streams) or on a managed WebSocket service removes a per-message bill.
+- **Our own realtime.** Done: inbox pings run on our Redis (`crates/realtime`), no per-message bill.
 - **Search** for Spaces, reviews and notes moves out of Postgres into OpenSearch.
 - **Sandboxes and calls**: our E2B and LiveKit plans must grow to thousands at once, or we run E2B's open
   infrastructure and LiveKit ourselves on EC2. Decide on cost when we get here.

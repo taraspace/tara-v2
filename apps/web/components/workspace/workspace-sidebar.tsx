@@ -7,6 +7,7 @@ import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { Button } from "@tara/ui/ui/button";
 import { SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@tara/ui/ui/sidebar";
 import { SearchDialog } from "@/components/workspace/search-dialog";
+import { FellowList } from "@/components/workspace/fellow-list";
 import { SessionList } from "@/components/workspace/session-list";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -41,6 +42,7 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
     <SidebarContent className="gap-0 px-3 py-1">
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
         <ScrollArea className="-mr-3 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>
+          {signedIn ? <FellowList activeId={activeId} onNavigate={navigate} /> : null}
           {signedIn ? <SessionList activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
         </ScrollArea>
       </nav>

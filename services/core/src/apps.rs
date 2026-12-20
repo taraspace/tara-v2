@@ -21,6 +21,7 @@ use tara_cloud::Servers;
 use tara_crafts::Crafts;
 use tara_db::{Error, Result, StatusCode, bad};
 use tara_design::Design;
+use tara_fellows::Fellows;
 use tara_gather::Gather;
 use tara_leaderboard::Leaderboard;
 use tara_lsi::Lsi;
@@ -174,6 +175,23 @@ const APPS: &[Manifest] = &[
         name: "Notes",
         description: "Your own notes, and the reports Tara writes for you",
         keywords: &["note", "write", "report", "research", "document", "save"],
+    },
+    Manifest {
+        app: "fellows",
+        name: "Fellows",
+        description: "Agents that run on a schedule, in seconds, cron with a time zone, or once, and work in their own chat on your credit",
+        keywords: &[
+            "fellow",
+            "schedule",
+            "cron",
+            "agent",
+            "repeat",
+            "every",
+            "remind",
+            "alert",
+            "watch",
+            "recurring",
+        ],
     },
     Manifest {
         app: "skills",
@@ -391,6 +409,7 @@ pub(crate) enum Kind {
     Live,
     Leaderboard,
     Notes,
+    Fellows,
     Skills,
     Brain,
     Interpreter,
@@ -453,6 +472,7 @@ pub const SCREENS: &[&str] = &[
     "leaderboard",
     "spaces",
     "notes",
+    "fellows",
     "skills",
     "brain",
     "gather",
@@ -678,6 +698,8 @@ pub struct Services {
     pub streams: Streams,
     pub leaderboard: Leaderboard,
     pub notes: Notes,
+    /// Agents that run on a schedule.
+    pub fellows: Fellows,
     /// Skills installed from public GitHub repositories, found through skills.sh.
     pub skills: Skills,
     pub brain: tara_brain::Brain,
@@ -783,6 +805,7 @@ impl Apps {
             "live" => (Kind::Live, actions!(services.streams.specs())),
             "leaderboard" => (Kind::Leaderboard, actions!(services.leaderboard.specs())),
             "notes" => (Kind::Notes, actions!(services.notes.specs())),
+            "fellows" => (Kind::Fellows, actions!(services.fellows.specs())),
             "skills" => (Kind::Skills, actions!(services.skills.specs())),
             "brain" => (Kind::Brain, actions!(services.brain.specs())),
             "interpreter" => (Kind::Interpreter, actions!(services.interpreter.specs())),
@@ -841,6 +864,7 @@ impl Apps {
             Kind::Live => services.streams.run(user, tool, arguments, once).await,
             Kind::Leaderboard => services.leaderboard.run(user, tool, arguments).await,
             Kind::Notes => services.notes.run(user, tool, arguments, once).await,
+            Kind::Fellows => services.fellows.run(user, tool, arguments).await,
             Kind::Skills => services.skills.run(user, tool, arguments, once).await,
             Kind::Brain => services.brain.run(user, tool, arguments).await,
             Kind::Interpreter => services.interpreter.run(user, tool, arguments, once).await,
@@ -927,6 +951,7 @@ mod tests {
                 "projects",
                 "brain",
                 "notes",
+                "fellows",
                 "skills",
                 "audit",
                 "nexteditor",
