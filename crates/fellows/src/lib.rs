@@ -125,6 +125,13 @@ impl Fellows {
                 .execute(&mut *tx)
                 .await?;
         }
+        // Its chat is the fellow's id, made now so the person can open it before the first run.
+        sqlx::query("INSERT INTO core.chat (id, account_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING")
+            .bind(id)
+            .bind(account)
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         self.read(account, id).await
     }
