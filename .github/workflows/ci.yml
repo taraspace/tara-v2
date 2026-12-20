@@ -220,16 +220,39 @@ jobs:
       - id: build
         run: |
           left=$(( 138 - ($(date +%s) - STEPS_START) ))
-          if [ "$left" -ge 5 ] && timeout "$left" cargo test --locked --no-run; then exit 0; fi
+          began=$(date +%s)
+          if [ "$left" -ge 5 ] && timeout "$left" cargo test --locked --no-run; then
+            echo "secs=$(( $(date +%s) - began ))" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "partial=true" >> "$GITHUB_OUTPUT"
           echo "::error::The tests did not finish building in time. What was built is saved: run the job again."
           exit 1
+      # A build that had real work to do (a changed Cargo.lock, a cold cache) is saved right here, before the tests, so
+      # it is never lost to the time the tests take. Without this, a run whose build ended near the limit skipped the
+      # save below, the next run started from the same old cache, and the cache never caught up with Cargo.lock. A
+      # warm run (build under 40 seconds) saves at the end as before.
+      - id: early
+        if: always() && github.event_name != 'pull_request' && (steps.build.outputs.partial == 'true' || fromJSON(steps.build.outputs.secs || '0') > 40)
+        run: |
+          mkdir -p target
+          if [ "${{ steps.build.outputs.partial }}" != true ]; then git rev-parse HEAD > target/.commit; fi
+          git rev-parse HEAD > target/.built
+      - if: always() && steps.early.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: cargo test --locked
       # Saving takes up to 20 seconds and restoring up to 40, and the containers take 17 before the first step, so
       # a slow restore leaves no time to save. Skipping is safe: the next run starts from the older cache and
       # rebuilds only what changed since its commit (target/.commit is written only when saving).
       - id: budget
-        if: always() && github.event_name != 'pull_request'
+        if: always() && github.event_name != 'pull_request' && steps.early.outcome != 'success'
         run: |
           used=$(( $(date +%s) - STEPS_START ))
           if [ "${{ steps.build.outputs.partial }}" = true ] || [ "$used" -lt 135 ]; then echo "save=true" >> "$GITHUB_OUTPUT"; else echo "No time to save the cache (${used}s used)"; fi
