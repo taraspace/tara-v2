@@ -839,6 +839,57 @@ impl Claimed {
     }
 }
 
+/// What Tara may read of her own chat (`selfview.rs`). Numbers count this chat's main turns from 1 in order
+/// (`seq` is shared by every chat), and nothing reaches past the turn being answered.
+impl Claimed {
+    /// How many main turns of this chat have a `seq` of at most `upto`.
+    pub async fn turns_upto(&self, db: &PgPool, upto: i64) -> Result<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM core.turn WHERE chat_id = $1 AND parent_id IS NULL AND seq <= LEAST($2, $3)")
+                .bind(self.chat)
+                .bind(upto)
+                .bind(self.seq)
+                .fetch_one(db)
+                .await?,
+        )
+    }
+
+    /// One turn as it was saved (reasoning and meta removed), by its number from 1.
+    pub async fn turn_in_full(&self, db: &PgPool, number: i64) -> Result<Vec<Value>> {
+        let rows: Vec<Value> = sqlx::query_scalar(
+            "SELECT m.body FROM (SELECT id FROM core.turn WHERE chat_id = $1 AND parent_id IS NULL AND seq <= $2
+                                 ORDER BY seq OFFSET $3 LIMIT 1) t
+             JOIN core.message m ON m.turn_id = t.id ORDER BY m.id",
+        )
+        .bind(self.chat)
+        .bind(self.seq)
+        .bind((number - 1).max(0))
+        .fetch_all(db)
+        .await?;
+        Ok(rows.iter().map(for_model).collect())
+    }
+
+    /// Messages of this chat whose text holds `query` (any case), newest first: turn number, role, text.
+    pub async fn find_text(&self, db: &PgPool, query: &str, limit: i64) -> Result<Vec<(i64, String, String)>> {
+        let like = format!("%{}%", query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let rows = sqlx::query(
+            "SELECT t.n, m.body->>'role' AS role, m.body->>'content' AS content
+             FROM (SELECT id, row_number() OVER (ORDER BY seq) AS n FROM core.turn
+                   WHERE chat_id = $1 AND parent_id IS NULL AND seq <= $2) t
+             JOIN core.message m ON m.turn_id = t.id
+             WHERE m.body->>'role' IN ('user', 'assistant', 'tool') AND m.body->>'content' ILIKE $3
+             ORDER BY t.n DESC, m.id LIMIT $4",
+        )
+        .bind(self.chat)
+        .bind(self.seq)
+        .bind(like)
+        .bind(limit)
+        .fetch_all(db)
+        .await?;
+        Ok(rows.iter().map(|row| (row.get("n"), row.get("role"), row.get("content"))).collect())
+    }
+}
+
 /// The chat's summary of earlier turns: written automatically when they no longer fit, by "Compact now", or
 /// carried into a new chat by "Continue in a new chat".
 #[derive(Clone, Debug)]
