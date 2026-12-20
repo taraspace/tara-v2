@@ -36,7 +36,7 @@ async fn a_run_is_a_turn_in_the_agents_chat() {
     let turn: Uuid = run["runId"].as_str().unwrap().parse().unwrap();
     assert_eq!(team.tick(&runner, true).await.unwrap().started, 1);
 
-    let row = sqlx::query("SELECT chat_id, account_id, can_ask, status FROM core.turn WHERE id = $1")
+    let row = sqlx::query("SELECT chat_id, account_id, can_ask, status, max_steps FROM core.turn WHERE id = $1")
         .bind(turn)
         .fetch_one(&db)
         .await
@@ -44,6 +44,7 @@ async fn a_run_is_a_turn_in_the_agents_chat() {
     assert_eq!(row.get::<Uuid, _>("chat_id").to_string(), made["chatId"].as_str().unwrap());
     assert_eq!(row.get::<Uuid, _>("account_id"), account);
     assert!(!row.get::<bool, _>("can_ask"), "a run cannot ask, so ask-first tools are never offered");
+    assert_eq!(row.get::<Option<i32>, _>("max_steps"), Some(30), "a run's spend has a ceiling");
     let text: String = sqlx::query_scalar("SELECT body->>'content' FROM core.message WHERE turn_id = $1 ORDER BY id LIMIT 1")
         .bind(turn)
         .fetch_one(&db)
@@ -58,6 +59,7 @@ async fn a_run_is_a_turn_in_the_agents_chat() {
         turn,
         model: "test-model".into(),
         text: "other".into(),
+        max_steps: 30,
     };
     tara_team::Runner::start(&runner, &again).await.unwrap();
     let turns: i64 = sqlx::query_scalar("SELECT count(*) FROM core.turn WHERE chat_id = $1")

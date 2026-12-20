@@ -49,9 +49,11 @@ pub use routes::router;
 pub use store::set_pinned;
 
 /// Starts a reply in `chat` as if the account had sent `text`, for work that runs by itself (TaraTeam). The app
-/// cannot answer questions, so `ask_first` tools are not offered. Sending the same `turn` again changes nothing.
-pub async fn start_turn(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, model: &str, text: &str) -> tara_db::Result<()> {
+/// cannot answer questions, so `ask_first` tools are not offered. The reply fails after `max_steps` model calls, so
+/// one run's spend has a ceiling. Sending the same `turn` again changes nothing.
+pub async fn start_turn(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, model: &str, text: &str, max_steps: i32) -> tara_db::Result<()> {
     let sent = store::Sent {
+        max_steps: Some(max_steps),
         model,
         effort: None,
         text,

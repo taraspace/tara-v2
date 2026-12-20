@@ -8,6 +8,8 @@ use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
 const MAX_TEXT: usize = 100_000;
+/// The most a reply's own step limit may be; the usual limit for any reply is the worker's.
+const MAX_RUN_STEPS: i32 = 100;
 const MAX_WAITING_PER_CHAT: i64 = 10;
 const MAX_WAITING_PER_ACCOUNT: i64 = 100;
 /// Earlier turns sent to a model are also left out past this many messages (tokens are `context.rs`'s job).
@@ -74,6 +76,8 @@ pub struct Sent<'a> {
     pub device: Option<&'a Value>,
     /// Genius Mode: opt in per message.
     pub genius: bool,
+    /// Steps the reply may take before it ends as failed, below the usual limit; for work that runs by itself.
+    pub max_steps: Option<i32>,
 }
 
 /// One attached image: where it is stored, and what the model is shown.
@@ -111,6 +115,7 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
         images,
         device,
         genius,
+        max_steps,
     } = *message;
     if effort.is_some_and(|effort| !EFFORTS.contains(&effort)) {
         return Err(bad("No such effort"));
@@ -168,17 +173,20 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
     if waiting.get::<i64, _>("chat") >= MAX_WAITING_PER_CHAT || waiting.get::<i64, _>("account") >= MAX_WAITING_PER_ACCOUNT {
         return Err(Error(StatusCode::TOO_MANY_REQUESTS, "Too many messages are waiting for a reply".into()));
     }
-    sqlx::query("INSERT INTO core.turn (id, chat_id, account_id, model, can_ask, effort, device, genius) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
-        .bind(turn)
-        .bind(chat)
-        .bind(account)
-        .bind(model)
-        .bind(can_ask)
-        .bind(effort)
-        .bind(device)
-        .bind(genius)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO core.turn (id, chat_id, account_id, model, can_ask, effort, device, genius, max_steps) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(turn)
+    .bind(chat)
+    .bind(account)
+    .bind(model)
+    .bind(can_ask)
+    .bind(effort)
+    .bind(device)
+    .bind(genius)
+    .bind(max_steps.map(|steps| steps.clamp(1, MAX_RUN_STEPS)))
+    .execute(&mut *tx)
+    .await?;
     add(&mut tx, turn, &user_message(text, images)).await?;
     sqlx::query("UPDATE core.chat SET updated_at = now() WHERE id = $1")
         .bind(chat)

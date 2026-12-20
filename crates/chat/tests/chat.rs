@@ -1015,3 +1015,25 @@ async fn genius_mode_is_opt_in_gives_helpers_a_contract_and_leaves_normal_replie
     assert!(s.model.calls.load(Ordering::SeqCst) > calls_before);
     assert_eq!(said(&value).last().copied(), Some("got did part 0; did part 1"));
 }
+
+#[tokio::test]
+async fn a_reply_started_with_a_step_limit_ends_there_and_others_do_not() {
+    let Some(s) = setup().await else { return };
+    let (account, token) = sign_in(&s.db).await;
+    s.worker();
+    // "use note" takes two model calls: the tool call, then the answer.
+    let (short, enough) = (Uuid::new_v4(), Uuid::new_v4());
+    tara_chat::start_turn(&s.db, account, short, Uuid::new_v4(), "m", "use note", 1).await.unwrap();
+    tara_chat::start_turn(&s.db, account, enough, Uuid::new_v4(), "m", "use note", 2).await.unwrap();
+    let cut = settled(&s, &token, short).await;
+    assert_eq!(statuses(&cut), ["failed"], "{cut}");
+    assert!(cut.to_string().contains("limit of 1 steps"), "{cut}");
+    let whole = settled(&s, &token, enough).await;
+    assert_eq!(statuses(&whole), ["done"], "{whole}");
+    let turns: i64 = sqlx::query_scalar("SELECT count(*) FROM core.turn WHERE account_id = $1 AND can_ask")
+        .bind(account)
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(turns, 0, "a reply started this way cannot ask");
+}

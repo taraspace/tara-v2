@@ -304,6 +304,7 @@ impl Team {
             turn: job.id,
             model: agent.get("model"),
             text,
+            max_steps: self.limits.run_steps,
         };
         runner.start(&start).await?;
         Ok(Outcome::Started)

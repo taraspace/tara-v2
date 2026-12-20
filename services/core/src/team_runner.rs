@@ -16,7 +16,15 @@ impl ChatRunner {
 
 impl Runner for ChatRunner {
     fn start<'a>(&'a self, run: &'a Start) -> Pending<'a, ()> {
-        Box::pin(tara_chat::start_turn(&self.db, run.account, run.chat, run.turn, &run.model, &run.text))
+        Box::pin(tara_chat::start_turn(
+            &self.db,
+            run.account,
+            run.chat,
+            run.turn,
+            &run.model,
+            &run.text,
+            run.max_steps,
+        ))
     }
 
     fn state(&self, account: Uuid, turn: Uuid) -> Pending<'_, TurnState> {

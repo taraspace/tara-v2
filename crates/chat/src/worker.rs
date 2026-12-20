@@ -239,6 +239,12 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
                 return Ok(Outcome::Stopped);
             }
         }
+        // A reply made by itself (TaraTeam) may have its own, lower step limit: its spend's ceiling.
+        if let (None, false, Some(limit)) = (claimed.parent, claimed.genius, claimed.max_steps)
+            && messages.iter().filter(|m| m["role"] == "assistant").count() >= limit as usize
+        {
+            return Ok(Outcome::Failed(format!("The run reached its limit of {limit} steps.")));
+        }
         if messages.iter().filter(|m| m["role"] == "assistant").count() >= MAX_STEPS {
             return Ok(Outcome::Failed("The reply took too many steps.".into()));
         }

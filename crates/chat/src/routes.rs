@@ -226,6 +226,7 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
     // While the message is saved and picked up, the connection to the model's provider is opened.
     chat.gateway.warm(&input.model);
     let sent = store::Sent {
+        max_steps: None,
         model: &input.model,
         effort,
         text: &input.text,

@@ -51,6 +51,9 @@ pub struct Limits {
     pub lease: Duration,
     /// Jobs started at once by one core copy.
     pub at_once: usize,
+    /// Model calls one run may make before it ends as failed: the ceiling on what a run spends (a chat reply
+    /// allows 100).
+    pub run_steps: i32,
 }
 
 impl Default for Limits {
@@ -61,6 +64,7 @@ impl Default for Limits {
             min_balance: 100,
             lease: Duration::from_secs(60),
             at_once: 8,
+            run_steps: 30,
         }
     }
 }
@@ -74,6 +78,8 @@ pub struct Start {
     pub turn: Uuid,
     pub model: String,
     pub text: String,
+    /// The run ends as failed after this many model calls.
+    pub max_steps: i32,
 }
 
 /// Where a started run's turn is.
