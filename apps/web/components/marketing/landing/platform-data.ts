@@ -4,7 +4,7 @@
  */
 export const platformUrl = "https://platform.taraspace.space";
 
-export type PartnerLogo = "nvidia" | "aws" | "nirvana";
+export type PartnerLogo = "nvidia" | "aws" | "nirvana" | "e2b";
 
 export type Partner = { key: string; name: string; href: string; logo: PartnerLogo };
 
@@ -13,13 +13,14 @@ export const partners: Partner[] = [
   { key: "nvidia", name: "NVIDIA", href: "https://www.nvidia.com/", logo: "nvidia" },
   { key: "aws", name: "AWS", href: "https://aws.amazon.com/", logo: "aws" },
   { key: "nirvana", name: "Nirvana Labs", href: "https://nirvanalabs.io/", logo: "nirvana" },
+  { key: "e2b", name: "E2B", href: "https://e2b.dev/", logo: "e2b" },
 ];
 
 export const founder = {
   website: "https://aungkomyint.site",
   name: "Aungkomyint",
   role: "Solo founder",
-  github: "https://github.com/agkomyint",
+  github: "https://github.com/taraspace",
   x: "https://x.com/itsrealakm",
   linkedin: "https://www.linkedin.com/in/akm3/",
   email: "aungkomyint@taraspace.space",

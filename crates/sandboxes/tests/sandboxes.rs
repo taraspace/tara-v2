@@ -90,6 +90,7 @@ async fn setup() -> Option<(PgPool, Sandboxes, Auth, Provider)> {
         envd_url: url,
         domain: "preview.test".into(),
         max_per_account: 2,
+        tara_url: None,
         templates: [Some("base".into()), None, None],
     };
     let sandboxes = Sandboxes::new(db.clone(), auth.clone(), reqwest::Client::new(), config);
@@ -337,6 +338,7 @@ async fn a_start_the_provider_refuses_costs_nothing() {
         envd_url: nowhere,
         domain: "preview.test".into(),
         max_per_account: 2,
+        tara_url: None,
         templates: [Some("base".into()), None, None],
     };
     let broken = Sandboxes::new(db.clone(), auth, reqwest::Client::new(), config);

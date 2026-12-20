@@ -124,11 +124,17 @@ async fn list_models(State(state): State<AppState>) -> impl IntoResponse {
 async fn score(State(state): State<AppState>, Json(req): Json<serde_json::Value>) -> Response {
     let inputs: Vec<String> = match &req["input"] {
         serde_json::Value::String(s) => vec![s.clone()],
-        serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        serde_json::Value::Array(a) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(String::from))
+            .collect(),
         _ => Vec::new(),
     };
     if inputs.is_empty() {
-        return api_err(StatusCode::BAD_REQUEST, "input must be a string or array of strings");
+        return api_err(
+            StatusCode::BAD_REQUEST,
+            "input must be a string or array of strings",
+        );
     }
     info!(n = inputs.len(), "POST /v1/score");
     let result = tokio::task::spawn_blocking(move || {
@@ -160,7 +166,10 @@ async fn score(State(state): State<AppState>, Json(req): Json<serde_json::Value>
     match result {
         Ok(Ok(data)) => Json(serde_json::json!({ "object": "list", "data": data })).into_response(),
         Ok(Err(e)) => api_err(StatusCode::BAD_REQUEST, &format!("{e:#}")),
-        Err(e) => api_err(StatusCode::INTERNAL_SERVER_ERROR, &format!("score task join: {e}")),
+        Err(e) => api_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("score task join: {e}"),
+        ),
     }
 }
 

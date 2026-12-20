@@ -68,26 +68,32 @@ pub fn download_model(model_path: &Path, force: bool) -> Result<PathBuf> {
         fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
     }
 
-    let url = format!(
-        "https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_COMMIT}/onnx/model_fp16.onnx"
-    );
+    let url =
+        format!("https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_COMMIT}/onnx/model_fp16.onnx");
     let partial = model_path.with_extension("onnx.partial");
     if partial.exists() {
         fs::remove_file(&partial).with_context(|| format!("remove {}", partial.display()))?;
     }
 
-    eprintln!("Downloading BiRefNet Lite FP16 (~115 MB; MIT license)\n  from {url}\n  to {}", model_path.display());
+    eprintln!(
+        "Downloading BiRefNet Lite FP16 (~115 MB; MIT license)\n  from {url}\n  to {}",
+        model_path.display()
+    );
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(30))
         .timeout_read(Duration::from_secs(3600))
         .build();
     let mut request = agent.get(&url).set("User-Agent", "taraference/0.7.0");
-    if let Ok(token) = std::env::var("HF_TOKEN").or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN")) {
+    if let Ok(token) =
+        std::env::var("HF_TOKEN").or_else(|_| std::env::var("HUGGING_FACE_HUB_TOKEN"))
+    {
         if !token.is_empty() {
             request = request.set("Authorization", &format!("Bearer {token}"));
         }
     }
-    let response = request.call().with_context(|| format!("download model from {url}"))?;
+    let response = request
+        .call()
+        .with_context(|| format!("download model from {url}"))?;
     if !(200..300).contains(&response.status()) {
         bail!("model download failed with HTTP {}", response.status());
     }
@@ -96,7 +102,8 @@ pub fn download_model(model_path: &Path, force: bool) -> Result<PathBuf> {
         .header("Content-Length")
         .and_then(|value| value.parse::<u64>().ok());
     let mut reader = response.into_reader();
-    let mut file = File::create(&partial).with_context(|| format!("create {}", partial.display()))?;
+    let mut file =
+        File::create(&partial).with_context(|| format!("create {}", partial.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 256 * 1024];
     let mut downloaded = 0u64;
@@ -108,12 +115,18 @@ pub fn download_model(model_path: &Path, force: bool) -> Result<PathBuf> {
         if count == 0 {
             break;
         }
-        file.write_all(&buffer[..count]).context("write model download")?;
+        file.write_all(&buffer[..count])
+            .context("write model download")?;
         hasher.update(&buffer[..count]);
         downloaded += count as u64;
         if last_update.elapsed() > Duration::from_millis(500) {
             if let Some(bytes) = total {
-                eprint!("\r  {:5.1}%  {:.1}/{:.1} MiB", downloaded as f64 * 100.0 / bytes as f64, downloaded as f64 / 1_048_576.0, bytes as f64 / 1_048_576.0);
+                eprint!(
+                    "\r  {:5.1}%  {:.1}/{:.1} MiB",
+                    downloaded as f64 * 100.0 / bytes as f64,
+                    downloaded as f64 / 1_048_576.0,
+                    bytes as f64 / 1_048_576.0
+                );
             } else {
                 eprint!("\r  {:.1} MiB", downloaded as f64 / 1_048_576.0);
             }
@@ -138,12 +151,17 @@ pub fn download_model(model_path: &Path, force: bool) -> Result<PathBuf> {
     }
     fs::rename(&partial, model_path)
         .with_context(|| format!("install model at {}", model_path.display()))?;
-    eprintln!("\r  downloaded {:.1} MiB in {:.1}s; SHA-256 verified", downloaded as f64 / 1_048_576.0, started.elapsed().as_secs_f64());
+    eprintln!(
+        "\r  downloaded {:.1} MiB in {:.1}s; SHA-256 verified",
+        downloaded as f64 / 1_048_576.0,
+        started.elapsed().as_secs_f64()
+    );
     Ok(model_path.to_path_buf())
 }
 
 fn verify_model(model_path: &Path) -> Result<()> {
-    let mut file = File::open(model_path).with_context(|| format!("open {}", model_path.display()))?;
+    let mut file =
+        File::open(model_path).with_context(|| format!("open {}", model_path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 1024 * 1024];
     loop {
@@ -163,11 +181,12 @@ fn verify_model(model_path: &Path) -> Result<()> {
 fn load_session(model_path: &Path, device: Device) -> Result<(Session, &'static str)> {
     if matches!(device, Device::Auto | Device::Cuda) {
         let cuda_result = (|| -> Result<Session> {
-            let stem = model_path.file_stem().and_then(|value| value.to_str()).unwrap_or("model");
-            let optimized_path = model_path.with_file_name(format!(
-                "{stem}-{}-cuda-ort-rc13.onnx",
-                &MODEL_SHA256[..12]
-            ));
+            let stem = model_path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or("model");
+            let optimized_path = model_path
+                .with_file_name(format!("{stem}-{}-cuda-ort-rc13.onnx", &MODEL_SHA256[..12]));
             let (session_model, optimization_level, save_optimized) = if optimized_path.is_file() {
                 (
                     optimized_path.as_path(),
@@ -209,7 +228,9 @@ fn load_session(model_path: &Path, device: Device) -> Result<(Session, &'static 
             Err(error) if device == Device::Cuda => {
                 return Err(error).context("could not start BiRefNet Lite with ONNX Runtime CUDA; check the NVIDIA driver and CUDA 13 runtime libraries");
             }
-            Err(error) => eprintln!("CUDA image inference unavailable ({error:#}); falling back to CPU"),
+            Err(error) => {
+                eprintln!("CUDA image inference unavailable ({error:#}); falling back to CPU")
+            }
         }
     }
 
@@ -217,8 +238,7 @@ fn load_session(model_path: &Path, device: Device) -> Result<(Session, &'static 
     if matches!(device, Device::Auto | Device::DirectMl) {
         let directml_result = (|| -> Result<Session> {
             let provider = ep::DirectML::default().build().error_on_failure();
-            let builder = Session::builder()
-                .map_err(|error| anyhow!(error.to_string()))?;
+            let builder = Session::builder().map_err(|error| anyhow!(error.to_string()))?;
             let mut builder = builder
                 .with_execution_providers([provider])
                 .map_err(|error| anyhow!(error.to_string()))?;
@@ -229,9 +249,12 @@ fn load_session(model_path: &Path, device: Device) -> Result<(Session, &'static 
         match directml_result {
             Ok(session) => return Ok((session, "DirectML")),
             Err(error) if device == Device::DirectMl => {
-                return Err(error).context("could not start BiRefNet Lite with ONNX Runtime DirectML");
+                return Err(error)
+                    .context("could not start BiRefNet Lite with ONNX Runtime DirectML");
             }
-            Err(error) => eprintln!("DirectML image inference unavailable ({error:#}); falling back to CPU"),
+            Err(error) => {
+                eprintln!("DirectML image inference unavailable ({error:#}); falling back to CPU")
+            }
         }
     }
 
@@ -248,11 +271,18 @@ fn load_session(model_path: &Path, device: Device) -> Result<(Session, &'static 
 }
 
 fn predict_mask(session: &mut Session, input: Vec<f32>) -> Result<Vec<f32>> {
-    let input_name = session.inputs().first()
-        .ok_or_else(|| anyhow!("BiRefNet ONNX model has no inputs"))?.name().to_owned();
-    let tensor = Tensor::from_array(([1usize, 3, MODEL_SIZE as usize, MODEL_SIZE as usize], input))?;
+    let input_name = session
+        .inputs()
+        .first()
+        .ok_or_else(|| anyhow!("BiRefNet ONNX model has no inputs"))?
+        .name()
+        .to_owned();
+    let tensor =
+        Tensor::from_array(([1usize, 3, MODEL_SIZE as usize, MODEL_SIZE as usize], input))?;
     let outputs = session.run(ort::inputs![input_name.as_str() => tensor])?;
-    let output = outputs.values().last()
+    let output = outputs
+        .values()
+        .last()
         .ok_or_else(|| anyhow!("BiRefNet ONNX model returned no outputs"))?;
     let (shape, logits) = output.try_extract_tensor::<f32>()?;
     if logits.len() != (MODEL_SIZE * MODEL_SIZE) as usize || shape.len() < 2 {
@@ -292,14 +322,20 @@ fn remove_background_inner(
         );
     }
     verify_model(model_path)?;
-    if output_path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()) != Some("png".into()) {
+    if output_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        != Some("png".into())
+    {
         bail!("output must be a PNG file so transparency is preserved");
     }
     if input_path == output_path {
         bail!("input and output paths must be different");
     }
 
-    let image = image::open(input_path).with_context(|| format!("open image {}", input_path.display()))?;
+    let image =
+        image::open(input_path).with_context(|| format!("open image {}", input_path.display()))?;
     let (width, height) = image.dimensions();
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
         bail!("image dimensions {width}×{height} exceed the supported 100-megapixel limit");
@@ -326,7 +362,10 @@ fn remove_background_inner(
     let logits = match first_run {
         Ok(logits) => logits,
         Err(error) if device == Device::Auto && selected_device != "CPU" => {
-            eprintln!("{} inference failed ({error}); retrying on CPU", selected_device);
+            eprintln!(
+                "{} inference failed ({error}); retrying on CPU",
+                selected_device
+            );
             drop(session);
             let session_started = Instant::now();
             let (mut cpu_session, cpu_device) = load_session(model_path, Device::Cpu)?;
@@ -338,11 +377,12 @@ fn remove_background_inner(
     };
     let inference_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-    let mask_small: ImageBuffer<Luma<u8>, Vec<u8>> = ImageBuffer::from_fn(MODEL_SIZE, MODEL_SIZE, |x, y| {
-        let index = y as usize * MODEL_SIZE as usize + x as usize;
-        let value = 1.0 / (1.0 + (-logits[index]).exp());
-        Luma([(value.clamp(0.0, 1.0) * 255.0).round() as u8])
-    });
+    let mask_small: ImageBuffer<Luma<u8>, Vec<u8>> =
+        ImageBuffer::from_fn(MODEL_SIZE, MODEL_SIZE, |x, y| {
+            let index = y as usize * MODEL_SIZE as usize + x as usize;
+            let value = 1.0 / (1.0 + (-logits[index]).exp());
+            Luma([(value.clamp(0.0, 1.0) * 255.0).round() as u8])
+        });
     let mask = image::imageops::resize(&mask_small, width, height, FilterType::CatmullRom);
     let original = image.to_rgba8();
     let mut output_image: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::new(width, height);

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useContext, useEffect, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Ellipsis, type LucideIcon } from "lucide-react";
 
@@ -13,7 +13,23 @@ export type AppAction = { label: string; icon: LucideIcon; onSelect: () => void;
  * Orbit's own actions (close this app, close all, hide Orbit). On a small screen they go at the end of the shown
  * app's ⋯, so the header holds one menu; Orbit draws its own ⋯ only for an app with no `AppBar` (`claim`).
  */
-export const OrbitMenu = createContext<{ items: AppAction[]; claim: () => () => void }>({ items: [], claim: () => () => {} });
+/**
+ * `claim(desktop)`: an AppBar in the header; `desktop` is false when the wide-screen row has nothing left to show
+ * (tabs layout, an app at its root). `topSlot` is where such an app's own menu goes instead: the top bar.
+ */
+export const OrbitMenu = createContext<{ items: AppAction[]; claim: (desktop?: boolean) => () => void; tabs: boolean; appName: string | null; topSlot: HTMLElement | null }>({ items: [], claim: () => () => {}, tabs: false, appName: null, topSlot: null });
+
+/** True on wide screens (the `lg` breakpoint), where Orbit has its rail or tabs. */
+function useWide() {
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const update = () => setWide(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return wide;
+}
 
 function MenuItems({ items, className }: { items: AppAction[]; className?: string }) {
   return items.map(({ label, icon: ItemIcon, onSelect, disabled, separated }) => <Fragment key={label}>
@@ -49,11 +65,21 @@ export type AppViews<T extends string> = { value: T; options: readonly (readonly
  */
 export function AppBar<T extends string>({ slot, crumbs, views, menu, children }: { slot: HTMLElement | null; crumbs?: Crumb[]; views?: AppViews<T>; menu: AppAction[]; children?: ReactNode }) {
   const orbit = useContext(OrbitMenu);
-  const { claim } = orbit;
-  useEffect(() => (slot ? claim() : undefined), [slot, claim]);
+  const { claim, tabs, appName, topSlot } = orbit;
+  const wide = useWide();
+  // With the horizontal tabs layout the tab already names the app, so the root screen's single crumb (the app's
+  // own name) is left out; sub-page paths and any other root label still show.
+  const rootOnly = tabs && crumbs?.length === 1 && crumbs[0].label === appName;
+  const here = rootOnly ? undefined : crumbs?.at(-1);
+  const before = rootOnly ? undefined : crumbs?.at(-2);
+  // On wide screens with the tabs layout, an app at its root with only a menu has nothing for the header row to
+  // show (the name is in the tab): the row collapses rather than staying as a bare strip.
+  const desktop = !rootOnly || !!views || !!children;
+  useEffect(() => (slot ? claim(desktop) : undefined), [slot, claim, desktop]);
   if (!slot) return null;
-  const here = crumbs?.at(-1);
-  const before = crumbs?.at(-2);
+  // A root app whose wide-screen header row is hidden keeps its own actions (Reload, Open in new tab, …) in the
+  // top bar; on small screens the header row still shows, so the menu stays there.
+  const target = !desktop && wide && topSlot ? topSlot : slot;
   return createPortal(<>
     {here ? <nav aria-label="Path" data-orbit-path className="flex h-8 min-w-0 flex-1 items-center gap-1">
       {before?.onSelect ? <Button type="button" variant="ghost" size="icon-xs" className="orbit-crumb-back" aria-label={`Back to ${before.label}`} onClick={before.onSelect}><ChevronLeft aria-hidden="true" /></Button> : null}
@@ -68,5 +94,5 @@ export function AppBar<T extends string>({ slot, crumbs, views, menu, children }
     </div> : null}
     <div className="ml-auto flex items-center gap-1">{children}</div>
     <MoreMenu menu={menu} orbit={orbit.items} />
-  </>, slot);
+  </>, target);
 }

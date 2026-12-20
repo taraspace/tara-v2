@@ -59,11 +59,13 @@ fn build_cpu(o: &HashMap<String, String>) -> Result<Simulation, String> {
         sim.restore(&snap)?;
         return Ok(sim);
     }
-    let mut pc = ParticleConfig::default();
-    pc.count = get(o, "particles", 5000);
+    let mut pc = ParticleConfig {
+        count: get(o, "particles", 5000),
+        spread: get(o, "spread", 0.8),
+        base_attraction: get(o, "base", 0.0),
+        ..Default::default()
+    };
     pc.params.kinds = get(o, "kinds", 4);
-    pc.spread = get(o, "spread", 0.8);
-    pc.base_attraction = get(o, "base", 0.0);
     let cfg = Config {
         seed: get(o, "seed", 1),
         ..Config::default()
@@ -300,24 +302,7 @@ fn script(args: &[String]) -> Result<(), String> {
 
 /// `taralab describe`: everything a script can use, as JSON, for coding agents.
 fn describe() -> Result<(), String> {
-    let sim = taralab_store::build_simulation(&taralab_store::new_build_config(1, ""));
-    let d = serde_json::json!({
-        "script_language": "Luau (typed Lua). Define setup() (runs once, tick 0) and optionally on_tick(t). math.random is removed: use random().",
-        "commands": sim.world().command_names(),
-        "command_args": "Commands take one table, e.g. spawn{kind=\"person\", props={age=3}}. A number argument means {id=n}; a string means {kind=s}.",
-        "property_values": "number, text or true/false only",
-        "metrics": {"define_metric": "define_metric{name, kind, prop, op}", "ops": ["count", "sum", "mean", "min", "max"], "auto": ["things.total", "things.count.<kind>"]},
-        "rules": {
-            "add_rule": "add_rule{name, kind, when?, set?{prop=formula}, remove_when?, every?}",
-            "operators": ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not"],
-            "functions": ["random()", "tick()", "min", "max", "abs", "sqrt", "floor", "clamp(x,lo,hi)", "if(c,a,b)", "pow(x,y)", "exp", "sin", "cos", "dist()"],
-            "neighbours": ["ncount(rel[,prop])", "nsum", "nmean", "nmax", "nmin", "wsum", "wmean"],
-            "nearby": ["psum(kind, radius, formula)", "pmean", "pmax", "pmin", "pcount(kind, radius)", "inside the formula: other.prop is the neighbour's, plain names are this thing's, dist() is the distance; radius 0 = every thing of the kind; positions come from x, y, optional z"],
-            "notes": "Updates are synchronous (all things read the old state). Unknown properties read as 0; see the 'warnings' command.",
-        },
-        "test_loop": "taralab script FILE --ticks 200 --expect \"metric >= 10; other < 5\" prints a JSON report; exit code 1 on failure.",
-    });
-    println!("{}", serde_json::to_string_pretty(&d).unwrap());
+    println!("{}", serde_json::to_string_pretty(&taralab_store::describe_json()).unwrap());
     Ok(())
 }
 

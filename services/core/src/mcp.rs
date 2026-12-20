@@ -25,7 +25,17 @@ const SCOPE: &str = "tara";
 const SESSION_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const STATELESS_VERSION: &str = "2026-07-28";
 /// Servers cost money to rent, and the platform apps act with the person's own sign-in: neither is offered yet.
-const OFFERED: [&str; 8] = ["spaces", "people", "messages", "calendar", "reviews", "gather", "leaderboard", "notes"];
+const OFFERED: [&str; 9] = [
+    "spaces",
+    "people",
+    "messages",
+    "calendar",
+    "reviews",
+    "gather",
+    "leaderboard",
+    "notes",
+    "inswarmgen",
+];
 /// The argument an agent adds to an action that needs the person's yes.
 const CONFIRMED: &str = "confirmed";
 
@@ -194,7 +204,7 @@ async fn call(apps: &Apps, user: Uuid, params: &Value) -> Result<Value, String> 
         return Ok(text("Tara is busy, try again shortly.".into(), true));
     };
     let once = format!("mcp:{}", Uuid::new_v4());
-    if matches!(kind, Kind::Servers | Kind::Platform | Kind::Distributor) {
+    if matches!(kind, Kind::Servers | Kind::Deployments | Kind::Platform | Kind::Distributor) {
         return Err("There is no such tool".into());
     }
     let result = apps.perform(kind, &HeaderMap::new(), user, action.tool, arguments, &once).await;

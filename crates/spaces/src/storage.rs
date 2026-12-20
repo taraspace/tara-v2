@@ -75,8 +75,34 @@ impl Storage {
     /// read that one object until it ends, so give it only to someone the routes have let in.
     pub fn presign_get(&self, key: &str, seconds: u64) -> Option<String> {
         match self {
-            Storage::R2(r2) => Some(r2.presign_get(key, seconds)),
+            Storage::R2(r2) => Some(r2.presign("GET", key, seconds)),
             _ => None,
+        }
+    }
+
+    /// A link that writes one object, by PUT, for `seconds`: the browser sends a large file straight to the bucket and
+    /// no byte of it passes through the core. R2 only; the bucket needs a CORS rule that allows PUT from the web origin.
+    pub fn presign_put(&self, key: &str, seconds: u64) -> Option<String> {
+        match self {
+            Storage::R2(r2) => Some(r2.presign("PUT", key, seconds)),
+            _ => None,
+        }
+    }
+
+    /// The folder this stores into (development), so a route can write a stream to a file without holding it in memory.
+    pub fn folder_path(&self, key: &str) -> Option<PathBuf> {
+        match self {
+            Storage::Folder(folder) => Some(folder.join(key)),
+            _ => None,
+        }
+    }
+
+    /// How many bytes an object holds, or `None` if there is no such object.
+    pub async fn size(&self, key: &str) -> Result<Option<u64>> {
+        match self {
+            Storage::Off => Err(off()),
+            Storage::Folder(folder) => Ok(tokio::fs::metadata(folder.join(key)).await.ok().map(|meta| meta.len())),
+            Storage::R2(r2) => r2.head(key).await,
         }
     }
 
@@ -90,7 +116,38 @@ impl Storage {
 }
 
 impl R2 {
-    fn presign_get(&self, key: &str, seconds: u64) -> String {
+    /// A HEAD: the object's length, or `None` when it is not there.
+    async fn head(&self, key: &str) -> Result<Option<u64>> {
+        let host = format!("{}.r2.cloudflarestorage.com", self.account_id);
+        let path = format!("/{}/{key}", self.bucket);
+        let time = timestamp(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs());
+        let hash = hex(&Sha256::digest(b""));
+        let headers = [("host", host.as_str()), ("x-amz-content-sha256", &hash), ("x-amz-date", &time)];
+        let authorization = authorization(&self.access_key, &self.secret_key, "auto", "HEAD", &path, &headers, &hash);
+        let response = self
+            .client
+            .head(format!("https://{host}{path}"))
+            .header("x-amz-content-sha256", &hash)
+            .header("x-amz-date", &time)
+            .header("authorization", authorization)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|_| failed("unreachable"))?;
+        if response.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !response.status().is_success() {
+            return Err(failed(response.status().as_str()));
+        }
+        Ok(response
+            .headers()
+            .get("content-length")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse().ok()))
+    }
+
+    fn presign(&self, method: &str, key: &str, seconds: u64) -> String {
         let host = format!("{}.r2.cloudflarestorage.com", self.account_id);
         let path = format!("/{}/{key}", self.bucket);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
@@ -99,7 +156,7 @@ impl R2 {
         let credential = format!("{}%2F{}", self.access_key, scope.replace('/', "%2F"));
         let query =
             format!("X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={credential}&X-Amz-Date={time}&X-Amz-Expires={seconds}&X-Amz-SignedHeaders=host");
-        let canonical = format!("GET\n{path}\n{query}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD");
+        let canonical = format!("{method}\n{path}\n{query}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD");
         let to_sign = format!("AWS4-HMAC-SHA256\n{time}\n{scope}\n{}", hex(&Sha256::digest(canonical.as_bytes())));
         let signing = [&time[..8], "auto", "s3", "aws4_request"]
             .iter()

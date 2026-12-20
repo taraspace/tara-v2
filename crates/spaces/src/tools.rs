@@ -224,6 +224,39 @@ impl Spaces {
         Ok(json!({"saved": file.name, "fileId": file.id, "size": file.size, "space": space.name, "spaceSlug": space.slug}))
     }
 
+    /// The newest file of that name in one of the person's own Spaces (default: their "Sandbox files" Space), read from
+    /// the bucket. Only the owner's own Space; anything else is a 404.
+    pub async fn read_own_file(&self, account: Uuid, space: Option<&str>, name: &str, most: usize) -> tara_db::Result<Vec<u8>> {
+        if !self.storing() {
+            return Err(tara_db::bad("Files are not set up on this server"));
+        }
+        let space = match space {
+            Some(slug) => data::owned(&self.db, slug, account).await?,
+            None => {
+                let slug: Option<String> =
+                    sqlx::query_scalar("SELECT slug FROM core.space WHERE owner_id = $1 AND name = $2 AND archived_at IS NULL ORDER BY created_at LIMIT 1")
+                        .bind(account)
+                        .bind(SANDBOX_SPACE)
+                        .fetch_optional(&self.db)
+                        .await?;
+                data::owned(&self.db, &slug.ok_or_else(|| tara_db::bad("No such file"))?, account).await?
+            }
+        };
+        let found: Option<(Uuid, i64)> = sqlx::query_as(
+            "SELECT id, size FROM core.space_file WHERE space_id = $1 AND name = $2 AND state IN ('shown', 'hidden') ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(space.id)
+        .bind(name)
+        .fetch_optional(&self.db)
+        .await?;
+        let (id, size) = found.ok_or_else(|| tara_db::bad("No such file"))?;
+        if usize::try_from(size).unwrap_or(usize::MAX) > most {
+            return Err(tara_db::bad("That file is too big"));
+        }
+        let body = self.storage.get(&format!("spaces/{}/{id}", space.id)).await?;
+        Ok(body.to_vec())
+    }
+
     async fn write_page(&self, account: Uuid, input: Page, once: &str) -> tara_db::Result<Value> {
         let space = data::owned(&self.db, &input.space, account).await?;
         if input.markdown.chars().count() > MAX_PAGE_CHARS {

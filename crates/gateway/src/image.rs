@@ -158,7 +158,14 @@ fn google_request(request: &Value) -> std::result::Result<Value, String> {
         .ok_or("prompt is required")?;
     let mut parts = vec![json!({"text": prompt})];
     if let Some(image) = request.get("image").and_then(Value::as_str) {
-        parts.push(json!({"inlineData": {"mimeType": "image/png", "data": image}}));
+        let mime = if image.starts_with("/9j/") {
+            "image/jpeg"
+        } else if image.starts_with("UklGR") {
+            "image/webp"
+        } else {
+            "image/png"
+        };
+        parts.push(json!({"inlineData": {"mimeType": mime, "data": image}}));
     }
     let mut config = json!({"responseModalities": ["IMAGE"]});
     if let Some(ratio) = request.get("aspect_ratio").and_then(Value::as_str) {

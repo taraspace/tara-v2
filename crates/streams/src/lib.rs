@@ -187,6 +187,15 @@ impl Streams {
         Ok(self.find(account, id).await?.0)
     }
 
+    /// The stream's title when `account` owns it and it is not over, else a 404 (as for one that does not exist).
+    pub async fn owned_title(&self, account: Uuid, id: Uuid) -> Result<String> {
+        let (stream, _, _) = self.find(account, id).await?;
+        if !stream.mine || !matches!(stream.status.as_str(), "created" | "live") {
+            return Err(Error(StatusCode::NOT_FOUND, "No such stream".into()));
+        }
+        Ok(stream.title)
+    }
+
     /// The pass to publish with. The first call starts the room and the recording; later ones reconnect.
     pub async fn publish(&self, account: Uuid, id: Uuid) -> Result<Pass> {
         let (video, bucket) = self.ready()?;

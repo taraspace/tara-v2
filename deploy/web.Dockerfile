@@ -6,7 +6,7 @@ ARG CORE_URL=http://core:4870
 ARG API_URL=http://api:4871
 ARG CORE_HQ_URL=http://core:4872
 ARG NEXT_PUBLIC_SITE_URL
-RUN npm install -g bun@1.4.4
+RUN npm install -g bun@1.5.0
 WORKDIR /src
 COPY . .
 RUN bun install --frozen-lockfile

@@ -33,203 +33,191 @@
     "google": {
       "api": "google",
       "base_url": "https://generativelanguage.googleapis.com/v1beta"
+    },
+    "nexus": {
+      "base_url": "https://api.fireworks.ai/inference/v1"
     }
   },
   "prices": {
     "sam-3.1": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 20
+      "request_millicredits": 40
     },
     "muse-voice-transcribe-1.0": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 50
+      "request_millicredits": 100
     },
     "muse-image-1.0": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 100
+      "request_millicredits": 200
     },
     "polly-standard": {
-      "input_usd_per_million": "4.60",
+      "input_usd_per_million": "9.20",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "polly-neural": {
-      "input_usd_per_million": "18.40",
+      "input_usd_per_million": "36.80",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "polly-generative": {
-      "input_usd_per_million": "34.50",
+      "input_usd_per_million": "69.00",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "tara-search": {
-      "request_millicredits": 5
+      "request_millicredits": 10
     },
     "exa-search": {
-      "request_millicredits": 8
-    },
-    "glm-5": {
-      "input_usd_per_million": "1.1500",
-      "output_usd_per_million": "3.6800",
-      "request_millicredits": null
-    },
-    "glm-4.7-flash": {
-      "input_usd_per_million": "0.0805",
-      "output_usd_per_million": "0.4600",
-      "request_millicredits": null
+      "request_millicredits": 16
     },
     "kimi-k3": {
-      "input_usd_per_million": "3.4500",
-      "output_usd_per_million": "17.2500",
+      "input_usd_per_million": "6.9000",
+      "output_usd_per_million": "34.5000",
       "request_millicredits": null
     },
     "kimi-k2.5": {
-      "input_usd_per_million": "0.6900",
-      "output_usd_per_million": "3.4500",
-      "request_millicredits": null
-    },
-    "nova-2-lite": {
-      "input_usd_per_million": "0.3795",
-      "output_usd_per_million": "3.1625",
+      "input_usd_per_million": "1.3800",
+      "output_usd_per_million": "6.9000",
       "request_millicredits": null
     },
     "nova-micro": {
-      "input_usd_per_million": "0.0403",
-      "output_usd_per_million": "0.1610",
+      "input_usd_per_million": "0.0806",
+      "output_usd_per_million": "0.3220",
       "request_millicredits": null
     },
     "nova-lite": {
-      "input_usd_per_million": "0.0690",
-      "output_usd_per_million": "0.2760",
+      "input_usd_per_million": "0.1380",
+      "output_usd_per_million": "0.5520",
       "request_millicredits": null
     },
     "nova-pro": {
-      "input_usd_per_million": "0.9200",
-      "output_usd_per_million": "3.6800",
+      "input_usd_per_million": "1.8400",
+      "output_usd_per_million": "7.3600",
       "request_millicredits": null
     },
     "titan-embed-text-v2": {
-      "input_usd_per_million": "0.0230",
+      "input_usd_per_million": "0.0460",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "cohere-embed-english-v3": {
-      "input_usd_per_million": "0.1150",
+      "input_usd_per_million": "0.2300",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "cohere-embed-multilingual-v3": {
-      "input_usd_per_million": "0.1150",
+      "input_usd_per_million": "0.2300",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "cohere-embed-v4": {
-      "input_usd_per_million": "0.1380",
+      "input_usd_per_million": "0.2760",
       "output_usd_per_million": "0",
       "request_millicredits": null
     },
     "cohere-rerank-3.5": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 3
+      "request_millicredits": 6
     },
     "stable-image-remove-background": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-erase-object": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-inpaint": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-outpaint": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 69
+      "request_millicredits": 138
     },
     "stable-image-search-replace": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-search-recolor": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-style-transfer": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 92
+      "request_millicredits": 184
     },
     "stable-image-fast-upscale": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 35
+      "request_millicredits": 70
     },
     "stable-image-conservative-upscale": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 460
+      "request_millicredits": 920
     },
     "stable-image-creative-upscale": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 690
+      "request_millicredits": 1380
     },
     "stable-image-control-sketch": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-control-structure": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "stable-image-style-guide": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 81
+      "request_millicredits": 162
     },
     "nemotron-3-ultra-550b": {
-      "input_usd_per_million": "0.5750",
-      "output_usd_per_million": "2.5300",
+      "input_usd_per_million": "1.1500",
+      "output_usd_per_million": "5.0600",
       "request_millicredits": null
     },
     "nemotron-3.5-super-vl-120b": {
-      "input_usd_per_million": "0.1725",
-      "output_usd_per_million": "0.5750",
-      "request_millicredits": null
-    },
-    "nemotron-3.5-lightning-30b": {
-      "input_usd_per_million": "0.0920",
-      "output_usd_per_million": "0.2300",
+      "input_usd_per_million": "0.3450",
+      "output_usd_per_million": "1.1500",
       "request_millicredits": null
     },
     "gemini-flash-lite-image": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
-      "request_millicredits": 44
+      "request_millicredits": 88
     },
     "muse-spark-1.3": {
-      "input_usd_per_million": "1.0000",
-      "output_usd_per_million": "4.0000",
+      "input_usd_per_million": "2.0000",
+      "output_usd_per_million": "8.0000",
       "request_millicredits": null
     },
     "gemini-interpreter": {
-      "input_usd_per_million": "1.0000",
-      "output_usd_per_million": "4.0000",
+      "input_usd_per_million": "2.0000",
+      "output_usd_per_million": "8.0000",
+      "request_millicredits": null
+    },
+    "nexus-auto": {
+      "input_usd_per_million": "2.0000",
+      "output_usd_per_million": "8.0000",
       "request_millicredits": null
     }
   },
@@ -363,34 +351,6 @@
       ]
     },
     {
-      "alias": "glm-5",
-      "provider": "bedrock",
-      "upstream_model": "zai.glm-5",
-      "priority": 0,
-      "enabled": true,
-      "provider_costs": [
-        {
-          "label": "AWS Bedrock on-demand, us-east-1 (AWS Price List API, checked 2026-12-01)",
-          "input": "1.00",
-          "output": "3.20"
-        }
-      ]
-    },
-    {
-      "alias": "glm-4.7-flash",
-      "provider": "bedrock",
-      "upstream_model": "zai.glm-4.7-flash",
-      "priority": 0,
-      "enabled": true,
-      "provider_costs": [
-        {
-          "label": "AWS Bedrock on-demand, us-east-1 (AWS Price List API, checked 2026-12-01)",
-          "input": "0.07",
-          "output": "0.40"
-        }
-      ]
-    },
-    {
       "alias": "kimi-k3",
       "provider": "bedrock",
       "upstream_model": "global.moonshotai.kimi-k3",
@@ -415,20 +375,6 @@
           "label": "AWS Bedrock on-demand, us-east-1 (AWS Price List API, checked 2026-12-01)",
           "input": "0.60",
           "output": "3.00"
-        }
-      ]
-    },
-    {
-      "alias": "nova-2-lite",
-      "provider": "bedrock",
-      "upstream_model": "global.amazon.nova-2-lite-v1:0",
-      "priority": 0,
-      "enabled": true,
-      "provider_costs": [
-        {
-          "label": "AWS Bedrock on-demand, us-east-1 (checked 2026-11-24)",
-          "input": "0.33",
-          "output": "2.75"
         }
       ]
     },
@@ -773,20 +719,6 @@
       ]
     },
     {
-      "alias": "nemotron-3.5-lightning-30b",
-      "provider": "nvidia",
-      "upstream_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
-      "priority": 0,
-      "enabled": true,
-      "provider_costs": [
-        {
-          "label": "NVIDIA build.nvidia.com hosted trial endpoint, no per-token price listed; billed at the 1 millicredit minimum (checked 2026-11-24)",
-          "input": "0.00",
-          "output": "0.00"
-        }
-      ]
-    },
-    {
       "alias": "gemini-flash-lite-image",
       "provider": "google",
       "upstream_model": "gemini-3.1-flash-lite-image",
@@ -798,6 +730,18 @@
           "label": "Google Gemini API: about $0.0336 per 1K image (1,120 image tokens at $30 per million; third-party price lists, 2026-12-12, check ai.google.dev/pricing)",
           "input": "0",
           "output": "0"
+        }
+      ]
+    },
+    {
+      "alias": "nexus-auto",
+      "provider": "nexus",
+      "upstream_model": "auto",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "Fireworks Nexus Auto (api.fireworks.ai/inference/v1, NEXUS_API_KEY); PLACEHOLDER price, not yet measured against a real key. `auto` picks a Fireworks open model, or an Anthropic/OpenAI model when those credentials are supplied."
         }
       ]
     }

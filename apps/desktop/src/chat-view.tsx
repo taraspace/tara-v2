@@ -7,7 +7,7 @@ import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { LiveReply, THREAD_CONTINUES, THREAD_SPACING, THREAD_WIDTH, ThreadMessage } from "@tara/ui/chat/thread-message";
 import { Button } from "@tara/ui/ui/button";
 import { ArrowUp, Square } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { isBusy, useStore } from "./store";
 
@@ -84,6 +84,8 @@ export function ChatView() {
   const error = useStore((state) => (state.current ? state.errors[state.current] : undefined));
   const answer = useStore((state) => state.answer);
   const working = isBusy(chat);
+  // What each message shows is worked out when the chat or the style changes, not on every keystroke in the box.
+  const rows = useMemo(() => (chat ? chat.messages.map((message, at) => ({ message, at, parts: replyParts(chat, at, look) })) : []), [chat, look]);
   const last = chat?.turns.at(-1);
   const notice = error ?? (last?.status === "failed" ? last.error ?? "Tara could not answer. Try again." : undefined);
   const noticeBox = notice ? <p role="status" className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">{notice}</p> : null;
@@ -104,9 +106,8 @@ export function ChatView() {
     <header className="flex h-12 shrink-0 items-center px-4"><h1 className="truncate text-sm font-medium">{chat.title}</h1></header>
     <Conversation className="min-h-0 flex-1">
       <ConversationContent className={`mx-auto w-full px-8 py-6 ${THREAD_WIDTH[look.width]} ${THREAD_SPACING[look.spacing]}`}>
-        {chat.messages.map((message, at) => {
+        {rows.map(({ message, at, parts }) => {
           const turn = chat.turns.find((other) => other.id === message.turn);
-          const parts = replyParts(chat, at, look);
           // What a reply asked sits after what it has said so far.
           const asks = chat.messages[at + 1]?.turn === message.turn ? [] : turn?.asks ?? [];
           return <Fragment key={message.role === "user" ? message.turn : message.id}>

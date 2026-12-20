@@ -18,8 +18,8 @@ use crate::{
 
 /// $100, the largest single grant. Larger ones need a second person, which is not built.
 const MAX_GRANT: i64 = 100_000;
-/// $500 per staff member in 24 hours.
-const DAILY_GRANT: i64 = 500_000;
+/// $1,000 per staff member in 24 hours.
+const DAILY_GRANT: i64 = 1_000_000;
 
 const STAMP: &str = "YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"";
 
@@ -186,7 +186,7 @@ pub async fn add_credit(
     .await?;
     if today + input.amount > DAILY_GRANT {
         // Returning drops the transaction, so the grant above is undone.
-        return Err(Error(StatusCode::TOO_MANY_REQUESTS, "You have reached $500 of grants in 24 hours".into()));
+        return Err(Error(StatusCode::TOO_MANY_REQUESTS, "You have reached $1,000 of grants in 24 hours".into()));
     }
     audit::write(
         &mut tx,

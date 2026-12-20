@@ -2,13 +2,27 @@ import { DEFAULT_THREAD_STYLE, isOpen, TaraError, type ChatReply, type ChatSumma
 import { create } from "zustand";
 
 import { api, chat, errorText, setSession } from "./host";
-import { keychain, notifyReady } from "./native";
+import { keychain, lab, notifyReady } from "./native";
 
 export type Viewer = { status: "loading" } | { status: "guest" } | { status: "user"; user: User } | { status: "error"; message: string };
 
 const MODEL_KEY = "tara:desktop:model";
 const empty: LiveReply = { text: "", reasoning: "", steps: [] };
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const LAB_TOOLS = ["lab_describe", "lab_run"];
+/** Lab calls already taken, so a call is run once even if the chat is read again before the answer lands. */
+const labTaken = new Set<string>();
+
+function labInput(value: unknown) {
+  const input = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return {
+    script: typeof input.script === "string" ? input.script : "",
+    ticks: typeof input.ticks === "number" ? input.ticks : undefined,
+    seed: typeof input.seed === "number" ? input.seed : undefined,
+    expect: Array.isArray(input.expect) ? input.expect.filter((line): line is string => typeof line === "string") : undefined,
+  };
+}
 
 const isAsking = (turn: ChatTurn) => turn.status === "waiting" && turn.asks.some((ask) => ask.state === "open");
 /** A reply is being made, so a new message waits. One waiting for the person does not count. */
@@ -61,7 +75,26 @@ export const useStore = create<State>()((set, get) => {
     }
     set({ chats: { ...get().chats, [id]: view }, ...(clear ? { live: { ...get().live, [id]: empty } } : {}) });
     patch(id, { title: view.title, working: isWorking(view), asking: view.turns.some(isAsking) });
+    answerLab(id, view);
     return view;
+  }
+
+  /** Tara's calls to Taralab, which runs inside this app: run each waiting one here and answer it. */
+  function answerLab(id: string, view: ChatView) {
+    for (const turn of view.turns) {
+      if (turn.status !== "waiting") continue;
+      for (const ask of turn.asks) {
+        if (ask.kind !== "device" || ask.state !== "open" || !LAB_TOOLS.includes(ask.tool)) continue;
+        const key = `${turn.id}:${ask.call}`;
+        if (labTaken.has(key)) continue;
+        labTaken.add(key);
+        const run = ask.tool === "lab_describe" ? lab.describe() : lab.run(labInput(ask.arguments));
+        void run
+          .then((result) => ({ ok: true, result }))
+          .catch((problem) => ({ ok: false, result: typeof problem === "string" ? problem : problem instanceof Error ? problem.message : "The lab failed." }))
+          .then((reply) => get().answer(id, turn.id, ask.call, reply));
+      }
+    }
   }
 
   /** Follows one reply. True once it has ended; false when the stream closed first. */
@@ -247,7 +280,7 @@ export const useStore = create<State>()((set, get) => {
         return id;
       }
       // `ask`: this app shows Tara's questions and approvals.
-      const sent = chat.send(id, { id: messageId, text, model, ask: true }).then(() => null, (problem) => errorText(problem));
+      const sent = chat.send(id, { id: messageId, text, model, ask: true, device: { kind: "desktop" } }).then(() => null, (problem) => errorText(problem));
       sending.set(id, sent);
       void sent.then((problem) => {
         sending.delete(id);

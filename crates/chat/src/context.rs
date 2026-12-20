@@ -14,10 +14,10 @@
 use serde_json::{Value, json};
 
 /// Room left for the answer.
-const OUTPUT_RESERVE: u64 = 16_384;
+pub const OUTPUT_RESERVE: u64 = 16_384;
 /// What is sent stays under this however large the window: past it each step costs more and answers slower,
 /// and the model uses a long middle poorly.
-const CEILING: u64 = 160_000;
+pub const CEILING: u64 = 160_000;
 const BYTES_PER_TOKEN: f64 = 3.0;
 pub const EARLIER_SHARE: f64 = 0.35;
 pub const KEEP_RECENT: usize = 8;
@@ -31,10 +31,17 @@ const HARD_RESULT_CHARS: usize = 8_000;
 /// Tokens a model takes in, from its provider's documentation. A model not listed is assumed to take 128,000.
 /// - Kimi K3 on Bedrock: 1M (docs.aws.amazon.com/bedrock/latest/userguide/model-cards-moonshot-ai.html).
 /// - Nemotron 3 Ultra on NVIDIA's API: 262,144 by default (docs.api.nvidia.com, NIM context length).
+/// - Nexus Auto (`nexus-auto`, Fireworks `auto`): 1,048,575, from the Nexus CLI's static spec for `auto`
+///   (github.com/fw-ai-external/nexus-cli `lib/fireworks/model-specs.mjs`, read 2026-12-18; its tests assert
+///   `lookupFireworksModelLimits("auto").contextWindow === 1_048_575`, and Claude Code gets `auto[1m]`).
+///   Underlying models: Fireworks `/v1/models` lists DeepSeek V4.1 Flash and GLM 5.3/Flash/Fast at 1,048,576
+///   (the CLI spec has Kimi K3 at 1,040,000); the Nexus Codex catalog's OpenAI fallback is 1,050,000; the
+///   Claude 5 family is 1M. All are far above the 160k budget ceiling, so the router's figure is used.
 pub fn window(model: &str) -> u64 {
     match model {
         "kimi-k3" => 1_000_000,
         "nemotron-3-ultra-550b" => 262_144,
+        "nexus-auto" => 1_048_575,
         _ => 128_000,
     }
 }
@@ -298,6 +305,8 @@ mod tests {
     fn budgets_follow_the_window_under_a_ceiling() {
         assert_eq!(budget("kimi-k3"), CEILING);
         assert_eq!(budget("unknown"), (128_000 - OUTPUT_RESERVE) * 3 / 4);
+        assert_eq!(window("nexus-auto"), 1_048_575);
+        assert_eq!(budget("nexus-auto"), CEILING);
         assert!(budget("nemotron-3-ultra-550b") <= CEILING);
     }
 

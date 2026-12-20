@@ -34,11 +34,16 @@ pub fn router(chat: Chat) -> Router {
         .route("/v1/approvals", get(read_approvals).put(save_approvals))
         .route("/v1/chat-gateway", get(read_gateway).put(save_gateway).delete(reset_gateway))
         .route("/v1/chats/{id}", get(read).patch(rename).delete(archive))
+        .route("/v1/chats/{id}/context", get(read_context))
+        .route("/v1/chats/{id}/context/history", get(read_context_history))
+        .route("/v1/chats/{id}/compact", post(compact))
+        .route("/v1/chats/{id}/continue", post(continue_chat))
         .route("/v1/chats/{id}/turns", post(send))
         .route("/v1/chats/{id}/orbit", get(orbit).put(save_orbit))
         .route("/v1/turns/{id}/events", get(events))
         .route("/v1/turns/{id}/stop", post(stop))
         .route("/v1/turns/{id}/profile", post(save_profile))
+        .route("/v1/turns/{id}/pin", post(pin))
         .route("/v1/turns/{id}/calls/{call}", get(call).post(reply))
         // Chat messages may carry images as data URIs, like the gateway itself accepts.
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
@@ -59,6 +64,52 @@ async fn list(State(chat): State<Chat>, headers: HeaderMap, Query(search): Query
 async fn read(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let user = chat.auth.control_caller(&headers).await?;
     Ok(Json(store::read(&chat.db, user.id, id).await?))
+}
+
+#[derive(Deserialize)]
+struct ContextQuery {
+    model: Option<String>,
+}
+
+/// What the chat's next model call will carry, for the Context panel (`report.rs`).
+async fn read_context(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Query(query): Query<ContextQuery>) -> Result<Json<Value>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(crate::report::chat_context(&chat, user.id, id, query.model.as_deref()).await?))
+}
+
+#[derive(Deserialize)]
+struct HistoryQuery {
+    limit: Option<u32>,
+}
+
+/// The context over time: one point per model step, with compaction events (`report.rs`).
+async fn read_context_history(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Query(query): Query<HistoryQuery>) -> Result<Json<Value>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(crate::report::chat_context_history(&chat, user.id, id, query.limit).await?))
+}
+
+/// "Compact now": summarise older turns into the chat digest at once (one model call, on the person's credit).
+async fn compact(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(crate::report::compact_chat(&chat, &user, id).await?))
+}
+
+/// "Continue in a new chat": a fresh session carrying the current chat summary.
+async fn continue_chat(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(crate::report::continue_chat(&chat, user.id, id).await?))
+}
+
+#[derive(Deserialize)]
+struct PinInput {
+    pinned: bool,
+}
+
+/// Keeps a turn verbatim in the context, or releases it back to auto-summary.
+async fn pin(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<PinInput>) -> Result<StatusCode> {
+    let user = chat.auth.control_caller(&headers).await?;
+    store::set_pinned(&chat.db, user.id, id, input.pinned).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -134,6 +185,9 @@ struct NewMessage {
     images: Vec<ImagePart>,
     /// The person's computer, where this app runs `local_` tools in one folder: `{folder, os, shell}`.
     device: Option<Value>,
+    /// Genius Mode, opt in: helpers work under contracts the core enforces. Left out, the reply is made as before.
+    #[serde(default)]
+    genius: bool,
 }
 
 /// One attached image: where it is stored, and what the model is shown.
@@ -160,12 +214,20 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
             }));
         }
     }
+    // Genius Mode thinks as hard as the model allows, unless the sender chose a level.
+    let effort = input.effort.as_deref().or_else(|| {
+        if input.genius {
+            crate::genius::top_effort(&chat.gateway.efforts(&input.model))
+        } else {
+            None
+        }
+    });
     let device = input.device.as_ref().map(crate::device::checked).transpose().map_err(bad)?;
     // While the message is saved and picked up, the connection to the model's provider is opened.
     chat.gateway.warm(&input.model);
     let sent = store::Sent {
         model: &input.model,
-        effort: input.effort.as_deref(),
+        effort,
         text: &input.text,
         can_ask: input.ask,
         images: &input
@@ -177,6 +239,7 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
             })
             .collect::<Vec<_>>(),
         device: device.as_ref(),
+        genius: input.genius,
     };
     store::send(&chat.db, user.id, id, input.id, &sent).await?;
     chat.wake.notify_one();

@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, SquarePen } from "lucide-react";
+import { ChevronRight, Network, SquarePen } from "lucide-react";
 
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { Button } from "@tara/ui/ui/button";
 import { SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@tara/ui/ui/sidebar";
 import { SearchDialog } from "@/components/workspace/search-dialog";
 import { SessionList } from "@/components/workspace/session-list";
+import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
@@ -46,6 +47,10 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
     </SidebarContent>
     {signedIn ? <SidebarFooter className="px-3 py-1.5">
       <SidebarMenu>
+        <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label="Brain" tooltip="Brain" onClick={() => { const panel = usePanelStore.getState(); panel.launch("brain"); panel.setOpen(true, isWide()); navigate(); }}>
+          <Network className="size-4 text-accent" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">Brain</span>
+        </SidebarMenuButton></SidebarMenuItem>
         <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label={`${name} profile`} render={<Link href="?settings=account" onClick={navigate} />} tooltip={name}>
           <UserAvatar name={name} image={viewer.status === "user" ? viewer.user.image : null} className="size-6 text-xs" />
           <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">{name}</span>

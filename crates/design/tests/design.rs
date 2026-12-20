@@ -48,13 +48,13 @@ async fn designs_belong_to_their_owner_and_edits_can_be_undone() {
     design.create(me, "poster", (100, 50), None).await.unwrap();
     assert_eq!(design.create(me, "poster", (100, 50), None).await.unwrap_err().0, StatusCode::CONFLICT);
     design.edit(me, "poster", &ops).await.unwrap();
-    assert_eq!(design.read(me, "poster").await.unwrap()["design"], "new 100x50+edit");
+    assert_eq!(design.read(me, "poster", false).await.unwrap()["design"], "new 100x50+edit");
     design.undo(me, "poster").await.unwrap();
-    assert_eq!(design.read(me, "poster").await.unwrap()["design"], "new 100x50");
+    assert_eq!(design.read(me, "poster", false).await.unwrap()["design"], "new 100x50");
     assert_eq!(design.undo(me, "poster").await.unwrap_err().0, StatusCode::BAD_REQUEST);
     assert_eq!(design.list(me).await.unwrap().len(), 1);
 
-    assert_eq!(design.read(other, "poster").await.unwrap_err().0, StatusCode::NOT_FOUND);
+    assert_eq!(design.read(other, "poster", false).await.unwrap_err().0, StatusCode::NOT_FOUND);
     assert_eq!(design.edit(other, "poster", &ops).await.unwrap_err().0, StatusCode::NOT_FOUND);
     assert_eq!(design.remove(other, "poster").await.unwrap_err().0, StatusCode::NOT_FOUND);
     assert!(design.list(other).await.unwrap().is_empty());

@@ -1,0 +1,16 @@
+[project]
+name = "tara-ml"
+version = "0.1.0"
+description = "Tara's ML lab: small control and edge models, trained in Python, run anywhere through ONNX"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "onnx>=1.16", "onnxruntime>=1.18"]
+
+[project.optional-dependencies]
+train = ["torch>=2.3"]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

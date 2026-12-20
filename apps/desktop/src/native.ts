@@ -35,3 +35,9 @@ export function openLinksOutside() {
     void openUrl(href).catch(() => {});
   });
 }
+
+/** Taralab runs inside this app (Rust, `src-tauri/src/main.rs`); these are Tara's `lab_` tools, answered here. */
+export const lab = {
+  describe: () => invoke<string>("lab_describe"),
+  run: (input: { script: string; ticks?: number; seed?: number; expect?: string[] }) => invoke<string>("lab_run", input),
+};

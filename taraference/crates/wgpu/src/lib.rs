@@ -448,7 +448,12 @@ impl Gpu {
     async fn read_mapped(&self, staging: &wgpu::Buffer) -> Result<Vec<u32>> {
         map_read(&self.device, staging).await?;
         let view = staging.slice(..).get_mapped_range();
-        let result = view.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
+        let result = view
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| u32::from_le_bytes(*b))
+            .collect();
         drop(view);
         staging.unmap();
         Ok(result)
@@ -461,7 +466,12 @@ fn repack_q6_scales(raw: &[u8]) -> Result<Vec<u8>> {
         .checked_mul(256)
         .context("Q6_K repack size overflow")?;
     let mut out = vec![0u8; bytes];
-    for (src, dst) in raw.as_chunks::<210>().0.iter().zip(out.as_chunks_mut::<256>().0) {
+    for (src, dst) in raw
+        .as_chunks::<210>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<256>().0)
+    {
         dst[..192].copy_from_slice(&src[..192]);
         let d = taraference_core::quant::f16_to_f32(u16::from_le_bytes([src[208], src[209]]));
         ensure!(d.is_finite(), "non-finite Q6_K scale");

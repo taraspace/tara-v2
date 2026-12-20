@@ -1,4 +1,4 @@
-import { createTaraApi, createTaraChat } from "@tara/sdk";
+import { createTaraApi, createTaraApps, createTaraArtifacts, createTaraChat } from "@tara/sdk";
 
 import { send } from "./native";
 
@@ -25,5 +25,7 @@ async function coreToken() {
 }
 
 export const chat = createTaraChat({ baseUrl, token: coreToken, fetch: send });
+export const apps = createTaraApps({ baseUrl, token: coreToken, fetch: send });
+export const artifacts = createTaraArtifacts({ baseUrl, token: coreToken, fetch: send });
 
 export const errorText = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));

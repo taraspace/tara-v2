@@ -3,7 +3,7 @@ use std::{collections::HashMap, time::Duration};
 
 use serde::Deserialize;
 
-use crate::{bedrock, request::rate_micros};
+use crate::{bedrock, nexus, request::rate_micros};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Route {
@@ -151,6 +151,8 @@ pub struct Provider {
     pub api: Api,
     pub first_byte_timeout: Option<Duration>,
     pub serverless: bool,
+    /// Extra headers sent with every request to this provider (Nexus Auto's closed-model keys). Empty for most.
+    pub headers: Vec<(&'static str, String)>,
 }
 
 fn api(id: &str, said: &str) -> Result<Api, String> {
@@ -218,6 +220,11 @@ pub fn build_providers(
             },
             _ => (String::new(), env(format!("{prefix}_API_KEY")).unwrap_or_default()),
         };
+        let headers = if id == nexus::PROVIDER {
+            nexus::headers(|name| env(name.to_owned()))
+        } else {
+            Vec::new()
+        };
         providers.insert(
             id,
             Provider {
@@ -228,6 +235,7 @@ pub fn build_providers(
                 api,
                 first_byte_timeout: spec.first_byte_timeout_secs.map(Duration::from_secs),
                 serverless: spec.serverless,
+                headers,
             },
         );
     }
@@ -258,5 +266,45 @@ pub fn maker(upstream_model: &str) -> &'static str {
         "stability" => "Stability AI",
         "zai" | "z-ai" => "Z.ai",
         _ => "Tara",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nexus_takes_its_closed_model_keys_into_extra_headers() {
+        let mut specs = HashMap::new();
+        specs.insert(
+            "nexus".into(),
+            ProviderSpec {
+                base_url: "https://api.fireworks.ai/inference/v1".into(),
+                ..Default::default()
+            },
+        );
+        specs.insert(
+            "other".into(),
+            ProviderSpec {
+                base_url: "https://x.test/v1".into(),
+                ..Default::default()
+            },
+        );
+        let env = |name: &str| match name {
+            "NEXUS_API_KEY" => Some("fw_key".into()),
+            "NEXUS_ANTHROPIC_API_KEY" => Some("sk-ant".into()),
+            "NEXUS_OPENAI_API_KEY" => Some("sk-openai".into()),
+            "OTHER_API_KEY" => Some("other-key".into()),
+            _ => None,
+        };
+        let providers = build_providers(&specs, Some("nexus,other"), env).unwrap();
+        let nexus = &providers["nexus"];
+        assert_eq!(nexus.key, "fw_key");
+        assert_eq!(nexus.base, "https://api.fireworks.ai/inference/v1");
+        assert_eq!(
+            nexus.headers,
+            [("x-anthropic-api-key", "sk-ant".into()), ("x-openai-api-key", "sk-openai".into())]
+        );
+        assert!(providers["other"].headers.is_empty());
     }
 }

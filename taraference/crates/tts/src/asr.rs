@@ -28,7 +28,11 @@ const CHUNK_SAMPLES: usize = ASR_SAMPLE_RATE as usize * 20;
 const CUT_SEARCH: usize = ASR_SAMPLE_RATE as usize * 5;
 
 pub fn missing_files(dir: &Path) -> Vec<PathBuf> {
-    [MODEL_FILE, TOKENS_FILE].map(|f| dir.join(f)).into_iter().filter(|p| !p.is_file()).collect()
+    [MODEL_FILE, TOKENS_FILE]
+        .map(|f| dir.join(f))
+        .into_iter()
+        .filter(|p| !p.is_file())
+        .collect()
 }
 
 #[derive(Debug)]
@@ -102,7 +106,8 @@ impl Asr {
             let cut = if rest.len() <= CHUNK_SAMPLES {
                 rest.len()
             } else {
-                quietest(&rest[CHUNK_SAMPLES - CUT_SEARCH..CHUNK_SAMPLES]) + CHUNK_SAMPLES - CUT_SEARCH
+                quietest(&rest[CHUNK_SAMPLES - CUT_SEARCH..CHUNK_SAMPLES]) + CHUNK_SAMPLES
+                    - CUT_SEARCH
             };
             let (chunk, tail) = rest.split_at(cut);
             rest = tail;
@@ -116,10 +121,15 @@ impl Asr {
                 .run(ort::inputs!["mel" => Tensor::from_array(([1usize, frames, N_MELS], mel))?])?;
             let (shape, logits) = outputs[0].try_extract_tensor::<f32>()?;
             let vocab = *shape.last().context("logits have no shape")? as usize;
-            ensure!(vocab == self.tokens.len(), "model has {vocab} tokens, tokens.txt has {}", self.tokens.len());
+            ensure!(
+                vocab == self.tokens.len(),
+                "model has {vocab} tokens, tokens.txt has {}",
+                self.tokens.len()
+            );
             let mut previous = 0;
             for step in logits.chunks_exact(vocab) {
-                let best = (0..vocab).fold(0, |best, i| if step[i] > step[best] { i } else { best });
+                let best =
+                    (0..vocab).fold(0, |best, i| if step[i] > step[best] { i } else { best });
                 // CTC: collapse repeats, drop blanks; id 1 is <unk>.
                 if best != previous && best > 1 {
                     syllables.push(self.tokens[best].clone());
@@ -159,7 +169,7 @@ impl Asr {
             for (p, c) in power.iter_mut().zip(&buffer) {
                 *p = c.norm_sqr();
             }
-            for filter in self.filters.chunks_exact(BINS) {
+            for filter in self.filters.as_chunks::<BINS>().0 {
                 let energy: f32 = filter.iter().zip(&power).map(|(f, p)| f * p).sum();
                 mel.push(energy.max(1e-5).ln());
             }
@@ -203,14 +213,22 @@ fn quietest(samples: &[f32]) -> usize {
 
 /// Reads audio as 16 kHz mono. WAV is decoded here; other formats need `ffmpeg` on PATH.
 pub fn read_audio(path: &Path) -> Result<Vec<f32>> {
-    let is_wav = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    let is_wav = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
     if !is_wav {
         let output = std::process::Command::new("ffmpeg")
             .args(["-nostdin", "-loglevel", "error", "-i"])
             .arg(path)
             .args(["-f", "f32le", "-ar", "16000", "-ac", "1", "-"])
             .output()
-            .with_context(|| format!("{} is not a WAV file and ffmpeg could not be started", path.display()))?;
+            .with_context(|| {
+                format!(
+                    "{} is not a WAV file and ffmpeg could not be started",
+                    path.display()
+                )
+            })?;
         ensure!(
             output.status.success(),
             "ffmpeg could not decode {}: {}",
@@ -219,22 +237,30 @@ pub fn read_audio(path: &Path) -> Result<Vec<f32>> {
         );
         return Ok(output
             .stdout
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect());
     }
-    let mut reader = hound::WavReader::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut reader =
+        hound::WavReader::open(path).with_context(|| format!("open {}", path.display()))?;
     let spec = reader.spec();
     let channels = spec.channels.max(1) as usize;
     let interleaved: Vec<f32> = match spec.sample_format {
         hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>()?,
         hound::SampleFormat::Int => {
             let scale = 1.0 / (1i64 << (spec.bits_per_sample - 1)) as f32;
-            reader.samples::<i32>().map(|s| s.map(|v| v as f32 * scale)).collect::<Result<_, _>>()?
+            reader
+                .samples::<i32>()
+                .map(|s| s.map(|v| v as f32 * scale))
+                .collect::<Result<_, _>>()?
         }
     };
-    let mono: Vec<f32> =
-        interleaved.chunks(channels).map(|c| c.iter().sum::<f32>() / channels as f32).collect();
+    let mono: Vec<f32> = interleaved
+        .chunks(channels)
+        .map(|c| c.iter().sum::<f32>() / channels as f32)
+        .collect();
     Ok(resample(&mono, spec.sample_rate, ASR_SAMPLE_RATE))
 }
 
@@ -256,7 +282,11 @@ pub fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
             let mut sum = 0f64;
             for (j, &sample) in input.iter().enumerate().take(last + 1).skip(first) {
                 let x = (j as f64 - centre) * cutoff;
-                let sinc = if x.abs() < 1e-9 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+                let sinc = if x.abs() < 1e-9 {
+                    1.0
+                } else {
+                    (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+                };
                 let hann = 0.5 + 0.5 * (std::f64::consts::PI * x / ZERO_CROSSINGS).cos();
                 sum += sample as f64 * sinc * hann * cutoff;
             }

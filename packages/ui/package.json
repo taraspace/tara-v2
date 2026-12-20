@@ -8,6 +8,7 @@
     "./ui/*": "./src/ui/*.tsx",
     "./brand/*": "./src/brand/*.tsx",
     "./chat/*": "./src/chat/*.tsx",
+    "./artifacts/*": "./src/artifacts/*.ts",
     "./utils": "./src/utils.ts",
     "./speech": "./src/speech.ts",
     "./use-mobile": "./src/use-mobile.ts",

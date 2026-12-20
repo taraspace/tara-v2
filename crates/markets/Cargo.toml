@@ -13,7 +13,6 @@ serde_json.workspace = true
 sqlx.workspace = true
 tara-auth.workspace = true
 tara-db.workspace = true
-tara-secrets.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true

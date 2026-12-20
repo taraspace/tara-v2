@@ -804,7 +804,7 @@ impl Things {
     pub fn run_rules(&mut self, tick: u64) {
         for ri in 0..self.rules.len() {
             let rule = self.rules[ri].clone();
-            if !rule.enabled || (rule.every > 1 && tick % rule.every != 0) {
+            if !rule.enabled || (rule.every > 1 && !tick.is_multiple_of(rule.every)) {
                 continue;
             }
             let compiled = match self.compiled.get(&rule.name) {

@@ -9,7 +9,14 @@ import { Button } from "@tara/ui/ui/button";
 import {
   ACCENT_PRESETS,
   DEFAULT_APPEARANCE,
+  BACKDROP_OPTIONS,
+  BORDER_OPTIONS,
   EXOTIC_PALETTES,
+  COMPOSER_SHAPES,
+  COMPOSER_SIZES,
+  COMPOSER_STYLES,
+  LAYOUT_OPTIONS,
+  SURFACE_OPTIONS,
   FONT_OPTIONS,
   PALETTE_OPTIONS,
   RADIUS_OPTIONS,
@@ -110,6 +117,51 @@ export function AppearanceSection() {
           <span><span className="block text-[15px] font-medium">{option.label}</span><span className="block text-xs text-muted-foreground">{option.hint}</span></span>
         </label>)}
       </div>
+    </fieldset>
+    <fieldset className={fieldset}>
+      <legend className={legend}>Chat area</legend>
+      <p className={hint}>The sidebar and the chat beside it. Glass and Clear let the backdrop show through.</p>
+      <p className="pt-1 text-[13px] font-medium">Surface</p>
+      <div className="grid grid-cols-3 gap-2">
+        {SURFACE_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer flex-col rounded-lg border border-border px-3 py-2.5 ${picked}`}>
+          <input type="radio" name="settings-surface" value={option.id} checked={appearance.surface === option.id} onChange={() => void choose("surface", option.id)} className="sr-only" />
+          <span className="text-[15px] font-medium">{option.label}</span><span className="text-xs text-muted-foreground">{option.hint}</span>
+        </label>)}
+      </div>
+      <p className="pt-1 text-[13px] font-medium">Backdrop <span className="font-normal text-muted-foreground">(shown behind Glass and Clear; press Alt+B to change it from anywhere)</span></p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        {BACKDROP_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border border-border px-2.5 py-2 ${picked}`}>
+          <input type="radio" name="settings-backdrop" value={option.id} checked={appearance.backdrop === option.id} onChange={() => void choose("backdrop", option.id)} className="sr-only" />
+          <span aria-hidden="true" className="size-6 shrink-0 rounded-md border border-border" style={{ background: option.swatch }} />
+          <span className="text-sm font-medium">{option.label}</span>
+        </label>)}
+      </div>
+      <p className="pt-1 text-[13px] font-medium">Borders</p>
+      <div className="grid grid-cols-3 gap-2">
+        {BORDER_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer items-center justify-center rounded-lg border border-border px-3 py-2.5 ${picked}`}>
+          <input type="radio" name="settings-borders" value={option.id} checked={appearance.borders === option.id} onChange={() => void choose("borders", option.id)} className="sr-only" />
+          <span className="text-[15px] font-medium">{option.label}</span>
+        </label>)}
+      </div>
+      <p className="pt-1 text-[13px] font-medium">Layout</p>
+      <div className="grid grid-cols-2 gap-2">
+        {LAYOUT_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer flex-col rounded-lg border border-border px-3 py-2.5 ${picked}`}>
+          <input type="radio" name="settings-layout" value={option.id} checked={appearance.layout === option.id} onChange={() => void choose("layout", option.id)} className="sr-only" />
+          <span className="text-[15px] font-medium">{option.label}</span><span className="text-xs text-muted-foreground">{option.hint}</span>
+        </label>)}
+      </div>
+    </fieldset>
+    <fieldset className="space-y-2.5">
+      <legend className="pb-1 text-sm font-medium">Message box</legend>
+      {([["Style", "composerStyle", COMPOSER_STYLES], ["Corners", "composerShape", COMPOSER_SHAPES], ["Size", "composerSize", COMPOSER_SIZES]] as const).map(([title, key, options]) => <div key={key} className="space-y-1.5">
+        <p className="text-[13px] font-medium">{title}</p>
+        <div className="grid grid-cols-3 gap-2">
+          {options.map((option) => <label key={option.id} className={`flex cursor-pointer items-center justify-center rounded-lg border border-border px-3 py-2.5 ${picked}`}>
+            <input type="radio" name={`settings-${key}`} value={option.id} checked={appearance[key] === option.id} onChange={() => void choose(key, option.id as never)} className="sr-only" />
+            <span className="text-[15px] font-medium">{option.label}</span>
+          </label>)}
+        </div>
+      </div>)}
     </fieldset>
     <div className="rounded-xl border border-border bg-card p-4" aria-label="Preview">
       <p className="mb-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">Preview</p>

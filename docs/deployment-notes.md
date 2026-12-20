@@ -8,14 +8,14 @@ the Docker files are `deploy/` (`deploy/README.md`). Never put a secret's value 
 | | |
 |---|---|
 | Address | https://taraspace.space, live with real members since 2026-12-12 (v2-beta.taraspace.space and www redirect to it) |
-| Machine | 170.23.67.13, `taraspace-compute-e67281`, not AWS |
+| Machine | <server IP>, `taraspace-compute-e67281`, not AWS |
 | Size | 4 vCPU, 7.3 GB RAM, 4 GB swap, 181 GB disk, x86_64 |
 | System | Ubuntu 24.04.5 LTS, Docker 29, Compose v5 |
 | Login | `ubuntu` with a key (password login is off; root login refused) |
 | Firewall | ufw, set up by the owner: 22, 80, 443 |
 | App folder | `/opt/tara` (owned by `ubuntu`) |
 | Database | Postgres 17 in Docker on the same machine (`--profile db`), volume `tara_db-data`; dumped nightly to R2 |
-| DNS | Vercel DNS: `taraspace.space` and `v2-beta.taraspace.space` both point at 170.23.67.13 |
+| DNS | Vercel DNS: `taraspace.space` and `v2-beta.taraspace.space` both point at <server IP> |
 
 On the machine, `/opt/tara` holds:
 
@@ -34,7 +34,7 @@ Compose fills in (`DOMAIN`, `DATABASE_URL`, `POSTGRES_PASSWORD`, `BETTER_AUTH_SE
 other one goes to `core.env`, which the core reads. So a new core setting is just a new secret, with no change to the
 workflow. GitHub never shows a value again, only lets it be replaced, and masks it in logs.
 
-- **Change or add one:** `gh secret set NAME --env beta -R agkomyint/tara-v2` (it reads the value from the prompt or
+- **Change or add one:** `gh secret set NAME --env beta -R taraspace/tara-v2` (it reads the value from the prompt or
   stdin), or the web page; then run the Deploy workflow. Non-secret ones are variables: `gh variable set ... --env beta`.
 - **Turn a feature off:** delete its secret and deploy.
 - `BACKUP_*` secrets go to `backup.env`, which only `backup.sh` reads; the app never holds the backup key.
@@ -65,7 +65,7 @@ merge. Then, without anyone touching the server:
 2. When it passes, `.github/workflows/deploy.yml` compares the commit with the last one that deployed and builds
    only the images whose code changed (`apps/web/` only: the web image; `crates/`: core; `packages/` or
    `bun.lock`: web and API). Unchanged images are the last ones, tagged again in seconds. A change to docs alone
-   deploys nothing. Images go to GitHub's registry, private to the repo: `ghcr.io/agkomyint/tara-v2/{core,api,web}`,
+   deploys nothing. Images go to GitHub's registry, private to the repo: `ghcr.io/taraspace/tara-v2/{core,api,web}`,
    tagged with the commit and `beta`; builds are cached in GitHub Actions.
 3. Writes `.env`, `core.env` and `backup.env` from the `beta` environment, and copies them and the deploy files to
    the machine over SSH with a key made only for this (not anyone's own key).
@@ -82,11 +82,11 @@ built without cache takes longer than 2 minutes, so they have their own limits (
 
 ## GitHub settings
 
-In the repo `agkomyint/tara-v2`, Settings > Secrets and variables > Actions:
+In the repo `taraspace/tara-v2`, Settings > Secrets and variables > Actions:
 
 | Name | Kind | What |
 |---|---|---|
-| `DEPLOY_HOST` | secret | 170.23.67.13 |
+| `DEPLOY_HOST` | secret | <server IP> |
 | `DEPLOY_USER` | secret | ubuntu |
 | `DEPLOY_SSH_KEY` | secret | private half of the deploy key (`github-actions-deploy@tara-v2`); the public half is in the machine's `~/.ssh/authorized_keys` |
 | `DEPLOY_KNOWN_HOSTS` | secret | the machine's host key, so the job refuses a different machine |
@@ -116,7 +116,7 @@ The deploy key exists only in GitHub and the machine; to replace it, make a new 
 ## Log of what was done (2026-12-06)
 
 1. Logged in as `ubuntu` with the owner's key; read the machine's size.
-2. Vercel DNS: added `A v2-beta.taraspace.space → 170.23.67.13` (the domain's other records untouched).
+2. Vercel DNS: added `A v2-beta.taraspace.space → <server IP>` (the domain's other records untouched).
 3. Installed Docker from get.docker.com, put `ubuntu` in the `docker` group, added a 4 GB swap file, made `/opt/tara`.
 4. Made the deploy key, added its public half to `authorized_keys`, put the private half in GitHub, then deleted the local copy.
 5. Wrote `/opt/tara/.env` and `core.env` on the machine with generated secrets; `SERVERS_ENV=beta`.

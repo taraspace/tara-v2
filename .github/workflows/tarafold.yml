@@ -4,9 +4,9 @@ name: Tarafold
 on:
   push:
     branches: [main]
-    paths: ["tarafold/**", ".github/workflows/tarafold.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["tarafold/**", ".github/workflows/tarafold.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
   pull_request:
-    paths: ["tarafold/**", ".github/workflows/tarafold.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["tarafold/**", ".github/workflows/tarafold.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
 
 permissions:
   contents: read

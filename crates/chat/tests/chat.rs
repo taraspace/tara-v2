@@ -69,7 +69,10 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
         .flatten()
         .filter_map(|t| t["function"]["name"].as_str().map(str::to_owned))
         .collect();
-    let helper = messages[0]["role"] == "system" && !said.starts_with("use ") && last["role"] != "tool";
+    let genius_parent = messages
+        .iter()
+        .any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("Genius Mode is on")));
+    let helper = messages[0]["role"] == "system" && !genius_parent && !said.starts_with("use ") && last["role"] != "tool";
     let mut deltas = Vec::new();
     let mut pause = Duration::ZERO;
     if helper {
@@ -957,4 +960,58 @@ async fn a_chat_style_is_kept_for_its_owner_and_only_what_the_spec_allows() {
     let key = add_key(&s.auth, owner, "ci", "gateway").await.unwrap().key;
     assert_eq!(style(key, "GET", None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(style("nobody".into(), "PUT", Some(json!({"tools": "off"}))).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn genius_mode_is_opt_in_gives_helpers_a_contract_and_leaves_normal_replies_alone() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    s.worker();
+
+    // Normal: no Genius brief, no contract, no extra tool fields.
+    let normal = Uuid::new_v4();
+    send(&s, &token, normal, "split 2").await;
+    let value = settled(&s, &token, normal).await;
+    assert_eq!(statuses(&value), ["done"], "{value}");
+    assert_eq!(count(&s.db, "SELECT count(*) FROM core.turn WHERE genius").await, 0);
+    assert!(!s.model.seen.lock().unwrap().iter().any(|m| m.to_string().contains("Genius Mode")));
+    let calls_before = s.model.calls.load(Ordering::SeqCst);
+
+    // Genius: the sender opts in.
+    let (chat, turn) = (Uuid::new_v4(), Uuid::new_v4());
+    let (status, body) = request(
+        &s.app,
+        &token,
+        "POST",
+        &format!("/v1/chats/{chat}/turns"),
+        Some(json!({"id": turn, "text": "split 2", "model": "m", "genius": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(statuses(&value), ["done"], "{value}");
+    assert!(
+        s.model.seen.lock().unwrap().iter().any(|m| m.to_string().contains("Genius Mode is on")),
+        "the parent is given the Genius brief"
+    );
+    assert!(
+        s.model
+            .seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.to_string().contains("You have 300 seconds and 12 steps")),
+        "a helper is told its limits"
+    );
+    assert_eq!(
+        count(
+            &s.db,
+            "SELECT count(*) FROM core.turn WHERE genius AND parent_id IS NOT NULL AND deadline_at IS NOT NULL AND max_steps = 12"
+        )
+        .await,
+        2
+    );
+    assert_eq!(count(&s.db, "SELECT count(*) FROM core.turn WHERE genius").await, 3);
+    assert!(s.model.calls.load(Ordering::SeqCst) > calls_before);
+    assert_eq!(said(&value).last().copied(), Some("got did part 0; did part 1"));
 }

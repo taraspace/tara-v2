@@ -118,6 +118,82 @@ pub async fn read(raw: &str) -> Result<Page> {
     Err(bad("That link sends the visitor round too many times"))
 }
 
+/// One fetched page, for readers that look at the whole of it (the site audit). The status is whatever the site said.
+#[derive(Debug, Clone)]
+pub struct Fetched {
+    /// Where the link led, after its redirects.
+    pub url: String,
+    pub status: u16,
+    pub html: bool,
+    pub body: String,
+    /// The body was longer than `max_bytes` and was cut.
+    pub cut: bool,
+}
+
+/// The page at `raw` under the same rules as `read` (https, public name, no port, public address only, 3 checked
+/// redirects, 8 s), reading at most `max_bytes` of any kind of body. A non-success status is returned, not refused.
+pub async fn fetch(raw: &str, max_bytes: usize) -> Result<Fetched> {
+    let mut url = rules::address(raw)?;
+    for _ in 0..=MAX_HOPS {
+        let host = url.host_str().ok_or_else(unreachable)?.to_owned();
+        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 443)).await.map_err(|_| unreachable())?.collect();
+        let addr = *addrs.first().ok_or_else(unreachable)?;
+        if addrs.iter().any(|addr| !public(addr.ip())) {
+            return Err(bad("A link must lead to a public website, not to a private network"));
+        }
+        let client = reqwest::Client::builder()
+            .user_agent("Taraspace-Audit")
+            .redirect(Policy::none())
+            .timeout(TIMEOUT)
+            .resolve(&host, addr)
+            .build()
+            .map_err(|_| unreachable())?;
+        let mut response = client
+            .get(url.clone())
+            .header(header::ACCEPT, "text/html,application/xhtml+xml;q=0.9,text/plain;q=0.8,*/*;q=0.1")
+            .send()
+            .await
+            .map_err(|_| unreachable())?;
+        let status = response.status();
+        if status.is_redirection() {
+            let next = response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| url.join(value).ok())
+                .ok_or_else(unreachable)?;
+            url = rules::address(next.as_str())?;
+            continue;
+        }
+        let html = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|kind| kind.contains("html"));
+        let mut body: Vec<u8> = Vec::new();
+        let mut cut = false;
+        loop {
+            if body.len() >= max_bytes {
+                cut = true;
+                break;
+            }
+            match response.chunk().await {
+                Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+                _ => break,
+            }
+        }
+        body.truncate(max_bytes);
+        return Ok(Fetched {
+            url: rules::stored(&url),
+            status: status.as_u16(),
+            html,
+            body: String::from_utf8_lossy(&body).into_owned(),
+            cut,
+        });
+    }
+    Err(bad("That link sends the visitor round too many times"))
+}
+
 fn clean(text: &str) -> String {
     let decoded = text
         .replace("&amp;", "&")

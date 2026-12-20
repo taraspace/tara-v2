@@ -108,6 +108,54 @@ impl Code {
                 true,
             ),
             spec(
+                "import_code_files",
+                "import_files",
+                "Load (or reload) the files of a project kept on GitHub from its repository into Tara's own copy, with no machine. Replaces what was stored. Text files only, at most 500, 1 MB each.".into(),
+                json!({"projectId": id}),
+                &["projectId"],
+                true,
+            ),
+            spec(
+                "code_branches",
+                "branches",
+                "The branch a GitHub project is on, the repository's other branches and its default branch.".into(),
+                json!({"projectId": id}),
+                &["projectId"],
+                false,
+            ),
+            spec(
+                "code_changes",
+                "changes",
+                "Which of a GitHub project's files are added, changed or removed compared with its branch on GitHub (nothing is sent).".into(),
+                json!({"projectId": id}),
+                &["projectId"],
+                false,
+            ),
+            spec(
+                "commit_code_project",
+                "commit",
+                "Commit the project's changed files to its branch on GitHub as one commit (the branch is made from the default branch if it is not there yet). No machine needed.".into(),
+                json!({"projectId": id, "message": {"type": "string", "maxLength": 200}}),
+                &["projectId"],
+                true,
+            ),
+            spec(
+                "switch_code_branch",
+                "switch_branch",
+                "Move a GitHub project to another branch. With create true it makes the new branch from the current one and keeps the files; otherwise the branch's files replace the project's (refused while there are uncommitted changes unless discard is true).".into(),
+                json!({"projectId": id, "branch": {"type": "string", "maxLength": 100}, "create": {"type": "boolean"}, "discard": {"type": "boolean"}}),
+                &["projectId", "branch"],
+                true,
+            ),
+            spec(
+                "open_code_pull_request",
+                "open_pr",
+                "Open a pull request from the project's branch into the repository's default branch (the changes must be committed first). Gives its address.".into(),
+                json!({"projectId": id, "title": {"type": "string", "maxLength": 200}, "body": {"type": "string", "maxLength": 10000}}),
+                &["projectId"],
+                true,
+            ),
+            spec(
                 "open_code_project",
                 "open",
                 format!(
@@ -198,6 +246,31 @@ impl Code {
                     .await?;
                 json!({"deleted": true})
             }
+            "import_code_files" => {
+                let input: One = parse(arguments)?;
+                self.import(account, input.project_id).await?
+            }
+            "code_branches" => {
+                let input: One = parse(arguments)?;
+                self.branches(account, input.project_id).await?
+            }
+            "code_changes" => {
+                let input: One = parse(arguments)?;
+                self.changes(account, input.project_id).await?
+            }
+            "commit_code_project" => {
+                let input: Save = parse(arguments)?;
+                self.commit(account, input.project_id, input.message.as_deref()).await?
+            }
+            "switch_code_branch" => {
+                let input: Switch = parse(arguments)?;
+                self.switch_branch(account, input.project_id, &input.branch, input.create, input.discard)
+                    .await?
+            }
+            "open_code_pull_request" => {
+                let input: Pr = parse(arguments)?;
+                self.open_pr(account, input.project_id, input.title.as_deref(), input.body.as_deref()).await?
+            }
             "open_code_project" => {
                 let input: Open = parse(arguments)?;
                 let project = self.open(account, input.project_id, input.minutes, once).await?;
@@ -246,6 +319,25 @@ struct Create {
 struct Open {
     project_id: Uuid,
     minutes: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Switch {
+    project_id: Uuid,
+    branch: String,
+    #[serde(default)]
+    create: bool,
+    #[serde(default)]
+    discard: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Pr {
+    project_id: Uuid,
+    title: Option<String>,
+    body: Option<String>,
 }
 
 #[derive(Deserialize)]

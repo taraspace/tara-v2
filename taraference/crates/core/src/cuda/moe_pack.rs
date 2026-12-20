@@ -82,7 +82,6 @@ impl OutOfCoreExpertCache {
             load_time: Duration::ZERO,
         }
     }
-
 }
 
 fn load_expert_slab(
@@ -224,9 +223,9 @@ fn dequant_q4_0_to_f16(src: &[u8], n_rows: usize, n_cols: usize) -> Result<Vec<u
             let d_bits = u16::from_le_bytes([src[s], src[s + 1]]);
             let d = f16_bits_to_f32_fast(d_bits);
             let qs = &src[s + 2..s + 18];
-            for t in 0..16 {
-                let lo = (qs[t] & 0x0f) as i32 - 8;
-                let hi = (qs[t] >> 4) as i32 - 8;
+            for (t, &q) in qs.iter().enumerate() {
+                let lo = (q & 0x0f) as i32 - 8;
+                let hi = (q >> 4) as i32 - 8;
                 let i0 = bi * 32 + t;
                 let i1 = bi * 32 + 16 + t;
                 let b0 = f32_to_f16_bits_fast(lo as f32 * d).to_le_bytes();
@@ -356,10 +355,10 @@ impl CudaModel {
                 meta.format
             );
         }
-        if meta.n_embd % 32 != 0 {
+        if !meta.n_embd.is_multiple_of(32) {
             bail!("n_embd={} must be multiple of 32 for Q8_0", meta.n_embd);
         }
-        if meta.expert_ff % 32 != 0 {
+        if !meta.expert_ff.is_multiple_of(32) {
             bail!(
                 "expert_ff={} must be multiple of 32 for Q8_0",
                 meta.expert_ff
@@ -556,7 +555,7 @@ impl CudaModel {
                 bail!("{name}: got {} bytes, expected {}", raw.len(), n * 4);
             }
             let mut v = vec![0f32; n];
-            for (i, chunk) in raw.chunks_exact(4).enumerate() {
+            for (i, chunk) in raw.as_chunks::<4>().0.iter().enumerate() {
                 v[i] = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             }
             Ok(stream.clone_htod(&v)?)
@@ -837,9 +836,9 @@ impl CudaModel {
             argmax_batch: stream.alloc_zeros(super::types::MAX_VERIFY_TOKENS)?,
             tok_buf: stream.alloc_zeros(MAX_BATCH)?,
             q8_x: stream.alloc_zeros(cfg.n_ff.max(n_embd))?,
-            q8_d: stream.alloc_zeros((cfg.n_ff.max(n_embd) + 31) / 32)?,
+            q8_d: stream.alloc_zeros(cfg.n_ff.max(n_embd).div_ceil(32))?,
             q8_ff: stream.alloc_zeros(cfg.n_ff.max(32))?,
-            q8_ff_d: stream.alloc_zeros((cfg.n_ff.max(32) + 31) / 32)?,
+            q8_ff_d: stream.alloc_zeros(cfg.n_ff.max(32).div_ceil(32))?,
             gemv_partial: stream.alloc_zeros(GEMV_SPLIT_MAX * gemv_partial_stride)?,
             gemv_partial_stride,
             d_pos0: stream.alloc_zeros(1)?,
@@ -862,8 +861,7 @@ impl CudaModel {
             graph_active: false,
             moe_idx: stream.alloc_zeros(8)?,
             moe_w: stream.alloc_zeros(8)?,
-            out_of_core: experimental
-                .then(|| OutOfCoreExpertCache::new(dir, meta.files.clone())),
+            out_of_core: experimental.then(|| OutOfCoreExpertCache::new(dir, meta.files.clone())),
             cfg,
             decode,
             gpu_name,

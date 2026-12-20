@@ -22,6 +22,7 @@ struct Bill {
     gateway: Arc<Gateway>,
     operation: Uuid,
     held: i64,
+    cap: Option<(Uuid, i64)>,
     input_bytes: usize,
     rates: (i64, i64),
     started: Instant,
@@ -40,6 +41,7 @@ impl Bill {
             Some(cost) => tara_wallet::settle(db, self.operation, cost).await,
             None => tara_wallet::refund(db, self.operation).await.map(|()| 0),
         };
+        call::give_back(&self.gateway, self.cap, *charged.as_ref().unwrap_or(&0)).await;
         match charged {
             Ok(charged) => self.record.cost = Some(charged),
             // The hold stays; the reconciler returns it.
@@ -85,7 +87,14 @@ pub async fn complete(gateway: Arc<Gateway>, user: User, body: Value, limit: boo
         Via::Session | Via::Service => ("app", true),
         Via::Key => ("api", false),
     };
-    let operation = tara_wallet::hold(&gateway.db, user.id, &format!("ai:{id}"), "ai", held, use_free).await?;
+    let cap = call::reserve(&gateway, &user, held).await?;
+    let operation = match tara_wallet::hold(&gateway.db, user.id, &format!("ai:{id}"), "ai", held, use_free).await {
+        Ok(operation) => operation,
+        Err(error) => {
+            call::give_back(&gateway, cap, 0).await;
+            return Err(error);
+        }
+    };
     let record = record::Generation {
         id,
         account: user.id,
@@ -110,6 +119,7 @@ pub async fn complete(gateway: Arc<Gateway>, user: User, body: Value, limit: boo
         gateway,
         operation,
         held,
+        cap,
         input_bytes,
         rates,
         started: Instant::now(),

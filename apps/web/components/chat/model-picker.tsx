@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { cacheModels, cachedModels, groupByMaker, listModels, type Model } from "@/lib/chat/models";
@@ -16,11 +16,20 @@ function filtered(models: readonly Model[], query: string) {
   return groupByMaker(hits).flatMap((group) => group.models);
 }
 
+const RECENT_KEY = "tara:v2:recent-models";
+const FEATURED = 4;
+const readRecent = (): string[] => {
+  try { const saved = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []; } catch { return []; }
+};
+const remember = (id: string) => {
+  try { window.localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readRecent().filter((other) => other !== id)].slice(0, 8))); } catch { /* private mode */ }
+};
+
 /**
- * Chooses which model the next message uses. Compact menu above the composer:
- * each row shows the model and its provider, so the pick is visible without
- * group headers or a footer. Hidden until the list loads, so a failed load
- * never blocks chatting.
+ * Chooses which model the next message uses. A short menu above the composer: the
+ * default and the models this browser used last (up to four, keys 1-4), then Effort
+ * for the current model and "More models" for the whole list with search. Hidden
+ * until the list loads, so a failed load never blocks chatting.
  */
 export function ModelPicker({ disabled, className }: { disabled?: boolean; className?: string }) {
   const signedIn = useWorkspaceStore((state) => state.viewer.status === "user");
@@ -34,6 +43,8 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  const [view, setView] = useState<"main" | "effort" | "more">("main");
+  const [recent, setRecent] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const listId = useId();
@@ -69,37 +80,73 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
   const current = models.find((other) => other.id === model);
   const flat = filtered(models, query);
   const searchable = models.length > 6;
+  // The first model is the default; then the ones used last, then list order, up to four.
+  const featured = [...new Set([models[0]?.id, model, ...recent, ...models.map((other) => other.id)])]
+    .filter((id): id is string => !!id && models.some((other) => other.id === id)).slice(0, FEATURED)
+    .map((id) => models.find((other) => other.id === id)!);
+  const levels = current?.efforts?.length
+    ? EFFORTS.filter((choice) => choice.value === undefined || current.efforts?.includes(choice.value as ChatEffort)) : [];
+  const effective = effortFor(savedEffort, current?.efforts);
+  const effortLabel = EFFORTS.find((choice) => choice.value === effective)?.label ?? "Auto";
 
   const show = () => {
     setQuery("");
-    setActive(Math.max(0, flat.findIndex((other) => other.id === model)));
+    setView("main");
+    setRecent(readRecent());
+    setActive(0);
     setOpen(true);
   };
   const close = () => { setOpen(false); button.current?.focus(); };
+  // Keep the menu inside the window when the picker sits in a narrow column.
+  const place = (node: HTMLDivElement | null) => {
+    if (!node) return;
+    node.style.right = "0px";
+    const left = node.getBoundingClientRect().left;
+    if (left < 8) node.style.right = `${left - 8}px`;
+  };
   const choose = (id: string) => {
-    const levels = models.find((option) => option.id === id)?.efforts;
+    const next = models.find((option) => option.id === id)?.efforts;
     // The saved effort carries over only where the new model takes it; otherwise Auto.
-    setEffort(effortFor(savedEffort, levels));
+    setEffort(effortFor(savedEffort, next));
     setModel(id);
+    remember(id);
     close();
   };
-  const chooseEffort = (id: string, effort: ChatEffort | undefined) => { setModel(id); setEffort(effort); close(); };
+  const chooseLevel = (value: ChatEffort | undefined) => { setEffort(value); setView("main"); setActive(0); };
   const keys = (event: KeyboardEvent) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (flat.length) setActive((at) => (at + (event.key === "ArrowDown" ? 1 : -1) + flat.length) % flat.length);
+    if (event.key === "Escape") {
+      event.preventDefault(); event.stopPropagation();
+      if (view === "main") close(); else { setView("main"); setActive(0); }
       return;
     }
-    if (event.key === "Enter" && flat[active]) { event.preventDefault(); choose(flat[active].id); }
+    if (view === "main" && /^[1-4]$/.test(event.key) && featured[Number(event.key) - 1]) {
+      event.preventDefault(); choose(featured[Number(event.key) - 1].id); return;
+    }
+    const size = view === "more" ? flat.length : view === "effort" ? levels.length : featured.length + (levels.length ? 2 : 1);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (size) setActive((at) => (at + (event.key === "ArrowDown" ? 1 : -1) + size) % size);
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (view === "more") { if (flat[active]) choose(flat[active].id); return; }
+    if (view === "effort") { if (levels[active]) chooseLevel(levels[active].value); return; }
+    if (active < featured.length) choose(featured[active].id);
+    else if (levels.length && active === featured.length) { setView("effort"); setActive(0); }
+    else { setView("more"); setQuery(""); setActive(0); }
   };
+  const row = (on: boolean) => `flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm outline-none ${on ? "bg-accent/15 text-foreground" : ""}`;
+  const back = (label: string) => <button type="button" onClick={() => { setView("main"); setActive(0); }} className="flex h-9 w-full shrink-0 items-center gap-1.5 border-b border-border px-2.5 text-xs text-muted-foreground hover:text-foreground">
+    <ChevronLeft className="size-3.5" aria-hidden="true" />{label}
+  </button>;
 
   return <div ref={root} className={`relative min-w-0 ${className ?? ""}`} onKeyDown={open ? keys : undefined}>
     <button
       ref={button}
       type="button"
       disabled={disabled}
-      aria-haspopup="listbox"
+      aria-haspopup="menu"
       aria-expanded={open}
       aria-label={current ? `Model: ${current.id} by ${current.owned_by}` : `Model: ${model}`}
       onClick={() => (open ? close() : show())}
@@ -110,59 +157,87 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       {current?.owned_by ? <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground @lg:inline">· {current.owned_by}</span> : null}
       <ChevronDown className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    {open ? <div className="absolute right-0 bottom-full z-50 mb-1.5 flex max-h-[min(18rem,50dvh)] w-[min(15rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg animate-in fade-in slide-in-from-bottom-1 duration-150">
-      {searchable ? <label className="flex shrink-0 items-center gap-2 border-b border-border px-3">
-        <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="sr-only">Search models</span>
-        <input
-          ref={(node) => { if (node && window.matchMedia("(pointer: fine)").matches) node.focus(); }}
-          value={query}
-          onChange={(event) => { setQuery(event.target.value); setActive(0); }}
-          placeholder="Search models"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls={listId}
-          aria-activedescendant={flat[active] ? `${listId}-${flat[active].id}` : undefined}
-          className="h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
-        />
-      </label> : null}
-      <ScrollArea className="flex-1" viewportProps={{ id: listId, role: "listbox", "aria-label": "Models", tabIndex: searchable ? -1 : 0, className: "p-1" }} viewportRef={(node) => { if (node && !searchable) node.focus(); }}>
-        {flat.length === 0 ? <p className="px-3 py-5 text-center text-sm text-muted-foreground">No model matches.</p> : null}
-        {flat.map((option, index) => {
-          const selected = option.id === model;
-          const effective = option.id === model ? effortFor(savedEffort, option.efforts) : undefined;
-          const levels = EFFORTS.filter((choice) => choice.value === undefined || option.efforts?.includes(choice.value as ChatEffort));
-          return <div
+    {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className="absolute right-0 bottom-full z-50 mb-1.5 flex max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150">
+      {view === "main" ? <div role="menu" aria-label="Model" className="p-1.5">
+        {featured.map((option, index) => <button
+          key={option.id}
+          type="button"
+          role="menuitemradio"
+          aria-checked={option.id === model}
+          onClick={() => choose(option.id)}
+          onPointerMove={() => setActive(index)}
+          className={row(active === index)}
+        >
+          <span className="min-w-0 truncate font-medium">{option.id}</span>
+          {option.id === models[0]?.id ? <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Default</span> : null}
+          <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+            {option.id === model ? <Check className="size-4 text-accent" aria-hidden="true" /> : <span className="hidden sm:inline">{index + 1}</span>}
+          </span>
+        </button>)}
+        <div className="my-1 h-px bg-border" />
+        {levels.length ? <button type="button" role="menuitem" onClick={() => { setView("effort"); setActive(0); }} onPointerMove={() => setActive(featured.length)} className={row(active === featured.length)}>
+          <span className="font-medium">Effort</span>
+          <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">{effortLabel}<ChevronRight className="size-4" aria-hidden="true" /></span>
+        </button> : null}
+        <button type="button" role="menuitem" onClick={() => { setView("more"); setQuery(""); setActive(0); }} onPointerMove={() => setActive(featured.length + (levels.length ? 1 : 0))} className={row(active === featured.length + (levels.length ? 1 : 0))}>
+          <span className="font-medium">More models</span>
+          <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
+        </button>
+      </div> : null}
+      {view === "effort" ? <>
+        {back(`Effort · ${current?.id ?? ""}`)}
+        <div role="menu" aria-label="Effort" className="p-1.5">
+          {levels.map((choice, index) => <button
+            key={choice.label}
+            type="button"
+            role="menuitemradio"
+            aria-checked={effective === choice.value}
+            title={choice.hint}
+            onClick={() => chooseLevel(choice.value)}
+            onPointerMove={() => setActive(index)}
+            className={row(active === index)}
+          >
+            <span className="font-medium">{choice.label}</span>
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{choice.hint}</span>
+            {effective === choice.value ? <Check className="ml-auto size-4 shrink-0 text-accent" aria-hidden="true" /> : null}
+          </button>)}
+        </div>
+      </> : null}
+      {view === "more" ? <>
+        {back("All models")}
+        {searchable ? <label className="flex shrink-0 items-center gap-2 border-b border-border px-3">
+          <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="sr-only">Search models</span>
+          <input
+            ref={(node) => { if (node && window.matchMedia("(pointer: fine)").matches) node.focus(); }}
+            value={query}
+            onChange={(event) => { setQuery(event.target.value); setActive(0); }}
+            placeholder="Search models"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-activedescendant={flat[active] ? `${listId}-${flat[active].id}` : undefined}
+            className="h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+          />
+        </label> : null}
+        <ScrollArea className="flex-1" viewportProps={{ id: listId, role: "listbox", "aria-label": "Models", tabIndex: searchable ? -1 : 0, className: "p-1" }}>
+          {flat.length === 0 ? <p className="px-3 py-5 text-center text-sm text-muted-foreground">No model matches.</p> : null}
+          {flat.map((option, index) => <div
             key={option.id}
             id={`${listId}-${option.id}`}
             role="option"
-            aria-selected={selected}
+            aria-selected={option.id === model}
             ref={(node) => { if (node && index === active) node.scrollIntoView({ block: "nearest" }); }}
             onPointerMove={() => { if (index !== active) setActive(index); }}
             onClick={() => choose(option.id)}
-            className={`min-h-9 cursor-pointer rounded-lg px-2 py-1.5 text-[13px] leading-tight ${index === active ? "bg-muted text-foreground" : ""}`}
+            className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] leading-tight ${index === active ? "bg-muted text-foreground" : ""}`}
           >
-            <span className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate font-medium">{option.id}</span>
-              <span className="max-w-[42%] shrink-0 truncate text-[11px] text-muted-foreground">{option.owned_by}</span>
-              {selected ? <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
-            </span>
-            {option.efforts?.length ? <span className="mt-1.5 flex flex-wrap gap-1.5" onClick={(event) => event.stopPropagation()}>
-              {levels.map((choice) => {
-                const on = effective === choice.value;
-                return <button
-                  key={choice.label}
-                  type="button"
-                  title={choice.hint}
-                  aria-pressed={on}
-                  onClick={(event) => { event.stopPropagation(); chooseEffort(option.id, choice.value); }}
-                  className={`inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs leading-tight outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring sm:min-h-6 sm:px-2 sm:py-0.5 sm:text-[11px] ${on ? "border-accent/60 bg-accent/15 font-medium text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground"}`}
-                >{choice.label}</button>;
-              })}
-            </span> : null}
-          </div>;
-        })}
-      </ScrollArea>
+            <span className="min-w-0 flex-1 truncate font-medium">{option.id}</span>
+            <span className="max-w-[42%] shrink-0 truncate text-[11px] text-muted-foreground">{option.owned_by}</span>
+            {option.id === model ? <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
+          </div>)}
+        </ScrollArea>
+      </> : null}
     </div> : null}
   </div>;
 }

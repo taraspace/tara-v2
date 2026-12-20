@@ -773,6 +773,27 @@ fn check_expectation(spec: &str, m: &std::collections::BTreeMap<String, f64>) ->
     json!({"check": spec, "pass": false, "why": "write a check like: name >= 10 (operators: >= <= == != > <)"})
 }
 
+/// Everything a script can use, as JSON, for coding agents and for Tara's lab tools.
+pub fn describe_json() -> serde_json::Value {
+    let sim = build_simulation(&new_build_config(1, ""));
+    serde_json::json!({
+        "script_language": "Luau (typed Lua). Define setup() (runs once, tick 0) and optionally on_tick(t). math.random is removed: use random().",
+        "commands": sim.world().command_names(),
+        "command_args": "Commands take one table, e.g. spawn{kind=\"person\", props={age=3}}. A number argument means {id=n}; a string means {kind=s}.",
+        "property_values": "number, text or true/false only",
+        "metrics": {"define_metric": "define_metric{name, kind, prop, op}", "ops": ["count", "sum", "mean", "min", "max"], "auto": ["things.total", "things.count.<kind>"]},
+        "rules": {
+            "add_rule": "add_rule{name, kind, when?, set?{prop=formula}, remove_when?, every?}",
+            "operators": ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "and", "or", "not"],
+            "functions": ["random()", "tick()", "min", "max", "abs", "sqrt", "floor", "clamp(x,lo,hi)", "if(c,a,b)", "pow(x,y)", "exp", "sin", "cos", "dist()"],
+            "neighbours": ["ncount(rel[,prop])", "nsum", "nmean", "nmax", "nmin", "wsum", "wmean"],
+            "nearby": ["psum(kind, radius, formula)", "pmean", "pmax", "pmin", "pcount(kind, radius)", "inside the formula: other.prop is the neighbour's, plain names are this thing's, dist() is the distance; radius 0 = every thing of the kind; positions come from x, y, optional z"],
+            "notes": "Updates are synchronous (all things read the old state). Unknown properties read as 0; see the 'warnings' command.",
+        },
+        "test_loop": "taralab script FILE --ticks 200 --expect \"metric >= 10; other < 5\" prints a JSON report; exit code 1 on failure.",
+    })
+}
+
 /// Build a universe from a script, run it, and describe what happened as JSON: the build-and-test
 /// loop for people and coding agents. `expects` are checks like `people who know >= 100`.
 pub fn run_script_report(script: &str, seed: u64, ticks: u64, expects: &[String]) -> serde_json::Value {
@@ -782,7 +803,7 @@ pub fn run_script_report(script: &str, seed: u64, ticks: u64, expects: &[String]
     let samples = 60u64.min(ticks.max(1));
     let every = (ticks / samples).max(1);
     let mut series: std::collections::BTreeMap<String, Vec<[f64; 2]>> = Default::default();
-    let mut sample = |sim: &Simulation, series: &mut std::collections::BTreeMap<String, Vec<[f64; 2]>>| {
+    let sample = |sim: &Simulation, series: &mut std::collections::BTreeMap<String, Vec<[f64; 2]>>| {
         let tick = sim.world().clock.tick as f64;
         for (k, v) in sim.collect_metrics() {
             series.entry(k).or_default().push([tick, v]);
@@ -829,6 +850,27 @@ pub fn run_script_report(script: &str, seed: u64, ticks: u64, expects: &[String]
         "things": {"by_kind": kinds, "relations": relations},
         "rules": rules, "warnings": warnings, "checks": checks,
     })
+}
+
+#[cfg(test)]
+mod lab_tool_tests {
+    use super::*;
+
+    #[test]
+    fn describe_names_the_commands_and_a_run_reports_metrics() {
+        let d = describe_json();
+        assert!(d["commands"].as_array().is_some_and(|c| !c.is_empty()));
+        let script = "function setup()
+  spawn{kind = \"p\", props = {v = 0}}
+  add_rule{name = \"up\", kind = \"p\", set = {v = \"v + 1\"}}
+  define_metric{name = \"v\", kind = \"p\", prop = \"v\", op = \"sum\"}
+end
+";
+        let r = run_script_report(script, 1, 10, &["v >= 10".to_string()]);
+        assert_eq!(r["ok"], serde_json::json!(true), "{r}");
+        assert_eq!(r["metrics"]["v"], serde_json::json!(10.0));
+        assert!(r["series"]["v"].as_array().is_some_and(|s| s.len() > 1));
+    }
 }
 
 #[cfg(test)]

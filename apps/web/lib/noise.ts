@@ -34,6 +34,14 @@ export const NOISE_GROUPS: Array<{ label: string; test: RegExp }> = [
   { label: "🗣 Human voice", test: /speech|conversation|narration|singing|choir|chant|shout|yell|whisper|talk|humming|vocal/ },
   { label: "🚗 Vehicle", test: /vehicle|car|engine|motor|truck|bus|train|aircraft|helicopter|traffic|horn/ },
   { label: "🎵 Music", test: /^music$|musical instrument|guitar|piano|synthesizer|pop music|rock music|hip hop|electronic music|orchestra|^song|jazz|techno|house music/ },
+  { label: "🐕 Animals", test: /animal|dog|bark|cat|meow|purr|bird|chirp|tweet|crow|rooster|cow|horse|pig|sheep|goat|insect|mosquito|bee|frog|owl|duck|goose/ },
+  { label: "🌧 Weather/Nature", test: /rain|thunder|wind|storm|rustle|leaves|fire|crackle|ocean|waves|stream/ },
+  { label: "💧 Water", test: /water|splash|drip|pour|liquid|gurgl|toilet|sink|bubbl|flush|faucet|tap/ },
+  { label: "🔨 Tools/Machines", test: /tool|drill|saw|hammer|power tool|sanding|jackhammer|machine|printer|mechanical|vacuum|fan|blender|air conditioning|lawn|chainsaw/ },
+  { label: "🚪 Door/Footsteps", test: /door|knock|slam|footstep|walk|run|creak|cupboard|drawer|squeak|click|keyboard|typing|mouse/ },
+  { label: "😂 Laugh/Cry", test: /laugh|giggle|chuckle|cry|sob|baby|scream|cough|sneeze|snor|breath|gasp|burp|hiccup|clap|cheer/ },
+  { label: "🍳 Kitchen/Home", test: /dishes|pots|cutlery|chopping|frying|microwave|kettle|boiling|clock|tick|television|radio|toothbrush|zipper|coin|scissors|stapler/ },
+  { label: "🛠 Impact/Crash", test: /thump|thud|bang|knock|crash|slap|smack|whack|clang|clatter|rattle|crack|snap|pop|tap/ },
   { label: "🔇 Silence", test: /^silence$/ },
 ];
 

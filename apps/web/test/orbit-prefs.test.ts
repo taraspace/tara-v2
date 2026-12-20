@@ -22,6 +22,29 @@ describe("Orbit looks", () => {
     expect(parsePrefs(JSON.stringify({ wallpaper: "photo", photo: "https://example.com/a.jpg" }))).toEqual(DEFAULT_PREFS);
     expect(parsePrefs(JSON.stringify({ wallpaper: "photo", photo: "data:image/jpeg;base64,AA==" })).wallpaper).toBe("photo");
   });
+
+  test("the rail can be vertical or horizontal tabs, and unknown values fall back to vertical", () => {
+    expect(DEFAULT_PREFS.railLayout).toBe("rail");
+    expect(parsePrefs(JSON.stringify({ railLayout: "tabs" })).railLayout).toBe("tabs");
+    expect(parsePrefs(JSON.stringify({ railLayout: "grid" })).railLayout).toBe("rail");
+  });
+
+  test("home starts search-first, and the For you layout stays available", () => {
+    expect(DEFAULT_PREFS.homeLayout).toBe("search");
+    expect(parsePrefs(JSON.stringify({ homeLayout: "for-you" })).homeLayout).toBe("for-you");
+    expect(parsePrefs(JSON.stringify({ homeLayout: "wall" })).homeLayout).toBe("search");
+  });
+
+  test("tabs can sit at the top or the bottom, defaulting to top", () => {
+    expect(DEFAULT_PREFS.tabPosition).toBe("top");
+    expect(parsePrefs(JSON.stringify({ tabPosition: "bottom" })).tabPosition).toBe("bottom");
+    expect(parsePrefs(JSON.stringify({ tabPosition: "side" })).tabPosition).toBe("top");
+  });
+
+  test("the fun icon styles and accents are kept", () => {
+    expect(parsePrefs(JSON.stringify({ icons: "holo", accent: "aqua" }))).toMatchObject({ icons: "holo", accent: "aqua" });
+    expect(parsePrefs(JSON.stringify({ icons: "sticker", accent: "lime" }))).toMatchObject({ icons: "sticker", accent: "lime" });
+  });
 });
 
 describe("holding Orbit's place before the page is ready", () => {

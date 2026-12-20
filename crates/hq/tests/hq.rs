@@ -249,12 +249,12 @@ async fn credit_is_added_once_with_an_audit_row_and_within_limits() {
     for body in [no_reason, grant(0), grant(100_001), grant(-5)] {
         assert_eq!(t.post(&clerk, &path, body).await.0, StatusCode::BAD_REQUEST);
     }
-    // $500 a day: $25 so far, then four of $100, and the fifth is over.
-    for _ in 0..4 {
+    // $1,000 a day: $25 so far, then nine of $100, and the tenth is over.
+    for _ in 0..9 {
         assert_eq!(t.post(&clerk, &path, grant(100_000)).await.0, StatusCode::OK);
     }
     assert_eq!(t.post(&clerk, &path, grant(100_000)).await.0, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(t.paid(customer).await, 425_000);
+    assert_eq!(t.paid(customer).await, 925_000);
 
     let themselves = format!("/hq/accounts/{}/credit", clerk.id);
     assert_eq!(t.post(&clerk, &themselves, grant(1000)).await.0, StatusCode::FORBIDDEN);
@@ -264,7 +264,7 @@ async fn credit_is_added_once_with_an_audit_row_and_within_limits() {
     assert_eq!(missing, StatusCode::NOT_FOUND);
 
     let (_, account) = t.get(&clerk, &format!("/hq/accounts/{customer}")).await;
-    assert_eq!(account["balance"]["paid"], 425_000);
+    assert_eq!(account["balance"]["paid"], 925_000);
     let (_, log) = t.get(&clerk, "/hq/audit").await;
     assert!(log["entries"].as_array().unwrap().iter().all(|e| e["category"] == "money"));
 

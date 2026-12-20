@@ -132,7 +132,7 @@ impl Markets {
             spec(
                 "market_status",
                 "status",
-                "Whose CoinGecko key Markets uses for this person (their own, Taraspace's shared one, or the keyless public one) and whether it works.",
+                "Whether Markets' price source (Taraspace's shared CoinGecko key, or the keyless public one) is working.",
                 json!({}),
                 &[],
             ),

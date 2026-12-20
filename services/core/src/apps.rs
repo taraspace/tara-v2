@@ -14,6 +14,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tara_audit::Audit;
 use tara_auth::Auth;
 use tara_calendar::Calendar;
 use tara_cloud::Servers;
@@ -25,12 +26,14 @@ use tara_leaderboard::Leaderboard;
 use tara_lsi::Lsi;
 use tara_markets::Markets;
 use tara_messages::Messages;
+use tara_nexteditor::Nexteditor;
 use tara_notes::Notes;
 use tara_people::People;
 use tara_platform::Platform;
 use tara_projects::Projects;
 use tara_realtime::Realtime;
 use tara_reviews::Reviews;
+use tara_skills::Skills;
 use tara_spaces::Spaces;
 use tara_streams::Streams;
 use tara_tarafold::Tarafold;
@@ -63,6 +66,24 @@ const APPS: &[Manifest] = &[
         name: "Servers",
         description: "Rent Linux servers that stay on",
         keywords: &["server", "vps", "hosting", "deploy", "docker", "ssh", "lightsail", "cloud"],
+    },
+    Manifest {
+        app: "deployments",
+        name: "Deployments",
+        description: "One-click open-source apps on your own server, with domains and secrets",
+        keywords: &[
+            "deploy",
+            "one click",
+            "docker",
+            "domain",
+            "self-host",
+            "cpanel",
+            "wordpress",
+            "n8n",
+            "ghost",
+            "install",
+            "app store",
+        ],
     },
     Manifest {
         app: "people",
@@ -143,10 +164,47 @@ const APPS: &[Manifest] = &[
         ],
     },
     Manifest {
+        app: "brain",
+        name: "Brain",
+        description: "Everything you have done with Tara, connected: your chats and the tools each used, as a map and a timeline",
+        keywords: &["brain", "map", "graph", "history", "sessions", "memory", "constellation"],
+    },
+    Manifest {
         app: "notes",
         name: "Notes",
         description: "Your own notes, and the reports Tara writes for you",
         keywords: &["note", "write", "report", "research", "document", "save"],
+    },
+    Manifest {
+        app: "skills",
+        name: "Skills",
+        description: "Reusable instructions from skills.sh and GitHub that Tara reads and follows when a task fits",
+        keywords: &["skill", "skills", "instructions", "install", "prompt", "playbook", "workflow"],
+    },
+    Manifest {
+        app: "audit",
+        name: "Site audit",
+        description: "Paste a website's link and see how a visitor's way through it holds up: what search engines see, whether the contact, offer and next step can be found, and what is broken",
+        keywords: &[
+            "audit",
+            "website",
+            "site",
+            "seo",
+            "flow",
+            "conversion",
+            "check",
+            "homepage",
+            "landing",
+            "contact",
+        ],
+    },
+    Manifest {
+        app: "nexteditor",
+        name: "NextEditor courses",
+        description: "Live search of NextEditor's course catalog (narrated coding and career lessons, many in Burmese) to find what to study; each course and lesson opens on nexteditor.dev",
+        keywords: &[
+            "learn", "study", "course", "lesson", "tutorial", "class", "teach", "coding", "career", "burmese", "myanmar", "playlist",
+        ],
     },
     Manifest {
         app: "crafts",
@@ -188,6 +246,23 @@ const APPS: &[Manifest] = &[
         keywords: &["monitor", "inspect", "camera", "picture", "defect", "alert", "vision", "watch"],
     },
     Manifest {
+        app: "inswarmgen",
+        name: "Swarm",
+        description: "A live feed of small interactive interfaces people make, made personal to you. A hosted app with its own sign-in and database; the person's profile and who can see each artifact (anyone, their followers, or only them) are managed from here",
+        keywords: &[
+            "swarm",
+            "feed",
+            "artifacts",
+            "interfaces",
+            "followers",
+            "profile",
+            "persona",
+            "audience",
+            "publish",
+            "private",
+        ],
+    },
+    Manifest {
         app: "lsi",
         name: "LSI",
         description: "A public research library: 1,600+ findings that answer open questions. Search it, check an idea is new, read a finding, add a question or publish one",
@@ -203,6 +278,14 @@ const APPS: &[Manifest] = &[
             "hypothesis",
             "publish",
             "scholar",
+        ],
+    },
+    Manifest {
+        app: "video",
+        name: "Video",
+        description: "Trim, join, caption and add music to videos kept in your Spaces",
+        keywords: &[
+            "video", "movie", "clip", "trim", "cut", "join", "subtitle", "caption", "music", "ffmpeg", "gif", "mp4",
         ],
     },
     Manifest {
@@ -299,6 +382,7 @@ const APPS: &[Manifest] = &[
 pub(crate) enum Kind {
     Spaces,
     Servers,
+    Deployments,
     People,
     Messages,
     Calendar,
@@ -307,18 +391,24 @@ pub(crate) enum Kind {
     Live,
     Leaderboard,
     Notes,
+    Skills,
+    Brain,
     Interpreter,
     Tarafold,
     Design,
     Lsi,
     Argus,
     Crafts,
+    Audit,
+    Nexteditor,
+    Swarm,
     Markets,
     Projects,
     Code,
     Secrets,
     Erp,
     Distributor,
+    Video,
     Platform,
 }
 
@@ -347,6 +437,9 @@ fn search(query: &str) -> Vec<&'static Manifest> {
 pub const SCREENS: &[&str] = &[
     "models",
     "crafts",
+    "audit",
+    "nexteditor",
+    "inswarmgen",
     "lsi",
     "markets",
     "projects",
@@ -360,11 +453,14 @@ pub const SCREENS: &[&str] = &[
     "leaderboard",
     "spaces",
     "notes",
+    "skills",
+    "brain",
     "gather",
     "live",
     "bag",
     "shop",
     "pictures",
+    "images",
     "paint",
     "linux",
     "arcade",
@@ -374,6 +470,7 @@ pub const SCREENS: &[&str] = &[
     "noise",
     "settings",
     "servers",
+    "deployments",
     "support",
     "announcements",
     "storage",
@@ -383,6 +480,7 @@ pub const SCREENS: &[&str] = &[
     "recs",
     "distributor",
     "erp",
+    "video",
 ];
 
 /// What a screen opens: an Orbit app, and the thing in it. A program without a screen can ignore it.
@@ -449,6 +547,8 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "create_space" => ("spaces", result["space"]["slug"].as_str()),
         "update_space" | "set_space_access" => ("spaces", result["slug"].as_str()),
         "write_space_page" => ("spaces", arguments["space"].as_str()),
+        // A file kept from a machine: its Space opens, where pictures show.
+        "save_sandbox_file" | "edit_picture_file" | "edit_video_file" => ("spaces", result["spaceSlug"].as_str()),
         "send_message" | "reply_message" => ("messages", result["threadId"].as_str()),
         // A declined conversation is gone, so there is nothing to open.
         "update_conversation" if arguments["action"] != "decline" => ("messages", result["threadId"].as_str()),
@@ -472,6 +572,47 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "open_code_project" => ("code", result["project"]["id"].as_str()),
         "archive_code_project" => ("code", Some("")),
         // The paste form, filled in: `new:NAME:kind`. The value goes from there to the core, never into the chat.
+        // Tara drew in a design: the Images app opens on it and follows it live.
+        "create_design" | "edit_design" | "undo_design" => {
+            let name = arguments["name"].as_str().filter(|name| tara_design::name_ok(name).is_ok())?;
+            return Some(Show {
+                app: "images",
+                id: format!("design:{name}"),
+                action: None,
+            });
+        }
+        "draw_image" => {
+            return Some(Show {
+                app: "images",
+                id: format!("draw:{}", arguments["prompt"].as_str()?.chars().take(300).collect::<String>()),
+                action: None,
+            });
+        }
+        // A picture made for the design's frame: the editor makes it on the person's credit and lays it above the photo.
+        "place_picture" => {
+            let number = |key: &str| arguments[key].as_f64().filter(|value| value.is_finite()).map(|value| value.round() as i64);
+            let prompt = arguments["prompt"].as_str()?.chars().take(300).collect::<String>();
+            return Some(Show {
+                app: "images",
+                id: format!(
+                    "place:{},{},{},{}:{prompt}",
+                    number("x")?,
+                    number("y")?,
+                    number("width")?.clamp(16, 4096),
+                    number("height")?.clamp(16, 4096)
+                ),
+                action: None,
+            });
+        }
+        "edit_image" => {
+            let tool = arguments["tool"].as_str()?;
+            let text = arguments["find"].as_str().or(arguments["prompt"].as_str()).unwrap_or("");
+            return Some(Show {
+                app: "images",
+                id: format!("edit:{tool}:{}", text.chars().take(240).collect::<String>()),
+                action: None,
+            });
+        }
         "ask_for_secret" => {
             return Some(Show {
                 app: "secrets",
@@ -486,9 +627,17 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "feature_project" => ("projects", result["projectId"].as_str()),
         "write_note" => ("notes", result["noteId"].as_str()),
         "interpreter_create_project" => ("interpreter", result["projectId"].as_str()),
-        "interpreter_translate_text" | "interpreter_change_project" => ("interpreter", result["projectId"].as_str()),
+        "interpreter_translate_text"
+        | "interpreter_change_project"
+        | "interpreter_correct_piece"
+        | "interpreter_remove_piece"
+        | "interpreter_undo_piece"
+        | "interpreter_name_project" => ("interpreter", result["projectId"].as_str()),
         "argus_create_project" | "argus_change_project" => ("argus", result["projectId"].as_str()),
         "argus_review_alert" => ("argus", result["projectId"].as_str()),
+        // A hosted app: its artifact opens in Swarm (`/inswarmgen/p/<slug>`).
+        "swarm_artifact" => ("inswarmgen", result["artifact"]["slug"].as_str()),
+        "swarm_set_audience" => ("inswarmgen", result["artifact"]["slug"].as_str()),
         "update_note" if result["archived"] == true => ("notes", Some("")),
         "update_note" => ("notes", result["noteId"].as_str()),
         "sale_record" => ("erp", result["id"].as_str()),
@@ -519,6 +668,7 @@ pub(crate) struct Apps {
 pub struct Services {
     pub spaces: Spaces,
     pub servers: Servers,
+    pub deployments: tara_deployments::Deployments,
     pub people: People,
     pub messages: Messages,
     pub calendar: Calendar,
@@ -528,6 +678,9 @@ pub struct Services {
     pub streams: Streams,
     pub leaderboard: Leaderboard,
     pub notes: Notes,
+    /// Skills installed from public GitHub repositories, found through skills.sh.
+    pub skills: Skills,
+    pub brain: tara_brain::Brain,
     /// Hears and translates Thai, English and Burmese on the member's credit.
     pub interpreter: tara_interpreter::Interpreter,
     pub tarafold: Tarafold,
@@ -538,6 +691,12 @@ pub struct Services {
     pub argus: tara_argus::Argus,
     /// The ASEAN crafts archive, a read-only SQLite file inside the binary.
     pub crafts: Crafts,
+    /// Site audits: fixed checks over a site's own pages, free.
+    pub audit: Audit,
+    /// NextEditor's public course catalog, read live and kept a few minutes.
+    pub nexteditor: Nexteditor,
+    /// A hosted Orbit app with its own stack and database: actions call its endpoint with a shared secret.
+    pub swarm: tara_swarm::Swarm,
     pub markets: Markets,
     pub projects: Projects,
     pub code: tara_code::Code,
@@ -615,6 +774,7 @@ impl Apps {
             "spaces" => (Kind::Spaces, actions!(services.spaces.specs())),
             // Listed even when no server can be bought: a person can still see what they have.
             "servers" => (Kind::Servers, actions!(services.servers.specs())),
+            "deployments" => (Kind::Deployments, actions!(services.deployments.specs())),
             "people" => (Kind::People, actions!(services.people.specs())),
             "messages" => (Kind::Messages, actions!(services.messages.specs())),
             "calendar" => (Kind::Calendar, actions!(services.calendar.specs())),
@@ -623,16 +783,22 @@ impl Apps {
             "live" => (Kind::Live, actions!(services.streams.specs())),
             "leaderboard" => (Kind::Leaderboard, actions!(services.leaderboard.specs())),
             "notes" => (Kind::Notes, actions!(services.notes.specs())),
+            "skills" => (Kind::Skills, actions!(services.skills.specs())),
+            "brain" => (Kind::Brain, actions!(services.brain.specs())),
             "interpreter" => (Kind::Interpreter, actions!(services.interpreter.specs())),
             "tarafold" => (Kind::Tarafold, actions!(services.tarafold.specs())),
             "design" => (Kind::Design, actions!(services.design.specs())),
             "lsi" => (Kind::Lsi, actions!(services.lsi.specs())),
             "argus" => (Kind::Argus, actions!(services.argus.specs())),
             "crafts" => (Kind::Crafts, actions!(services.crafts.specs())),
+            "audit" => (Kind::Audit, actions!(services.audit.specs())),
+            "nexteditor" => (Kind::Nexteditor, actions!(services.nexteditor.specs())),
+            "inswarmgen" => (Kind::Swarm, actions!(services.swarm.specs())),
             "markets" => (Kind::Markets, actions!(services.markets.specs())),
             "projects" => (Kind::Projects, actions!(services.projects.specs())),
             "code" => (Kind::Code, actions!(services.code.specs())),
             "secrets" => (Kind::Secrets, actions!(services.secrets.specs())),
+            "video" => (Kind::Video, actions!(crate::video_app::specs())),
             "erp" => (Kind::Erp, actions!(services.erp.specs())),
             "distributor" => (Kind::Distributor, actions!(services.distributors.specs())),
             app if tara_platform::actions::APPS.contains(&app) => (Kind::Platform, actions!(services.platform.specs(app))),
@@ -666,6 +832,7 @@ impl Apps {
         let result = match kind {
             Kind::Spaces => services.spaces.run(user, tool, arguments, once).await,
             Kind::Servers => services.servers.run(user, tool, arguments, once).await,
+            Kind::Deployments => services.deployments.run(user, tool, arguments, once).await,
             Kind::People => services.people.run(user, tool, arguments).await,
             Kind::Messages => services.messages.run(user, tool, arguments, once).await,
             Kind::Calendar => services.calendar.run(user, tool, arguments, once).await,
@@ -674,16 +841,22 @@ impl Apps {
             Kind::Live => services.streams.run(user, tool, arguments, once).await,
             Kind::Leaderboard => services.leaderboard.run(user, tool, arguments).await,
             Kind::Notes => services.notes.run(user, tool, arguments, once).await,
+            Kind::Skills => services.skills.run(user, tool, arguments, once).await,
+            Kind::Brain => services.brain.run(user, tool, arguments).await,
             Kind::Interpreter => services.interpreter.run(user, tool, arguments, once).await,
             Kind::Tarafold => services.tarafold.run(user, tool, arguments, once).await,
             Kind::Design => services.design.run(user, tool, arguments, once).await,
             Kind::Lsi => services.lsi.run(user, tool, arguments, once).await,
             Kind::Argus => services.argus.run(user, tool, arguments, once).await,
             Kind::Crafts => services.crafts.run(user, tool, arguments).await,
+            Kind::Audit => services.audit.run_action(user, tool, arguments).await,
+            Kind::Nexteditor => services.nexteditor.run(user, tool, arguments).await,
+            Kind::Swarm => services.swarm.run(user, tool, arguments, once).await,
             Kind::Markets => services.markets.run(user, tool, arguments).await,
             Kind::Projects => services.projects.run(user, tool, arguments, once).await,
             Kind::Code => services.code.run(user, tool, arguments, once).await,
             Kind::Secrets => services.secrets.run(user, tool, arguments).await,
+            Kind::Video => crate::video_app::run(&services.spaces, user, tool, arguments, once).await,
             Kind::Erp => services.erp.run(user, tool, arguments, once).await,
             Kind::Distributor => services.distributors.run(user, tool, arguments, once).await,
             Kind::Platform => services.platform.run(headers, tool, arguments, once).await,
@@ -742,6 +915,7 @@ mod tests {
             [
                 "spaces",
                 "servers",
+                "deployments",
                 "people",
                 "messages",
                 "calendar",
@@ -751,11 +925,17 @@ mod tests {
                 "secrets",
                 "markets",
                 "projects",
+                "brain",
                 "notes",
+                "skills",
+                "audit",
+                "nexteditor",
                 "crafts",
                 "interpreter",
                 "argus",
+                "inswarmgen",
                 "lsi",
+                "video",
                 "design",
                 "tarafold",
                 "gather",

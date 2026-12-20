@@ -76,7 +76,9 @@ export type ChatAsk = { call: string; state: "open" | "answered" | "allowed" | "
 export type ChatComputer = { folder: string; os: "windows" | "macos" | "linux"; shell: "bash" | "zsh" | "sh" | "powershell" | "cmd" };
 export type ChatDevice = ChatComputer
   /** The browser tab sending the message (the web, when the person lets Tara use it): its `local_gpu`, `local_ai` and `local_js`. */
-  | { kind: "browser" };
+  | { kind: "browser" }
+  /** The Tara desktop app, which has Taralab inside it: `lab_describe` and `lab_run`. */
+  | { kind: "desktop" };
 export type ChatReply = { text: string } | { allow: boolean } | { ok: boolean; result: string };
 export type ChatTurn = {
   id: string;
@@ -86,6 +88,8 @@ export type ChatTurn = {
   asks: ChatAsk[];
   model: string;
   effort: ChatEffort | null;
+  /** Kept verbatim in the context by the person; auto-summary never folds it away. */
+  pinned?: boolean;
   created_at: string;
   finished_at: string | null;
 };
@@ -163,7 +167,7 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
      */
     send: async (
       chatId: string,
-      message: { id: string; text: string; model: string; effort?: ChatEffort; ask?: boolean; images?: ChatUpload[]; device?: ChatDevice },
+      message: { id: string; text: string; model: string; effort?: ChatEffort; ask?: boolean; images?: ChatUpload[]; device?: ChatDevice; genius?: boolean },
     ) =>
       void (await request(`${chat(chatId)}/turns`, "POST", message)),
     /** What the session had open in Orbit, as the app that saved it wrote it; null when nothing was. */

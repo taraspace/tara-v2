@@ -124,14 +124,14 @@ fn dequant_q5_k_block(block: &[u8], out: &mut [f32; 256]) {
 /// CUDA uses the already complete Q8_0 GEMV/GEMM/embedding paths after this
 /// one-time CPU conversion. Each Q5_K block (256 values) becomes 8 Q8_0 blocks.
 fn transcode_q5_k_to_q8_0(raw: &[u8]) -> Result<Vec<u8>> {
-    if raw.len() % Q5_K_BLOCK_BYTES != 0 {
+    if !raw.len().is_multiple_of(Q5_K_BLOCK_BYTES) {
         bail!("invalid Q5_K tensor byte length {}", raw.len());
     }
     let mut out = Vec::with_capacity(raw.len() / Q5_K_BLOCK_BYTES * 8 * Q8_0_BLOCK_BYTES);
     let mut values = [0.0f32; 256];
-    for block in raw.chunks_exact(Q5_K_BLOCK_BYTES) {
+    for block in raw.as_chunks::<Q5_K_BLOCK_BYTES>().0 {
         dequant_q5_k_block(block, &mut values);
-        for group in values.chunks_exact(32) {
+        for group in values.as_chunks::<32>().0 {
             let amax = group.iter().fold(0.0f32, |m, &v| m.max(v.abs()));
             let d = if amax == 0.0 { 0.0 } else { amax / 127.0 };
             out.extend_from_slice(&f32_to_f16(d).to_le_bytes());
@@ -251,14 +251,14 @@ fn quantize_q4_k_block(values: &[f32; 256], out: &mut [u8; Q4_K_BLOCK_BYTES]) {
 /// Q35-fast path: each Q5_K block (176 B) → Q4_K block (144 B). ~18% less bytes
 /// than native Q5 and ~47% less than the default Q5→Q8 expand, with DP4A GEMV.
 fn transcode_q5_k_to_q4_k(raw: &[u8]) -> Result<Vec<u8>> {
-    if raw.len() % Q5_K_BLOCK_BYTES != 0 {
+    if !raw.len().is_multiple_of(Q5_K_BLOCK_BYTES) {
         bail!("invalid Q5_K tensor byte length {}", raw.len());
     }
     let n_blocks = raw.len() / Q5_K_BLOCK_BYTES;
     let mut out = vec![0u8; n_blocks * Q4_K_BLOCK_BYTES];
     let mut values = [0.0f32; 256];
     let mut block_out = [0u8; Q4_K_BLOCK_BYTES];
-    for (i, block) in raw.chunks_exact(Q5_K_BLOCK_BYTES).enumerate() {
+    for (i, block) in raw.as_chunks::<Q5_K_BLOCK_BYTES>().0.iter().enumerate() {
         dequant_q5_k_block(block, &mut values);
         quantize_q4_k_block(&values, &mut block_out);
         let dst = i * Q4_K_BLOCK_BYTES;
@@ -269,12 +269,12 @@ fn transcode_q5_k_to_q4_k(raw: &[u8]) -> Result<Vec<u8>> {
 
 fn transcode_q5_1_to_q8_0(raw: &[u8]) -> Result<Vec<u8>> {
     const Q5_1_BLOCK_BYTES: usize = 24;
-    if raw.len() % Q5_1_BLOCK_BYTES != 0 {
+    if !raw.len().is_multiple_of(Q5_1_BLOCK_BYTES) {
         bail!("invalid Q5_1 tensor byte length {}", raw.len());
     }
     let mut out = Vec::with_capacity(raw.len() / Q5_1_BLOCK_BYTES * Q8_0_BLOCK_BYTES);
     let mut values = [0.0f32; 32];
-    for block in raw.chunks_exact(Q5_1_BLOCK_BYTES) {
+    for block in raw.as_chunks::<Q5_1_BLOCK_BYTES>().0 {
         let d = f16_to_f32(u16::from_le_bytes([block[0], block[1]]));
         let min = f16_to_f32(u16::from_le_bytes([block[2], block[3]]));
         let qh = u32::from_le_bytes([block[4], block[5], block[6], block[7]]);
@@ -382,7 +382,8 @@ impl CudaModel {
         //   TARAFER_Q5K_TRANSCODE: Q5_K → Q8_0 (quality, more BW)
         //   TARAFER_Q5K_NATIVE: keep Q5_K
         let q5k_mode = q5k_decode_mode(cfg.is_hybrid());
-        if matches!(q5k_mode, Q5kDecodeMode::ToQ4) && std::env::var_os("TARAFER_VERBOSE").is_some() {
+        if matches!(q5k_mode, Q5kDecodeMode::ToQ4) && std::env::var_os("TARAFER_VERBOSE").is_some()
+        {
             eprintln!(
                 "variant | q35fast  Q5_K→Q4_K + DP4A prefill tiles={} (PLD opt-in: TARAFER_Q35_SPEC=1)",
                 super::types::GEMM_DP4A_MAX_TOK
@@ -504,7 +505,10 @@ impl CudaModel {
         let q8_tensor = |name: &str| -> Result<(&[u8], usize, usize)> {
             let t = gguf.tensor(name).ok_or_else(|| anyhow!("missing {name}"))?;
             if t.ggml_type != GgmlType::Q8_0 {
-                bail!("{name}: tara2 loader expects Q8_0, got {}", t.ggml_type.name());
+                bail!(
+                    "{name}: tara2 loader expects Q8_0, got {}",
+                    t.ggml_type.name()
+                );
             }
             let n_rows = t.dims[0] as usize;
             let n_cols: usize = t.dims[1..].iter().map(|&d| d as usize).product();
@@ -672,7 +676,9 @@ impl CudaModel {
                     let conv_channels = conv_t.dims.get(1).copied().unwrap_or(0) as usize;
                     let conv_raw = gguf.tensor_data(conv_t);
                     let conv_f32: Vec<f32> = conv_raw
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                         .collect();
                     LayerAttn::Linear(LinearAttnWeights {
@@ -865,10 +871,10 @@ impl CudaModel {
             )?,
             q8_d: stream.alloc_zeros(
                 super::types::GEMM_DP4A_MAX_TOK
-                    * ((cfg.n_ff.max(n_embd).max(ssm_qkv).max(ssm_val) + 31) / 32),
+                    * cfg.n_ff.max(n_embd).max(ssm_qkv).max(ssm_val).div_ceil(32),
             )?,
             q8_ff: stream.alloc_zeros(cfg.n_ff.max(32))?,
-            q8_ff_d: stream.alloc_zeros((cfg.n_ff.max(32) + 31) / 32)?,
+            q8_ff_d: stream.alloc_zeros(cfg.n_ff.max(32).div_ceil(32))?,
             gemv_partial: stream.alloc_zeros(GEMV_SPLIT_MAX * gemv_partial_stride)?,
             gemv_partial_stride,
             d_pos0: stream.alloc_zeros(1)?,

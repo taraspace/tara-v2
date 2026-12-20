@@ -15,6 +15,7 @@ describe("appearance", () => {
     expect(parseAppearance(null)).toEqual(DEFAULT_APPEARANCE);
     expect(parseAppearance({ accent: "nope", radius: "soft", font: "default" })).toEqual(DEFAULT_APPEARANCE);
     expect(parseAppearance({ accent: "blue", palette: "ocean", radius: "round", font: "serif" })).toEqual({
+      ...DEFAULT_APPEARANCE,
       accent: "blue",
       palette: "ocean",
       radius: "round",

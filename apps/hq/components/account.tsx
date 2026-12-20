@@ -29,7 +29,7 @@ function AddCredit({ account, onClose, onDone }: { account: AccountDetail; onClo
         onDone(result.added ? `Added. Paid credit is now ${dollars(result.paid)}.` : `This grant was already added before. Paid credit is ${dollars(result.paid)}.`);
       }}
     >
-      <Field label="Dollars" hint="Up to $100 at a time, and $500 in 24 hours.">
+      <Field label="Dollars" hint="Up to $100 at a time, and $1,000 in 24 hours.">
         <Input value={amount} onChange={(event) => setAmount(event.target.value)} inputMode="decimal" placeholder="10.00" autoFocus required />
       </Field>
     </ChangeDialog>

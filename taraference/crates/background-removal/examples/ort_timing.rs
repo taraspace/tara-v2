@@ -12,8 +12,10 @@ fn main() -> Result<()> {
     anyhow::ensure!(args.len() == 3, "usage: ort_timing MODEL.onnx FIXTURES");
     let bytes = std::fs::read(Path::new(&args[2]).join("input.bin")).context("read input.bin")?;
     let input: Vec<f32> = bytes
-        .chunks_exact(4)
-        .map(|v| f32::from_le_bytes(v.try_into().unwrap()))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|v| f32::from_le_bytes(*v))
         .collect();
     let size = ((input.len() / 3) as f64).sqrt() as usize;
     let started = Instant::now();

@@ -3,9 +3,9 @@ name: Taralab
 on:
   push:
     branches: [main]
-    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
   pull_request:
-    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml"]
+    paths: ["taralab/**", ".github/workflows/taralab.yml", ".github/workflows/rust-engine.yml", "rust-toolchain.toml"]
 
 concurrency: taralab-${{ github.ref }}
 
@@ -14,6 +14,8 @@ jobs:
     uses: ./.github/workflows/rust-engine.yml
     with:
       dir: taralab
+      # keyring (taralab-auth) reaches the system's secret store through D-Bus.
+      apt: libdbus-1-dev
       # The desktop Studio and the GPU crates need a window or a graphics card, so CI leaves them out.
       lint: --workspace --exclude taralab-studio --exclude taralab-gpu --all-targets
       tests: '["--workspace --exclude taralab-studio --exclude taralab-gpu"]'

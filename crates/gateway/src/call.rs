@@ -45,6 +45,8 @@ impl Reply {
 pub struct Meter {
     gateway: Arc<Gateway>,
     operation: Uuid,
+    /// The key this call was made on and what it holds against the key's cap, when the key has one.
+    cap: Option<(Uuid, i64)>,
     started: Instant,
     record: record::Generation,
     _slot: Slot,
@@ -85,7 +87,15 @@ pub async fn open(gateway: Arc<Gateway>, user: &User, model: &str, held: i64) ->
         Via::Session | Via::Service => ("app", true),
         Via::Key => ("api", false),
     };
-    let operation = tara_wallet::hold(&gateway.db, user.id, &format!("ai:{id}"), "ai", held.max(1), use_free).await?;
+    let held = held.max(1);
+    let cap = reserve(&gateway, user, held).await?;
+    let operation = match tara_wallet::hold(&gateway.db, user.id, &format!("ai:{id}"), "ai", held, use_free).await {
+        Ok(operation) => operation,
+        Err(error) => {
+            give_back(&gateway, cap, 0).await;
+            return Err(error);
+        }
+    };
     let record = record::Generation {
         id,
         account: user.id,
@@ -109,10 +119,25 @@ pub async fn open(gateway: Arc<Gateway>, user: &User, model: &str, held: i64) ->
     Ok(Meter {
         gateway,
         operation,
+        cap,
         started: Instant::now(),
         record,
         _slot: slot,
     })
+}
+
+/// Holds `held` against the cap of the key the call came on, if it has one (a sandbox's key does).
+pub(crate) async fn reserve(gateway: &Gateway, user: &User, held: i64) -> Result<Option<(Uuid, i64)>> {
+    let Some(key) = user.key_id else { return Ok(None) };
+    tara_auth::reserve_spend(&gateway.db, key, held).await?;
+    Ok(Some((key, held)))
+}
+
+/// After the call: counts `charged` instead of what was held (0 when it was refunded).
+pub(crate) async fn give_back(gateway: &Gateway, cap: Option<(Uuid, i64)>, charged: i64) {
+    if let Some((key, held)) = cap {
+        tara_auth::settle_spend(&gateway.db, key, held, charged).await;
+    }
 }
 
 /// Why a provider call failed. It holds nothing of what was sent.
@@ -120,6 +145,8 @@ struct Failure {
     status: u16,
     note: &'static str,
     request_id: Option<String>,
+    /// The provider's own words for a refused request (400, 413, 422), cut short; shown to the caller, never logged.
+    detail: Option<String>,
 }
 
 fn failed(status: u16, note: &'static str) -> Failure {
@@ -127,6 +154,7 @@ fn failed(status: u16, note: &'static str) -> Failure {
         status,
         note,
         request_id: None,
+        detail: None,
     }
 }
 
@@ -141,10 +169,17 @@ async fn send(request: reqwest::RequestBuilder) -> std::result::Result<Reply, Fa
     let status = response.status().as_u16();
     let headers = response.headers().clone();
     if !response.status().is_success() {
+        let detail = if matches!(status, 400 | 413 | 422) {
+            let text = response.text().await.unwrap_or_default();
+            Some(text.chars().take(600).collect::<String>()).filter(|text| !text.trim().is_empty())
+        } else {
+            None
+        };
         return Err(Failure {
             status,
             note: "refused by the provider",
             request_id: provider_request_id(&headers),
+            detail,
         });
     }
     let mut body = Vec::new();
@@ -230,7 +265,14 @@ impl Meter {
                 return Ok(replies);
             }
             if !fault {
-                return Err(bad("The provider rejected the request. Check the model and parameters. You were not charged."));
+                let said = failure
+                    .as_ref()
+                    .and_then(|f| f.detail.as_deref())
+                    .map(|d| format!(" The provider said: {d}"))
+                    .unwrap_or_default();
+                return Err(bad(&format!(
+                    "The provider rejected the request. Check the model and parameters.{said} You were not charged."
+                )));
             }
         }
         if self.record.attempts == 0 {
@@ -256,6 +298,7 @@ impl Meter {
                 0
             }
         };
+        give_back(&self.gateway, self.cap, charged).await;
         self.record.input_tokens = input_tokens;
         self.write().await;
         charged
@@ -266,6 +309,7 @@ impl Meter {
         if let Err(failed) = tara_wallet::refund(&self.gateway.db, self.operation).await {
             tracing::error!(error = %failed.1, operation = %self.operation, "could not return a hold");
         }
+        give_back(&self.gateway, self.cap, 0).await;
         // The provider said yes but what it sent was no use.
         if self.record.status == 200 {
             self.record.status = error.0.as_u16();

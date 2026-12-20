@@ -40,7 +40,12 @@ impl<F: FloatElement> Weights<F> {
         self.require(&format!("{name}.weight"), &[output, input, kernel])?;
         self.require(&format!("{name}.bias"), &[output])
     }
-    fn load(path: &Path, device: &WgpuDevice, prefix: &str, keep: fn(&str) -> bool) -> Result<Self> {
+    fn load(
+        path: &Path,
+        device: &WgpuDevice,
+        prefix: &str,
+        keep: fn(&str) -> bool,
+    ) -> Result<Self> {
         let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
         let tensors = SafeTensors::deserialize(&bytes)?;
         let mut values = HashMap::new();
@@ -86,7 +91,8 @@ impl<F: FloatElement> Weights<F> {
             };
             // Linear weights are stored transposed, as `[1, in, out]`, so that every matmul
             // gets a contiguous right-hand side; the embedding table keeps its row layout.
-            let transpose = shape.len() == 2 && name.ends_with(".weight") && name != EMBEDDING_TABLE;
+            let transpose =
+                shape.len() == 2 && name.ends_with(".weight") && name != EMBEDDING_TABLE;
             let data = if transpose {
                 let (rows, cols) = (shape[0], shape[1]);
                 let mut turned = vec![0f32; data.len()];
@@ -245,9 +251,17 @@ impl NativeF5 {
             Err(_) => backend == "Vulkan",
         };
         Ok(if half {
-            Self::Half(Engine::load(dir, device, format!("{} ({backend}, wgpu fp16)", info.name))?)
+            Self::Half(Engine::load(
+                dir,
+                device,
+                format!("{} ({backend}, wgpu fp16)", info.name),
+            )?)
         } else {
-            Self::Full(Engine::load(dir, device, format!("{} ({backend}, wgpu fp32)", info.name))?)
+            Self::Full(Engine::load(
+                dir,
+                device,
+                format!("{} ({backend}, wgpu fp32)", info.name),
+            )?)
         })
     }
 
@@ -260,14 +274,28 @@ impl NativeF5 {
     }
 
     /// Exposed for fixed-input parity tests against the existing ONNX export.
-    pub fn velocity(&self, x: &[f32], cond: &[f32], ids: &[i64], time: f32, cfg: f32) -> Result<Vec<f32>> {
+    pub fn velocity(
+        &self,
+        x: &[f32],
+        cond: &[f32],
+        ids: &[i64],
+        time: f32,
+        cfg: f32,
+    ) -> Result<Vec<f32>> {
         match self {
             Self::Half(engine) => engine.velocity(x, cond, ids, time, cfg),
             Self::Full(engine) => engine.velocity(x, cond, ids, time, cfg),
         }
     }
 
-    pub fn sample(&self, noise: &[f32], cond: &[f32], ids: &[i64], timesteps: &[f32], cfg: f32) -> Result<Vec<f32>> {
+    pub fn sample(
+        &self,
+        noise: &[f32],
+        cond: &[f32],
+        ids: &[i64],
+        timesteps: &[f32],
+        cfg: f32,
+    ) -> Result<Vec<f32>> {
         match self {
             Self::Half(engine) => engine.sample(noise, cond, ids, timesteps, cfg),
             Self::Full(engine) => engine.sample(noise, cond, ids, timesteps, cfg),
@@ -310,7 +338,9 @@ impl<F: FloatElement> Engine<F> {
         eprintln!("adapter| {adapter}");
         let model = dir.join("model.safetensors");
         let dit = Weights::<F>::load(&model, &device, "transformer.", |_| true)?;
-        let text = Weights::<f32>::load(&model, &device, "transformer.", |n| n.starts_with("text_embed."))?;
+        let text = Weights::<f32>::load(&model, &device, "transformer.", |n| {
+            n.starts_with("text_embed.")
+        })?;
         let vocos = Weights::<f32>::load(&dir.join("vocos.safetensors"), &device, "", |_| true)?;
         eprintln!("weights| F5-Myanmar-TTS v2 + Vocos uploaded");
         dit.require("input_embed.proj.weight", &[1024, 712])?;
@@ -444,8 +474,12 @@ impl<F: FloatElement> Engine<F> {
     fn pos_conv(&self, x: T<F>, index: usize) -> T<F> {
         let [b, n, _] = x.dims();
         let pad = T::<F>::zeros([b, 15, 1024], &self.device);
-        let x = T::cat(vec![pad.clone(), x, pad], 1).reshape([b, n + 30, 16, 64]).swap_dims(1, 2);
-        let taps = (0..31).map(|t| x.clone().slice([0..b, 0..16, t..t + n, 0..64])).collect();
+        let x = T::cat(vec![pad.clone(), x, pad], 1)
+            .reshape([b, n + 30, 16, 64])
+            .swap_dims(1, 2);
+        let taps = (0..31)
+            .map(|t| x.clone().slice([0..b, 0..16, t..t + n, 0..64]))
+            .collect();
         let (weight, bias) = &self.pos_conv[index];
         let y = Tensor::cat(taps, 3).matmul(weight.clone());
         y.swap_dims(1, 2).reshape([b, n, 1024]) + bias.clone()
@@ -465,15 +499,20 @@ impl<F: FloatElement> Engine<F> {
             data[i] = a.sin();
             data[i + 128] = a.cos();
         }
-        let x = self.dit.linear(self.tensor(data, [1, 1, 256]), "time_embed.time_mlp.0");
-        self.dit.linear(activation::silu(x), "time_embed.time_mlp.2")
+        let x = self
+            .dit
+            .linear(self.tensor(data, [1, 1, 256]), "time_embed.time_mlp.0");
+        self.dit
+            .linear(activation::silu(x), "time_embed.time_mlp.2")
     }
 
     /// Rotates adjacent channel pairs (the x-transformers layout) and splits into heads.
     fn rope(x: T<F>, tables: &[T<F>; 2], swap: &Tensor<B<F>, 1, Int>) -> T4<F> {
         let [b, n, _] = x.dims();
         let rotated = x.clone().select(2, swap.clone()) * tables[1].clone();
-        (x * tables[0].clone() + rotated).reshape([b, n, 16, 64]).swap_dims(1, 2)
+        (x * tables[0].clone() + rotated)
+            .reshape([b, n, 16, 64])
+            .swap_dims(1, 2)
     }
 
     fn rotary_tables(&self, n: usize) -> Rotary<F> {
@@ -484,14 +523,24 @@ impl<F: FloatElement> Engine<F> {
                 let angle = t as f32 * self.inv_freq[c % 64 / 2];
                 cos[t * 1024 + c] = angle.cos();
                 // rotated[2j] = -x[2j + 1], rotated[2j + 1] = x[2j]
-                sin[t * 1024 + c] = if c % 2 == 0 { -angle.sin() } else { angle.sin() };
+                sin[t * 1024 + c] = if c % 2 == 0 {
+                    -angle.sin()
+                } else {
+                    angle.sin()
+                };
             }
         }
         let scaled = |v: &[f32]| v.iter().map(|x| x * 0.125).collect::<Vec<_>>();
         let swap: Vec<i32> = (0..1024).map(|c| c ^ 1).collect();
         Rotary {
-            query: [self.tensor(scaled(&cos), [1, n, 1024]), self.tensor(scaled(&sin), [1, n, 1024])],
-            key: [self.tensor(cos, [1, n, 1024]), self.tensor(sin, [1, n, 1024])],
+            query: [
+                self.tensor(scaled(&cos), [1, n, 1024]),
+                self.tensor(scaled(&sin), [1, n, 1024]),
+            ],
+            key: [
+                self.tensor(cos, [1, n, 1024]),
+                self.tensor(sin, [1, n, 1024]),
+            ],
             swap: Tensor::from_data(TensorData::new(swap, [1024]), &self.device),
         }
     }
@@ -506,13 +555,27 @@ impl<F: FloatElement> Engine<F> {
         let ones = T4::<F>::ones([2, 16, n, 1], &self.device);
         for i in 0..22 {
             let p = format!("transformer_blocks.{i}");
-            let ada = self.dit.linear(time.clone(), &format!("{p}.attn_norm.linear"));
+            let ada = self
+                .dit
+                .linear(time.clone(), &format!("{p}.attn_norm.linear"));
             let part = |j| ada.clone().slice([0..1, 0..1, j * 1024..(j + 1) * 1024]);
             let y = norm(h.clone()) * (part(1) + 1.0) + part(0);
-            let q = Self::rope(self.dit.linear(y.clone(), &format!("{p}.attn.to_q")), &rotary.query, &rotary.swap);
-            let k = Self::rope(self.dit.linear(y.clone(), &format!("{p}.attn.to_k")), &rotary.key, &rotary.swap)
-                .swap_dims(2, 3);
-            let v = self.dit.linear(y, &format!("{p}.attn.to_v")).reshape([2, n, 16, 64]).swap_dims(1, 2);
+            let q = Self::rope(
+                self.dit.linear(y.clone(), &format!("{p}.attn.to_q")),
+                &rotary.query,
+                &rotary.swap,
+            );
+            let k = Self::rope(
+                self.dit.linear(y.clone(), &format!("{p}.attn.to_k")),
+                &rotary.key,
+                &rotary.swap,
+            )
+            .swap_dims(2, 3);
+            let v = self
+                .dit
+                .linear(y, &format!("{p}.attn.to_v"))
+                .reshape([2, n, 16, 64])
+                .swap_dims(1, 2);
             // A trailing column of ones makes one matmul return both the weighted values
             // and the softmax denominator, so the [2,16,n,n] weights are never normalised.
             let v = Tensor::cat(vec![v, ones.clone()], 3);
@@ -520,15 +583,24 @@ impl<F: FloatElement> Engine<F> {
             for start in (0..n).step_by(ATTENTION_ROWS) {
                 let end = (start + ATTENTION_ROWS).min(n);
                 let rows = end - start;
-                let query = if rows == n { q.clone() } else { q.clone().slice([0..2, 0..16, start..end, 0..64]) };
+                let query = if rows == n {
+                    q.clone()
+                } else {
+                    q.clone().slice([0..2, 0..16, start..end, 0..64])
+                };
                 let scores = query.matmul(k.clone());
                 let weights = (scores.clone() - scores.max_dim(3)).exp();
                 let mixed = weights.matmul(v.clone());
                 pieces.push(
-                    mixed.clone().slice([0..2, 0..16, 0..rows, 0..64]) / mixed.slice([0..2, 0..16, 0..rows, 64..65]),
+                    mixed.clone().slice([0..2, 0..16, 0..rows, 0..64])
+                        / mixed.slice([0..2, 0..16, 0..rows, 64..65]),
                 );
             }
-            let att = if pieces.len() == 1 { pieces.pop().unwrap() } else { Tensor::cat(pieces, 2) };
+            let att = if pieces.len() == 1 {
+                pieces.pop().unwrap()
+            } else {
+                Tensor::cat(pieces, 2)
+            };
             let att = att.swap_dims(1, 2).reshape([2, n, 1024]);
             h = h + part(2) * self.dit.linear(att, &format!("{p}.attn.to_out.0"));
             let y = norm(h.clone()) * (part(4) + 1.0) + part(3);
@@ -545,7 +617,10 @@ impl<F: FloatElement> Engine<F> {
     fn fixed_inputs(&self, cond: &[f32], ids: &[i64]) -> Result<T<F>> {
         let n = ids.len();
         let mut data = Vec::with_capacity(2 * n * 612);
-        for (drop, text) in [(false, self.text_embed(ids, false)?), (true, self.text_embed(ids, true)?)] {
+        for (drop, text) in [
+            (false, self.text_embed(ids, false)?),
+            (true, self.text_embed(ids, true)?),
+        ] {
             for t in 0..n {
                 if drop {
                     data.extend(std::iter::repeat(0f32).take(100));
@@ -559,22 +634,49 @@ impl<F: FloatElement> Engine<F> {
     }
 
     /// Classifier-free guidance, in fp32 on the CPU.
-    fn guided(&self, x: &[f32], fixed: &T<F>, rotary: &Rotary<F>, time: f32, cfg: f32) -> Result<Vec<f32>> {
+    fn guided(
+        &self,
+        x: &[f32],
+        fixed: &T<F>,
+        rotary: &Rotary<F>,
+        time: f32,
+        cfg: f32,
+    ) -> Result<Vec<f32>> {
         let both = self.forward(x, fixed, rotary, time)?;
         let (c, u) = both.split_at(x.len());
         Ok(c.iter().zip(u).map(|(c, u)| c + (c - u) * cfg).collect())
     }
 
-    fn velocity(&self, x: &[f32], cond: &[f32], ids: &[i64], time: f32, cfg: f32) -> Result<Vec<f32>> {
+    fn velocity(
+        &self,
+        x: &[f32],
+        cond: &[f32],
+        ids: &[i64],
+        time: f32,
+        cfg: f32,
+    ) -> Result<Vec<f32>> {
         let n = ids.len();
         validate_inputs(n, x, cond, cfg)?;
         if !time.is_finite() {
             bail!("non-finite F5 timestep");
         }
-        self.guided(x, &self.fixed_inputs(cond, ids)?, &self.rotary_tables(n), time, cfg)
+        self.guided(
+            x,
+            &self.fixed_inputs(cond, ids)?,
+            &self.rotary_tables(n),
+            time,
+            cfg,
+        )
     }
 
-    fn sample(&self, noise: &[f32], cond: &[f32], ids: &[i64], timesteps: &[f32], cfg: f32) -> Result<Vec<f32>> {
+    fn sample(
+        &self,
+        noise: &[f32],
+        cond: &[f32],
+        ids: &[i64],
+        timesteps: &[f32],
+        cfg: f32,
+    ) -> Result<Vec<f32>> {
         let n = ids.len();
         validate_inputs(n, noise, cond, cfg)?;
         if timesteps.len() < 2
@@ -589,7 +691,10 @@ impl<F: FloatElement> Engine<F> {
         let tables = self.rotary_tables(n);
         if trace {
             B::<F>::sync(&self.device);
-            eprintln!("wgpu   | F5 text features and rotary tables ({:.3} s)", started.elapsed().as_secs_f64());
+            eprintln!(
+                "wgpu   | F5 text features and rotary tables ({:.3} s)",
+                started.elapsed().as_secs_f64()
+            );
         }
         // The Euler state stays in fp32 on the CPU, so half precision does not accumulate.
         let mut x = noise.to_vec();
@@ -601,7 +706,11 @@ impl<F: FloatElement> Engine<F> {
             }
             if trace {
                 let seconds = started.elapsed().as_secs_f64();
-                eprintln!("wgpu   | F5 step {}/{} ({seconds:.3} s)", i + 1, timesteps.len() - 1);
+                eprintln!(
+                    "wgpu   | F5 step {}/{} ({seconds:.3} s)",
+                    i + 1,
+                    timesteps.len() - 1
+                );
             }
         }
         Ok(x)
@@ -628,7 +737,10 @@ impl<F: FloatElement> Engine<F> {
         let x = self.vocos.linear(x, "head.out").swap_dims(1, 2);
         let mag = x.clone().slice([0..1, 0..513, 0..n]).exp().clamp_max(100.0);
         let phase = x.slice([0..1, 513..1026, 0..n]);
-        let spectrum = (read(mag.clone() * phase.clone().cos())?, read(mag * phase.sin())?);
+        let spectrum = (
+            read(mag.clone() * phase.clone().cos())?,
+            read(mag * phase.sin())?,
+        );
         if std::env::var_os("TARAFER_WGPU_TRACE").is_some() {
             eprintln!("wgpu   | Vocos ({:.3} s)", started.elapsed().as_secs_f64());
         }

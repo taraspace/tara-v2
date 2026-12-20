@@ -92,6 +92,8 @@ pub struct Config {
     /// Where ports answer when the provider does not say.
     pub domain: String,
     pub max_per_account: i64,
+    /// Where code inside a sandbox reaches Tara (`SANDBOX_TARA_URL`, else `WEB_ORIGIN`); without it no sandbox gets a key.
+    pub tara_url: Option<String>,
     /// The template of each size, in the order of `SIZES`. Small is `base` unless set.
     pub templates: [Option<String>; 3],
 }
@@ -103,6 +105,10 @@ impl Config {
             api_url: var("E2B_API_URL").unwrap_or_else(|| "https://api.e2b.app".into()),
             envd_url: var("E2B_ENVD_URL").unwrap_or_else(|| "https://sandbox.e2b.app".into()),
             domain: var("E2B_DOMAIN").unwrap_or_else(|| "e2b.app".into()),
+            tara_url: var("SANDBOX_TARA_URL")
+                .or_else(|| var("WEB_ORIGIN"))
+                .filter(|url| url.starts_with("https://"))
+                .map(|url| url.trim_end_matches('/').to_owned()),
             max_per_account: var("SANDBOX_MAX_PER_ACCOUNT").and_then(|value| value.parse().ok()).unwrap_or(3),
             templates: [
                 Some(var("E2B_TEMPLATE_SMALL").unwrap_or_else(|| "base".into())),
@@ -112,6 +118,10 @@ impl Config {
         }
     }
 }
+
+/// What a sandbox's own key may spend, in wallet units.
+pub const MIN_AI_CAP: i64 = 50;
+pub const MAX_AI_CAP: i64 = 20_000;
 
 #[derive(Clone)]
 pub struct Sandboxes {
@@ -444,6 +454,7 @@ impl Sandboxes {
         .fetch_optional(&self.db)
         .await?;
         let Some(machine) = stopped else { return Ok(()) };
+        self.take_keys(id).await;
         if let Some(machine) = machine {
             e2b::kill(&self.client, &self.config, &machine).await;
         }
@@ -465,6 +476,7 @@ impl Sandboxes {
         let Some(Some(machine)) = machine else {
             return Err(Error(StatusCode::CONFLICT, "This sandbox is not running".into()));
         };
+        self.take_keys(id).await;
         let key = self.config.api_key.as_deref().ok_or_else(off)?;
         if let Err(error) = e2b::pause(&self.client, &self.config, key, &machine).await {
             sqlx::query("UPDATE core.sandbox SET status = 'stopped' WHERE id = $1 AND status = 'paused'")
@@ -480,6 +492,62 @@ impl Sandboxes {
         self.get(account, id).await
     }
 
+    /// Revokes the keys made for a sandbox. Logged, never fatal: the key also expires with the sandbox.
+    async fn take_keys(&self, id: Uuid) {
+        if let Err(error) = tara_auth::revoke_sandbox_keys(&self.auth, id).await {
+            tracing::error!(sandbox = %id, error = %error.1, "could not revoke a sandbox's keys");
+        }
+    }
+
+    /// Gives a running sandbox its own short-lived Tara key, so code in it can call Tara's models in parallel and
+    /// bill the person. The key may spend `cap` units at most (1,000 = $1), works for models only, ends with the
+    /// sandbox, and is written only to `/home/user/.tara/env` (mode 600) in it. Any earlier key of the sandbox is
+    /// revoked first. Anything running in the sandbox can read it, so the cap is the limit of what a leak costs.
+    pub async fn give_ai(&self, account: Uuid, id: Uuid, cap: i64) -> Result<serde_json::Value> {
+        if !(MIN_AI_CAP..=MAX_AI_CAP).contains(&cap) {
+            return Err(Error(
+                StatusCode::BAD_REQUEST,
+                format!("The most a sandbox may spend must be {MIN_AI_CAP} to {MAX_AI_CAP} units"),
+            ));
+        }
+        let url = self
+            .config
+            .tara_url
+            .clone()
+            .ok_or_else(|| Error(StatusCode::SERVICE_UNAVAILABLE, "Tara has no public address set for sandboxes".into()))?;
+        let expires: Option<String> = sqlx::query_scalar(
+            "SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM core.sandbox WHERE id = $1 AND account_id = $2 AND status = 'running'",
+        )
+        .bind(id)
+        .bind(account)
+        .fetch_one(&self.db)
+        .await
+        .map_err(|_| missing())?;
+        let expires = expires.ok_or_else(|| Error(StatusCode::CONFLICT, "This sandbox is not running".into()))?;
+        // Checked before a key is made: a stopped sandbox must not get one.
+        let envd = self.envd(account, id).await?;
+        tara_auth::revoke_sandbox_keys(&self.auth, id).await?;
+        let made = tara_auth::add_sandbox_key(&self.auth, account, id, expires.clone(), cap).await?;
+        let file = format!("TARA_API_KEY={}\nTARA_URL={url}/v1\nTARA_SANDBOX_ID={id}\nTARA_SPEND_CAP={cap}\n", made.key);
+        let written = envd.write("/home/user/.tara/env", file.into()).await;
+        if written.is_err() {
+            self.take_keys(id).await;
+        }
+        written?;
+        let locked = self
+            .run(account, id, "chmod 700 /home/user/.tara && chmod 600 /home/user/.tara/env", None, Some(10))
+            .await;
+        if locked.map(|out| out.exit_code != Some(0)).unwrap_or(true) {
+            self.take_keys(id).await;
+            return Err(Error(
+                StatusCode::BAD_GATEWAY,
+                "Could not protect the key file, so no key was left in the sandbox".into(),
+            ));
+        }
+        tracing::info!(sandbox = %id, %account, cap, "sandbox given a Tara key");
+        Ok(serde_json::json!({"envFile": "/home/user/.tara/env", "url": format!("{url}/v1"), "spendCap": cap, "expiresAt": expires}))
+    }
+
     /// Lets a paused one go for good, files and all.
     pub async fn discard(&self, account: Uuid, id: Uuid) -> Result<()> {
         let machine: Option<Option<String>> =
@@ -488,6 +556,7 @@ impl Sandboxes {
                 .bind(account)
                 .fetch_optional(&self.db)
                 .await?;
+        self.take_keys(id).await;
         if let Some(Some(machine)) = machine {
             e2b::kill(&self.client, &self.config, &machine).await;
         }

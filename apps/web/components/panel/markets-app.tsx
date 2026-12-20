@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { RefreshCw, Search, Star, KeyRound } from "lucide-react";
+import { RefreshCw, Search, Star } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
 import { Button } from "@tara/ui/ui/button";
@@ -11,12 +11,12 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { Bars, Plot } from "@/components/panel/markets-charts";
-import { listen, marketsClient, type Candle, type Chart, type Coin, type CoinPage, type Found, type Indicators, type Status, type Tick } from "@/lib/markets/client";
+import { listen, marketsClient, type Candle, type Chart, type Coin, type CoinPage, type Found, type Indicators, type Tick } from "@/lib/markets/client";
 import { cn } from "@/lib/utils";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
-type View = "watch" | "explore" | "key";
+type View = "watch" | "explore";
 const DAYS = [1, 7, 30, 90, 365] as const;
 
 const money = (value: number | null | undefined) => {
@@ -69,15 +69,14 @@ function Markets({ bar }: { bar: HTMLElement | null }) {
     <AppBar
       slot={bar}
       crumbs={coin ? [{ label: "Markets", onSelect: () => setCoin(null) }, { label: coin }] : undefined}
-      views={coin ? undefined : { value: view, onChange: setView, options: [["watch", "Following"], ["explore", "Explore"], ["key", "Key"]] as const }}
+      views={coin ? undefined : { value: view, onChange: setView, options: [["watch", "Following"], ["explore", "Explore"]] as const }}
       menu={[{ label: "Refresh", icon: RefreshCw, onSelect: reload }]}
     />
     <div className="mx-auto w-full max-w-md space-y-3 p-4">
       {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
       {coin ? <CoinView id={coin} following={following.includes(coin)} onFollow={(on) => void follow(coin, on)} />
         : view === "watch" ? <Watching coins={watched} onOpen={setCoin} onExplore={() => setView("explore")} />
-        : view === "explore" ? <Explore following={following} onOpen={setCoin} onFollow={(id, on) => void follow(id, on)} />
-        : <KeyView />}
+        : <Explore following={following} onOpen={setCoin} onFollow={(id, on) => void follow(id, on)} />}
     </div>
   </ScrollArea>;
 }
@@ -266,60 +265,6 @@ function CoinView({ id, following, onFollow }: { id: string; following: boolean;
 
 function Stat({ label, value, tone: color }: { label: string; value: string; tone?: string }) {
   return <div><dt className="text-xs text-muted-foreground">{label}</dt><dd className={cn("font-medium tabular-nums", color)}>{value}</dd></div>;
-}
-
-const SOURCE = { yours: "your own key", shared: "Taraspace's shared key", public: "the free public API (slower, limited)" } as const;
-
-function KeyView() {
-  const [status, setStatus] = useState<Status>();
-  const [mine, setMine] = useState<{ available: boolean; id: string | null; aside: boolean }>();
-  const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [again, setAgain] = useState(0);
-  const check = async () => setAgain((count) => count + 1);
-  useEffect(() => {
-    let stale = false;
-    Promise.all([marketsClient.status(), marketsClient.myKey()]).then(
-      ([state, own]) => { if (!stale) { setStatus(state); setMine(own); } },
-      (failure) => { if (!stale) setProblem(errorText(failure)); },
-    );
-    return () => { stale = true; };
-  }, [again]);
-
-  const work = async (job: () => Promise<unknown>) => {
-    setBusy(true);
-    setProblem(null);
-    try { await job(); await check(); } catch (failure) { setProblem(errorText(failure)); } finally { setBusy(false); }
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    void work(async () => {
-      // A set-aside key is replaced, so it comes back first.
-      if (mine?.id && mine.aside) await marketsClient.useMine(mine.id, true);
-      await marketsClient.saveKey(value.trim());
-      setValue("");
-    });
-  };
-
-  const usingMine = status?.source === "yours";
-  const hasMine = !!mine?.id;
-  const choose = (own: boolean) => { if (mine?.id && usingMine !== own) void work(() => marketsClient.useMine(mine.id!, own)); };
-
-  return <>
-    <p className="text-sm">{status ? <>Markets is using <strong>{SOURCE[status.source]}</strong>{status.plan ? ` (${status.plan} plan)` : ""}. {status.ok ? "It works." : status.problem ?? "It is not answering."}{status.live ? " Prices are pushed live." : ""}</> : "Checking…"}</p>
-    <div role="radiogroup" aria-label="Whose key" className="space-y-1.5">
-      <Button type="button" role="radio" aria-checked={!usingMine} variant={!usingMine ? "secondary" : "outline"} className="w-full justify-start" disabled={busy || !status} onClick={() => choose(false)}>Taraspace&apos;s key</Button>
-      <Button type="button" role="radio" aria-checked={usingMine} variant={usingMine ? "secondary" : "outline"} className="w-full justify-start" disabled={busy || !hasMine} onClick={() => choose(true)}>{hasMine ? "My own key" : "My own key (save one below)"}</Button>
-    </div>
-    {mine && !mine.available ? <p className="text-sm text-muted-foreground">The vault is off on this server, so your own key cannot be saved.</p> : <form onSubmit={submit} className="space-y-2">
-      <label htmlFor="cg-key" className="text-sm font-medium">{hasMine ? "Replace my CoinGecko key" : "Add my CoinGecko key"}</label>
-      <Input id="cg-key" type="password" autoComplete="off" placeholder="CG-…" value={value} onChange={(change) => setValue(change.target.value)} />
-      <Button type="submit" size="sm" variant="secondary" disabled={busy || value.trim().length < 8}><KeyRound aria-hidden="true" />Save and use it</Button>
-    </form>}
-    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
-    <p className="text-xs text-muted-foreground">Your key lives in the Secrets vault, sealed, and is used only for your own requests; Tara never sees it. Choosing Taraspace&apos;s key sets yours aside, not deleted. A free Demo key and a Pro key both work.</p>
-  </>;
 }
 
 const NUMBER = (value: number | null | undefined, digits = 2) => (value == null ? "–" : value.toLocaleString(undefined, { maximumFractionDigits: digits }));

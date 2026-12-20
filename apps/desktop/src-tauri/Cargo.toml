@@ -20,3 +20,15 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-window-state = "2"
 # The sign-in token lives in the system's own store (Windows Credential Manager, macOS Keychain, Secret Service).
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+
+# Taralab, the simulation runtime, runs inside the app (no separate program): only the headless crates, never Studio.
+taralab-store = { path = "../../../taralab/crates/taralab-store" }
+serde_json = "1"
+
+# Smaller and faster to start: one codegen unit, link-time optimisation, no unwinding tables or symbols.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

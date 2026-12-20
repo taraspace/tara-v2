@@ -11,7 +11,8 @@ use axum::http::{HeaderMap, header};
 pub use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, encode};
 pub use jwt::{Claims, Jwt};
 pub use keys::{
-    ApiKey, BUILTIN_NAME, NewApiKey, add_key, add_scoped_key, builtin_key, list_keys, list_keys_made_by, open, revoke_key, revoke_key_made_by, seal,
+    ApiKey, BUILTIN_NAME, NewApiKey, add_key, add_sandbox_key, add_scoped_key, builtin_key, list_keys, list_keys_made_by, open, reserve_spend, revoke_key,
+    revoke_key_made_by, revoke_sandbox_keys, seal, settle_spend,
 };
 
 /// The header Taraspace sends with the built-in key, holding `CORE_API_KEY`: without it the built-in key is refused.
@@ -218,6 +219,8 @@ pub struct User {
     /// The API key's kind (`gateway`, `taraspace`, `internal`; old `models`, `platform` aliased)
     /// when `via` is `Key` or `Service`; `None` for sessions.
     pub key_kind: Option<String>,
+    /// The API key's own id when `via` is `Key`; a call on it may be held to the key's spending cap.
+    pub key_id: Option<Uuid>,
     /// Scopes held by a `gateway` key (empty = full gateway access for compat).
     pub scopes: Vec<String>,
 }
@@ -444,6 +447,7 @@ impl Auth {
             role,
             via: Via::Session,
             key_kind: None,
+            key_id: None,
             scopes: Vec::new(),
         })
     }

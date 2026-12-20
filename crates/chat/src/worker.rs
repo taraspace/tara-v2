@@ -177,6 +177,9 @@ async fn run(chat: Chat, claimed: Claimed, mut hand_back: watch::Receiver<bool>)
         Err(error) => tracing::error!(turn = %claimed.turn, error = %error.1, "could not record how a turn ended"),
     }
     chat.wake.notify_one();
+    if matches!(outcome, Outcome::Done) && claimed.parent.is_none() {
+        crate::brainnote::after_reply(&chat, claimed.chat);
+    }
     let Run { out, profile: timings, .. } = run;
     let pushes = out.finish().await;
     timings.mark("published", json!({}));
@@ -225,6 +228,18 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
         if messages.last().is_some_and(|m| m["role"] == "assistant") {
             return Ok(Outcome::Done);
         }
+        // Genius: a helper past its step limit is stopped by the core, and may be replaced.
+        if let (true, Some(limit)) = (claimed.parent.is_some() && claimed.genius, claimed.max_steps) {
+            let steps = messages.iter().filter(|m| m["role"] == "assistant").count() as i32;
+            if let Some(why) = crate::genius::broken(crate::genius::State {
+                secs_left: f64::MAX,
+                steps,
+                max_steps: limit,
+            }) {
+                store::fire(&chat.db, claimed.turn, why).await?;
+                return Ok(Outcome::Stopped);
+            }
+        }
         if messages.iter().filter(|m| m["role"] == "assistant").count() >= MAX_STEPS {
             return Ok(Outcome::Failed("The reply took too many steps.".into()));
         }
@@ -233,6 +248,7 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
             role: role.clone(),
             via: Via::Session,
             key_kind: None,
+            key_id: None,
             scopes: Vec::new(),
         };
         let history = match fit(chat, claimed, &user, run).await {
@@ -245,6 +261,17 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
         };
         if !claimed.save(&chat.db, &message).await? {
             return Ok(Outcome::Lost);
+        }
+        let usage = &message["tara_meta"]["usage"];
+        if let Err(error) = crate::report::record_step_usage(
+            &chat.db,
+            claimed.turn,
+            usage.get("prompt_tokens").and_then(Value::as_i64),
+            usage.get("completion_tokens").and_then(Value::as_i64),
+        )
+        .await
+        {
+            tracing::warn!(error = %error.1, "could not record a context step's usage");
         }
         run.profile.mark("saved", json!({}));
         *run.shown() = Unsaved::default();
@@ -259,7 +286,13 @@ async fn fit(chat: &Chat, claimed: &Claimed, user: &User, run: &Run) -> std::res
     let db = |error: Error| Outcome::Retry { why: error.1, busy: false };
     let budget = context::budget(&claimed.model);
     let earlier_room = (budget as f64 * context::EARLIER_SHARE) as u64;
-    let found = claimed.history(&chat.db, earlier_room).await.map_err(db)?;
+    // "Compact now" and carried-over summaries keep the turns they cover out even when they would still fit.
+    let saved_digest = claimed.chat_digest(&chat.db).await.map_err(db)?;
+    let manual_upto = saved_digest
+        .as_ref()
+        .filter(|digest| digest.manual && digest.upto >= 0)
+        .map(|digest| digest.upto);
+    let found = claimed.history(&chat.db, earlier_room, manual_upto).await.map_err(db)?;
     let mut system = Vec::new();
     // A helper has its own brief.
     match found.system {
@@ -270,6 +303,26 @@ async fn fit(chat: &Chat, claimed: &Claimed, user: &User, run: &Run) -> std::res
             }
         }
     }
+    // Genius Mode: the work habits, and for a helper its own limits. Fixed text, so it stays in the stable start.
+    if claimed.genius {
+        let text = match (claimed.parent, claimed.max_steps) {
+            (Some(_), Some(steps)) => crate::genius::helper_brief(
+                crate::store::budget_secs(&chat.db, claimed.turn).await.unwrap_or(crate::genius::DEFAULT_SECS),
+                steps,
+            ),
+            (Some(_), None) => String::new(),
+            (None, _) => crate::genius::BRIEF.to_owned(),
+        };
+        if !text.is_empty() {
+            system.push(json!({"role": "system", "content": text}));
+        }
+        if claimed.parent.is_none()
+            && let Ok((helpers, fired)) = claimed.genius_counts(&chat.db).await
+            && helpers > 0
+        {
+            system.push(json!({"role": "system", "content": crate::genius::cost_card(helpers, fired, 0)}));
+        }
+    }
     // What the person has on screen, so "this" and "here" mean something. A helper works on its own task.
     if claimed.parent.is_none()
         && let Ok(view) = crate::store::orbit(&chat.db, claimed.account, claimed.chat).await
@@ -277,31 +330,48 @@ async fn fit(chat: &Chat, claimed: &Claimed, user: &User, run: &Run) -> std::res
     {
         system.push(json!({"role": "system", "content": note}));
     }
+    let instructions_tokens = context::tokens(&system);
+    let mut chat_summary_tokens = 0u64;
     let mut digested = 0u32;
+    // Compactions to record against the step snapshot once it is written.
+    let mut events: Vec<(&'static str, Value)> = Vec::new();
     if let Some(newest_left_out) = found.left_out {
-        let saved = claimed.chat_digest(&chat.db).await.map_err(db)?;
-        let (upto, text) = match saved {
-            Some((upto, text)) if upto >= newest_left_out => (upto, Some(text)),
+        let (upto, text) = match saved_digest.clone() {
+            Some(digest) if digest.upto >= newest_left_out => (digest.upto, Some(digest.text)),
             saved => {
-                let after = saved.as_ref().map_or(-1, |(upto, _)| *upto);
+                let after = saved.as_ref().map_or(-1, |digest| digest.upto);
                 let part = claimed.turns_between(&chat.db, after, newest_left_out).await.map_err(db)?;
-                let request = context::digest_request(saved.as_ref().map(|(_, text)| text.as_str()), &part);
+                let request = context::digest_request(saved.as_ref().map(|digest| digest.text.as_str()), &part);
                 match summarise(chat, user, &claimed.model, request).await {
                     Some(text) => {
                         digested += 1;
-                        claimed.save_chat_digest(&chat.db, newest_left_out, &text).await.map_err(db)?;
+                        let manual = saved.as_ref().is_some_and(|digest| digest.manual);
+                        claimed.save_chat_digest(&chat.db, newest_left_out, &text, manual).await.map_err(db)?;
+                        let covered = crate::store::turns_up_to(&chat.db, claimed.chat, newest_left_out)
+                            .await
+                            .unwrap_or(newest_left_out + 1);
+                        events.push((
+                            "chat_digest",
+                            json!({"upto": newest_left_out, "turns": covered, "chars": text.len(), "manual": manual}),
+                        ));
                         (newest_left_out, Some(text))
                     }
-                    None => (after, saved.map(|(_, text)| text)),
+                    None => (after, saved.map(|digest| digest.text)),
                 }
             }
         };
         if let Some(text) = text {
-            system.push(
-                json!({"role": "system", "content": format!("Earlier in this chat (turns 1 to {}), as summarised by Tara to save room:
-{text}", upto + 1)}),
-            );
+            let covered = crate::store::turns_up_to(&chat.db, claimed.chat, upto).await.unwrap_or(upto + 1);
+            let message =
+                json!({"role": "system", "content": format!("Earlier in this chat (turns 1 to {covered}), as summarised by Tara to save room:\n{text}")});
+            chat_summary_tokens = context::tokens(std::slice::from_ref(&message));
+            system.push(message);
         }
+    } else if let Some(digest) = saved_digest.as_ref().filter(|digest| digest.seed) {
+        // A fresh chat carried over from another one: its opening summary is always sent.
+        let message = json!({"role": "system", "content": format!("Earlier in this chat (carried over from another session), as summarised by Tara to save room:\n{}", digest.text)});
+        chat_summary_tokens = context::tokens(std::slice::from_ref(&message));
+        system.push(message);
     }
     let room = budget.saturating_sub(context::tokens(&system) + context::tokens(&found.earlier));
     let mut digest = claimed.digest(&chat.db).await.map_err(db)?;
@@ -321,6 +391,8 @@ async fn fit(chat: &Chat, claimed: &Claimed, user: &User, run: &Run) -> std::res
                         if !claimed.save_digest(&chat.db, upto, &text).await.map_err(db)? {
                             return Err(Outcome::Lost);
                         }
+                        let steps = found.current[from..upto].iter().filter(|message| message["role"] == "assistant").count();
+                        events.push(("turn_digest", json!({"from": from, "upto": upto, "steps": steps, "chars": text.len()})));
                         digest = Some((upto, text));
                     }
                     None => {
@@ -332,18 +404,61 @@ async fn fit(chat: &Chat, claimed: &Claimed, user: &User, run: &Run) -> std::res
             }
         }
     };
+    let current_tokens = context::tokens(&current);
+    let turn_summary_tokens = digest.as_ref().map_or(0, |(_, text)| {
+        context::tokens(std::slice::from_ref(
+            &json!({"role": "user", "content": format!("Tara's working notes: {text}")}),
+        ))
+    });
+    let earlier_tokens = context::tokens(&found.earlier);
     let mut history = system;
     history.extend(found.earlier);
     history.extend(current);
+    let history_tokens = context::tokens(&history);
     run.profile.mark(
         "history",
-        json!({"n": history.len(), "tokens": context::tokens(&history), "budget": budget, "digests": digested}),
+        json!({"n": history.len(), "tokens": history_tokens, "budget": budget, "digests": digested}),
     );
+    // One snapshot per step, saved with the rest of the timeline for the Context panel.
+    let tools = tools_offered(chat, claimed);
+    let snapshot = json!({
+        "instructions": instructions_tokens,
+        "tools": context::tokens(&tools),
+        "chat_summary": chat_summary_tokens,
+        "earlier": earlier_tokens,
+        "current": current_tokens,
+        "turn_summary": turn_summary_tokens,
+        "used": history_tokens,
+    });
+    match crate::report::record_step(
+        &chat.db,
+        crate::report::StepRecord {
+            turn: claimed.turn,
+            chat: claimed.chat,
+            model: &claimed.model,
+            window: context::window(&claimed.model),
+            budget,
+            tokens: &snapshot,
+            tools: tools.len(),
+            digests: digested,
+        },
+    )
+    .await
+    {
+        Ok(step) => {
+            for (kind, detail) in events {
+                if let Err(error) = crate::report::record_event(&chat.db, claimed.chat, Some(claimed.turn), Some(step), kind, detail).await {
+                    tracing::warn!(error = %error.1, "could not record a context event");
+                }
+            }
+        }
+        Err(error) => tracing::warn!(error = %error.1, "could not record a context step"),
+    }
     Ok(history)
 }
 
 /// One plain call for a digest. Nothing is streamed or shown; a failure only means no digest this time.
-async fn summarise(chat: &Chat, user: &User, model: &str, messages: Vec<Value>) -> Option<String> {
+pub(crate) async fn summarise(chat: &Chat, user: &User, model: &str, messages: Vec<Value>) -> Option<String> {
     let target = crate::upstream::target(chat, user.id).await.ok()?;
     let body = json!({"model": model, "stream": false, "max_tokens": DIGEST_TOKENS, "messages": messages});
     let response = crate::upstream::complete(&target, body).await.ok()?;
@@ -390,6 +505,15 @@ pub(crate) fn tools_offered(chat: &Chat, claimed: &Claimed) -> Vec<Value> {
                             include everything it needs.",
             "parameters": {"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]},
         }}));
+        // Genius Mode: the helper gets a contract the core enforces.
+        if claimed.genius
+            && let Some(spawn) = tools.last_mut()
+        {
+            spawn["function"]["parameters"]["properties"]["deadline_secs"] =
+                json!({"type": "integer", "description": "Seconds the helper has. It is stopped at the deadline. 30 to 1800, default 300."});
+            spawn["function"]["parameters"]["properties"]["max_steps"] =
+                json!({"type": "integer", "description": "Model steps the helper may take. 1 to 40, default 12."});
+        }
     }
     tools
 }
@@ -591,6 +715,20 @@ async fn ask(chat: &Chat, claimed: &Claimed, user: User, history: Vec<Value>, ru
     if !finished {
         return Err(broke());
     }
+    // Thinking with no answer and no tool call is a model glitch, not a finished reply: try the step again.
+    if calls.is_empty() && text.trim().is_empty() {
+        run.profile.mark("empty_reply", json!({"finish_reason": finish_reason}));
+        // Cut off by the output limit while still thinking: the same step would do it again, so say so.
+        if finish_reason == "length" {
+            return Err(Outcome::Failed(
+                "The model used up its output limit while thinking and never answered. Try a lower Effort or a shorter ask.".into(),
+            ));
+        }
+        return Err(Outcome::Retry {
+            why: "The model sent no answer.".into(),
+            busy: false,
+        });
+    }
     let mut message = assistant(&text, &reasoning);
     let reasoned_ms = reasoned_ms.or_else(|| reasoned_from.map(|from| from.elapsed().as_millis() as u64));
     message["tara_meta"] = json!({"finish_reason": finish_reason, "usage": usage, "request_id": request_id,
@@ -647,7 +785,7 @@ async fn run_tools(chat: &Chat, claimed: &Claimed, run: &Run, calls: Vec<Call>) 
             return Ok(Some(Outcome::Lost));
         }
     }
-    let mut new = Vec::new();
+    let mut new: Vec<(String, String, crate::genius::Contract)> = Vec::new();
     for call in &agents {
         if let Some((ok, content)) = claimed.agent_result(&chat.db, &call.id).await? {
             if !answer(chat, claimed, run, call, ok, &content).await? {
@@ -655,11 +793,14 @@ async fn run_tools(chat: &Chat, claimed: &Claimed, run: &Run, calls: Vec<Call>) 
             }
             continue;
         }
-        let task = serde_json::from_str::<Value>(&call.arguments)
-            .ok()
-            .and_then(|a| a["task"].as_str().map(|t| t.trim().to_owned()));
+        let arguments = serde_json::from_str::<Value>(&call.arguments).ok();
+        let task = arguments.as_ref().and_then(|a| a["task"].as_str().map(|t| t.trim().to_owned()));
+        let contract = crate::genius::Contract::new(
+            arguments.as_ref().and_then(|a| a["deadline_secs"].as_i64()),
+            arguments.as_ref().and_then(|a| a["max_steps"].as_i64()),
+        );
         match task.filter(|task| !task.is_empty()) {
-            Some(task) => new.push((call.id.clone(), task)),
+            Some(task) => new.push((call.id.clone(), task, contract)),
             None => {
                 if !answer(chat, claimed, run, call, false, "A helper needs a task.").await? {
                     return Ok(Some(Outcome::Lost));

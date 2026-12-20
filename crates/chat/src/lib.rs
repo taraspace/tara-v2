@@ -6,10 +6,13 @@
 //! is watching right now; it is never the record. Nothing about a chat lives only in a process's memory.
 #![forbid(unsafe_code)]
 
+mod brainnote;
 mod context;
 mod device;
+mod genius;
 mod live;
 mod profile;
+mod report;
 mod routes;
 mod selfview;
 mod store;
@@ -27,8 +30,24 @@ use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 pub use live::Live;
+
+/// One look of Genius Mode's referee (for tests and for `genius_watch`).
+pub use store::referee as genius_referee;
+
+/// Genius Mode's referee: run it once on every core copy (`tokio::spawn(tara_chat::genius_watch(db))`).
+pub async fn genius_watch(db: PgPool) {
+    loop {
+        if let Err(error) = store::referee(&db).await {
+            tracing::warn!(error = %error.1, "genius referee failed");
+        }
+        tokio::time::sleep(Duration::from_secs(genius::REFEREE_EVERY_SECS)).await;
+    }
+}
+pub use brainnote::{note as brain_note, watch as brain_watch};
 pub use profile::report;
+pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
+pub use store::set_pinned;
 pub use worker::work;
 
 /// A tool the model may call.

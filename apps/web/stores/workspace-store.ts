@@ -11,6 +11,7 @@ import { changesLeaderboard } from "@/lib/leaderboard/client";
 import { changesMarkets } from "@/lib/markets/client";
 import { changesProjects } from "@/lib/projects/client";
 import { changesNotes } from "@/lib/notes/client";
+import { changesSkills } from "@/lib/skills/client";
 import { stopLinux } from "@/lib/orbit/linux";
 import { browserDevice, watchBrowserCalls } from "@/lib/taraference/tools";
 import { changesMessages } from "@/lib/messages/client";
@@ -24,6 +25,7 @@ type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 
 const MODEL_KEY = "tara:v2:model";
 const EFFORT_KEY = "tara:v2:effort";
+const GENIUS_KEY = "tara:v2:genius";
 const SESSIONS_KEY = "tara:v2:sessions";
 const CHAT_KEY = "tara:v2:chat";
 
@@ -53,6 +55,9 @@ export type WorkspaceState = {
   /** How hard the next message asks the model to think. Auto (undefined) sends nothing. */
   effort: ChatEffort | undefined;
   setEffort: (effort: ChatEffort | undefined) => void;
+  /** Genius Mode, opt in: each message asks for helpers under deadlines. Off unless turned on in Settings. */
+  genius: boolean;
+  setGenius: (on: boolean) => void;
   /** The thinking levels each model takes, from the model list. A model not in it gets none. */
   levels: Record<string, ChatEffort[] | undefined>;
   setLevels: (list: readonly Model[]) => void;
@@ -291,6 +296,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
       newChatNonce: 0,
       model: undefined,
       effort: undefined,
+      genius: false,
       levels: {},
       setLevels: (list) => set({ levels: Object.fromEntries(list.map((model) => [model.id, model.efforts ?? []])) }),
       setModel: (model) => {
@@ -306,12 +312,22 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
           else storage()?.setItem(EFFORT_KEY, effort);
         } catch {}
       },
+      setGenius: (on) => {
+        set({ genius: on });
+        try {
+          if (on) storage()?.setItem(GENIUS_KEY, "1");
+          else storage()?.removeItem(GENIUS_KEY);
+        } catch {}
+      },
       setViewer: (viewer) => {
         let model = get().model;
         let effort = get().effort;
         try {
           model ??= storage()?.getItem(MODEL_KEY) ?? undefined;
           effort ??= (storage()?.getItem(EFFORT_KEY) as ChatEffort | null) ?? undefined;
+        } catch {}
+        try {
+          set({ genius: storage()?.getItem(GENIUS_KEY) === "1" });
         } catch {}
         watcher?.controller.abort();
         watcher = null;
@@ -396,7 +412,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
           }
           const effort = effortFor(get().effort, levels);
           const on = device?.();
-          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}) };
+          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(get().genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}) };
           try {
             await api.send(id, body);
           } catch (problem) {
@@ -491,6 +507,7 @@ export const useWorkspaceStore = createWorkspaceStore({
     if (changesMarkets(name)) usePanelStore.getState().appChanged("markets");
     if (changesProjects(name)) usePanelStore.getState().appChanged("projects");
     if (changesNotes(name)) usePanelStore.getState().appChanged("notes");
+    if (changesSkills(name)) usePanelStore.getState().appChanged("skills");
   },
   onShow: (show) => {
     // Its machine lives outside the panel, so closing the tab alone would leave it running.

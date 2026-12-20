@@ -86,7 +86,7 @@ impl Cache {
             }
         }
         let row = sqlx::query(
-            "SELECT a.id, a.role, k.kind, k.name, k.scopes, k.expires_at FROM core.account a JOIN core.api_key k ON k.account_id = a.id
+            "SELECT a.id, a.role, k.id AS key_id, k.kind, k.name, k.scopes, k.expires_at FROM core.account a JOIN core.api_key k ON k.account_id = a.id
              WHERE k.token_hash = $1 AND k.revoked_at IS NULL AND a.active AND (k.expires_at IS NULL OR k.expires_at > now())",
         )
         .bind(&key)
@@ -106,6 +106,7 @@ impl Cache {
             role: row.get("role"),
             via: Via::Key,
             key_kind: None,
+            key_id: Some(row.get("key_id")),
             scopes: Vec::new(),
         };
         if entries.good.len() >= CACHE_MAX {
@@ -452,4 +453,68 @@ pub async fn builtin_key(auth: &crate::Auth, account: Uuid) -> Result<String> {
     }
     tracing::info!(%account, "built-in Taraspace key made");
     Ok(secret)
+}
+
+/// A key for one sandbox's own use: models and free apps only, ends with the sandbox (`expires_at`) or when it is
+/// revoked, and may spend at most `cap` units in all. Its secret is given once and goes only into that machine.
+pub async fn add_sandbox_key(auth: &crate::Auth, account: Uuid, sandbox: Uuid, expires_at: String, cap: i64) -> Result<NewApiKey> {
+    if cap < 1 {
+        return Err(bad("The most a sandbox key may spend must be at least 1"));
+    }
+    // Only models: a call to any other route is refused for this key.
+    let scopes: Vec<String> = [
+        crate::SCOPE_MODELS_LIST,
+        crate::SCOPE_CHAT_CREATE,
+        crate::SCOPE_EMBEDDINGS_CREATE,
+        crate::SCOPE_IMAGES_CREATE,
+    ]
+    .iter()
+    .map(|scope| scope.to_string())
+    .collect();
+    let name = format!("Sandbox {}", &sandbox.to_string()[..8]);
+    let made = add_scoped_key(auth, account, &name, KIND_GATEWAY, &scopes, Some(expires_at), None).await?;
+    sqlx::query("UPDATE core.api_key SET spend_cap = $2, sandbox_id = $3 WHERE id = $1")
+        .bind(made.id)
+        .bind(cap)
+        .bind(sandbox)
+        .execute(&auth.db)
+        .await?;
+    Ok(made)
+}
+
+/// Revokes every key made for a sandbox. Nothing is left over when it stops, pauses or is discarded.
+pub async fn revoke_sandbox_keys(auth: &crate::Auth, sandbox: Uuid) -> Result<()> {
+    sqlx::query("UPDATE core.api_key SET revoked_at = now() WHERE sandbox_id = $1 AND revoked_at IS NULL")
+        .bind(sandbox)
+        .execute(&auth.db)
+        .await?;
+    auth.keys.forget();
+    Ok(())
+}
+
+/// Holds `held` units against a key's cap, or refuses with 402 when that would pass it. A key with no cap is not held.
+pub async fn reserve_spend(db: &PgPool, key: Uuid, held: i64) -> Result<()> {
+    let taken = sqlx::query("UPDATE core.api_key SET spent = spent + $2 WHERE id = $1 AND (spend_cap IS NULL OR spent + $2 <= spend_cap)")
+        .bind(key)
+        .bind(held)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if taken == 0 {
+        return Err(Error(StatusCode::PAYMENT_REQUIRED, "This key has reached the most it may spend".into()));
+    }
+    Ok(())
+}
+
+/// After a call: the held units are given back and what was charged is counted instead (`charged` 0 for a refund).
+pub async fn settle_spend(db: &PgPool, key: Uuid, held: i64, charged: i64) {
+    if let Err(error) = sqlx::query("UPDATE core.api_key SET spent = greatest(0, spent - $2 + $3) WHERE id = $1")
+        .bind(key)
+        .bind(held)
+        .bind(charged)
+        .execute(db)
+        .await
+    {
+        tracing::error!(%error, "could not settle a key's spend");
+    }
 }

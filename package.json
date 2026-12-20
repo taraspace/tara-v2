@@ -7,16 +7,19 @@
     "dev:hq": "bun run --cwd apps/hq dev",
     "dev:mini": "bun run --cwd apps/mini dev",
     "dev:api": "bun run --cwd services/api dev",
+    "dev:swarm": "bun run --cwd swarmgg dev",
     "dev:desktop": "bun run --cwd apps/desktop dev",
     "tara": "bun apps/cli/src/main.ts",
     "dev:core": "cargo run -p tara-core",
     "db:migrate": "bun run --cwd services/api db:migrate && cargo run -p tara-core -- migrate",
     "test": "bun test packages services/api/test apps/cli/test apps/web/test apps/hq/test && cargo test",
     "typecheck": "bun run --filter '*' typecheck",
-    "lint": "bun run --filter '*' lint && cargo clippy --all-targets -- -D warnings",
-    "build": "bun run --filter '*' build && cargo build"
+    "lint": "bun run --filter '*' lint && cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings",
+    "build": "bun run --filter '*' build && cargo build",
+    "check": "bash scripts/check.sh",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "overrides": { "esbuild": "^0.25.12", "dompurify": "^3.5.0" },
   "trustedDependencies": ["sharp", "unrs-resolver"]
 }

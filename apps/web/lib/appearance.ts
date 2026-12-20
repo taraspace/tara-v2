@@ -11,9 +11,52 @@ export type PaletteId =
 export type RadiusId = "sharp" | "subtle" | "soft" | "round";
 export type FontId = "default" | "system" | "serif";
 
-export type Appearance = { accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId };
+export type SurfaceId = "solid" | "glass" | "clear";
+export type BackdropId = "aurora" | "dawn" | "ocean" | "forest" | "dusk" | "jet" | "graphite" | "midnight" | "carbon" | "grain" | "dots" | "grid" | "sunset" | "rose" | "mint" | "slate" | "ember" | "mesh";
+export type BordersId = "none" | "soft" | "strong";
+export type LayoutId = "flat" | "floating";
 
-export const DEFAULT_APPEARANCE: Appearance = { accent: "default", palette: "cocoa", radius: "soft", font: "default" };
+export type ComposerStyleId = "solid" | "glass" | "clear";
+export type ComposerShapeId = "square" | "soft" | "round";
+export type ComposerSizeId = "compact" | "normal" | "roomy";
+export type Appearance = { accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerShape: ComposerShapeId; composerSize: ComposerSizeId };
+export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }, { id: "clear", label: "Clear" }];
+export const COMPOSER_SHAPES: Array<{ id: ComposerShapeId; label: string }> = [{ id: "square", label: "Square" }, { id: "soft", label: "Soft" }, { id: "round", label: "Round" }];
+export const COMPOSER_SIZES: Array<{ id: ComposerSizeId; label: string }> = [{ id: "compact", label: "Compact" }, { id: "normal", label: "Normal" }, { id: "roomy", label: "Roomy" }];
+
+export const DEFAULT_APPEARANCE: Appearance = { accent: "default", palette: "cocoa", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerShape: "soft", composerSize: "normal" };
+
+/** The chat area (sidebar and the chat beside it). Each is one `data-chat-*` attribute on <html>, drawn in globals.css. */
+export const SURFACE_OPTIONS: Array<{ id: SurfaceId; label: string; hint: string }> = [
+  { id: "solid", label: "Solid", hint: "Plain panels" },
+  { id: "glass", label: "Glass", hint: "Frosted, see-through" },
+  { id: "clear", label: "Clear", hint: "Almost transparent" },
+];
+export const BACKDROP_OPTIONS: Array<{ id: BackdropId; label: string; swatch: string }> = [
+  { id: "aurora", label: "Aurora", swatch: "linear-gradient(135deg, #3b2a8f, #1d6f8f 55%, #1c8f6a)" },
+  { id: "dawn", label: "Dawn", swatch: "linear-gradient(135deg, #8f3b5a, #c2703d 60%, #d9a441)" },
+  { id: "ocean", label: "Ocean", swatch: "linear-gradient(135deg, #0b3a66, #0f7a8f 60%, #22b8b0)" },
+  { id: "forest", label: "Forest", swatch: "linear-gradient(135deg, #0f3d2a, #2d7a3d 60%, #7aa63d)" },
+  { id: "dusk", label: "Dusk", swatch: "linear-gradient(135deg, #2a1650, #6a2f8f 60%, #c2478f)" },
+  { id: "jet", label: "Jet black", swatch: "#000" },
+  { id: "graphite", label: "Graphite", swatch: "linear-gradient(135deg,#111214,#2a2d33 60%,#3b3f47)" },
+  { id: "midnight", label: "Midnight", swatch: "linear-gradient(160deg,#02040d,#0a1230 55%,#101c4a)" },
+  { id: "carbon", label: "Carbon", swatch: "repeating-linear-gradient(45deg,rgba(255,255,255,.12) 0 2px,transparent 2px 6px),#0b0b0c" },
+  { id: "grain", label: "Grain", swatch: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .09 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>\"),linear-gradient(135deg,#0c0c0d,#1b1b1e)" },
+  { id: "dots", label: "Dots", swatch: "radial-gradient(rgba(255,255,255,.3) 1px,transparent 1.4px) 0 0/8px 8px,#0a0d14" },
+  { id: "grid", label: "Grid", swatch: "linear-gradient(rgba(120,160,255,.35) 1px,transparent 1px) 0 0/10px 10px,linear-gradient(90deg,rgba(120,160,255,.35) 1px,transparent 1px) 0 0/10px 10px,#060914" },
+  { id: "sunset", label: "Sunset", swatch: "linear-gradient(160deg,#2b0f3a,#b3365b 55%,#f0a04b)" },
+  { id: "rose", label: "Rose", swatch: "linear-gradient(135deg,#4a1230,#c04c7a 60%,#f2a7b8)" },
+  { id: "mint", label: "Mint", swatch: "linear-gradient(135deg,#0d3b36,#2fa58a 60%,#b6ecd2)" },
+  { id: "slate", label: "Slate", swatch: "linear-gradient(135deg,#1e2733,#46586d 60%,#7a8ea3)" },
+  { id: "ember", label: "Ember", swatch: "radial-gradient(circle at 20% 90%,#e2571f,transparent 55%),radial-gradient(circle at 85% 10%,#7a1d2e,transparent 55%),#140806" },
+  { id: "mesh", label: "Mesh", swatch: "radial-gradient(at 15% 20%,#5b3df5,transparent 50%),radial-gradient(at 85% 25%,#f5538d,transparent 50%),radial-gradient(at 50% 90%,#19c2b4,transparent 50%),#0b0a1a" },
+];
+export const BORDER_OPTIONS: Array<{ id: BordersId; label: string }> = [{ id: "none", label: "None" }, { id: "soft", label: "Soft" }, { id: "strong", label: "Strong" }];
+export const LAYOUT_OPTIONS: Array<{ id: LayoutId; label: string; hint: string }> = [
+  { id: "flat", label: "Flat", hint: "Edge to edge" },
+  { id: "floating", label: "Floating", hint: "Rounded cards with a gap" },
+];
 
 /** `light` is a deeper shade for the light theme, where a neon would be unreadable as text on white. */
 export type AccentPreset = { id: Exclude<AccentId, "default">; label: string; swatch: string; light?: string };
@@ -115,6 +158,13 @@ export function parseAppearance(raw: unknown): Appearance {
     palette: stored && PALETTE_IDS.includes(stored.palette as PaletteId) ? (stored.palette as PaletteId) : DEFAULT_APPEARANCE.palette,
     radius: stored && RADIUS_IDS.includes(stored.radius as RadiusId) ? (stored.radius as RadiusId) : DEFAULT_APPEARANCE.radius,
     font: stored && FONT_IDS.includes(stored.font as FontId) ? (stored.font as FontId) : DEFAULT_APPEARANCE.font,
+    surface: stored && SURFACE_OPTIONS.some((o) => o.id === stored.surface) ? (stored.surface as SurfaceId) : DEFAULT_APPEARANCE.surface,
+    backdrop: stored && BACKDROP_OPTIONS.some((o) => o.id === stored.backdrop) ? (stored.backdrop as BackdropId) : DEFAULT_APPEARANCE.backdrop,
+    borders: stored && BORDER_OPTIONS.some((o) => o.id === stored.borders) ? (stored.borders as BordersId) : DEFAULT_APPEARANCE.borders,
+    layout: stored && LAYOUT_OPTIONS.some((o) => o.id === stored.layout) ? (stored.layout as LayoutId) : DEFAULT_APPEARANCE.layout,
+    composerStyle: stored && COMPOSER_STYLES.some((o) => o.id === stored.composerStyle) ? (stored.composerStyle as ComposerStyleId) : DEFAULT_APPEARANCE.composerStyle,
+    composerShape: stored && COMPOSER_SHAPES.some((o) => o.id === stored.composerShape) ? (stored.composerShape as ComposerShapeId) : DEFAULT_APPEARANCE.composerShape,
+    composerSize: stored && COMPOSER_SIZES.some((o) => o.id === stored.composerSize) ? (stored.composerSize as ComposerSizeId) : DEFAULT_APPEARANCE.composerSize,
   };
 }
 
@@ -219,6 +269,8 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
   if (appearance.palette === "cocoa") root.removeAttribute("data-palette");
   else root.setAttribute("data-palette", appearance.palette);
   root.style.setProperty("--radius", radiusValue(appearance.radius));
+  for (const key of ["surface", "backdrop", "borders", "layout"] as const) root.setAttribute(`data-chat-${key}`, appearance[key]);
+  for (const key of ["composerStyle", "composerShape", "composerSize"] as const) root.setAttribute(`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, appearance[key]);
   const stack = fontStack(appearance.font);
   if (stack) root.style.setProperty("--font-geist-sans", stack);
   else root.style.removeProperty("--font-geist-sans");
@@ -233,5 +285,5 @@ export function appearanceBootScript(): string {
   const palettes = PALETTE_IDS.slice(1);
   const radii = Object.fromEntries(RADIUS_OPTIONS.map((option) => [option.id, option.value]));
   const fonts = Object.fromEntries(FONT_OPTIONS.map((option) => [option.id, option.stack]));
-  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var v=accents[a.accent];if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font])}catch(e){}`;
+  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var v=accents[a.accent];if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-chat-"+k,a[k])});["composerStyle","composerShape","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
 }

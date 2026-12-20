@@ -14,7 +14,9 @@ const WIN = 24000;
 const SMOOTHING = 0.6;
 const BADGE_ON = 0.3;
 const LIST_MIN = 0.25;
-const LIST_COUNT = 8;
+/** The list shows weaker guesses too, with their probability, so more is detected. */
+const SHOW_MIN = 0.05;
+const SHOW_COUNT = 20;
 
 type NoiseEngine = {
   n_mel(): number;
@@ -196,8 +198,8 @@ export function NoiseApp({ bar, onText }: Props) {
       const probs = Float32Array.from({ length: logits.length }, (_, i) => sigmoid(logits[i]));
       if (!smooth.current || smooth.current.length !== probs.length) smooth.current = new Float32Array(probs);
       smoothInto(smooth.current, probs, SMOOTHING);
-      const found = topLabels(smooth.current, labels.current, LIST_COUNT, LIST_MIN);
-      setSounds(found.length ? found.map((hit) => hit.label).join(" + ") : "…");
+      const found = topLabels(smooth.current, labels.current, SHOW_COUNT, SHOW_MIN);
+      setSounds(found.length ? found.filter((hit) => hit.pct >= LIST_MIN * 100).map((hit) => hit.label).slice(0, 8).join(" + ") || "…" : "…");
       setBars(found);
       setLit(NOISE_GROUPS.map((group) => groupLevel(smooth.current!, labels.current, group.test) > BADGE_ON));
       setNote(`ready · ${(performance.now() - t).toFixed(0)} ms`);
@@ -228,9 +230,38 @@ export function NoiseApp({ bar, onText }: Props) {
       return;
     }
     setPhase("loading");
+    setNote("Asking for the microphone…");
+    // Phones only allow the microphone prompt and audio start inside the tap itself,
+    // so both are begun here, before any download or await of ours.
+    let stream: MediaStream;
+    let ctx: AudioContext;
+    try {
+      const asking = navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
+      });
+      const AudioCtor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      ctx = new AudioCtor({ sampleRate: SR });
+      void ctx.resume().catch(() => {});
+      stream = await asking;
+    } catch (error) {
+      setPhase("error");
+      setNote(
+        error instanceof DOMException && error.name === "NotAllowedError"
+          ? "Microphone blocked — allow it for this site, then start again."
+          : !window.isSecureContext || !navigator.mediaDevices?.getUserMedia
+            ? "This browser or page cannot use the microphone (it needs https)."
+            : "Could not open the microphone here.",
+      );
+      return;
+    }
+    const release = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      void ctx.close().catch(() => {});
+    };
     setNote("Starting the audio engine…");
     const eng = await ensureEngine();
     if (!eng) {
+      release();
       setPhase("error");
       setNote(engineFailed.current ? `The audio engine could not start: ${engineFailed.current}` : "The audio engine could not start here.");
       return;
@@ -246,10 +277,6 @@ export function NoiseApp({ bar, onText }: Props) {
         labels.current = names;
         session.current = create;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-      });
-      const ctx = new AudioContext({ sampleRate: SR });
       const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
       try {
         await ctx.audioWorklet.addModule(url);
@@ -283,8 +310,10 @@ export function NoiseApp({ bar, onText }: Props) {
       setPhase("live");
       setNote("listening…");
     } catch (error) {
+      release();
+      console.error("Noise classifier: could not start listening", error);
       setPhase("error");
-      setNote(error instanceof DOMException && error.name === "NotAllowedError" ? "Microphone blocked — allow it for this site, then start again." : "Could not start listening here.");
+      setNote(`Could not start listening: ${error instanceof Error ? error.message : "unknown error"}`);
     }
   }
 
@@ -322,13 +351,13 @@ export function NoiseApp({ bar, onText }: Props) {
       </button>
       <p className="text-center text-xs text-muted-foreground" role="status">{note}{level ? ` · ${level}` : ""}</p>
       <canvas ref={canvas} aria-hidden="true" className="h-20 w-full rounded-lg border border-border bg-card object-cover" />
-      <div className="grid grid-cols-2 gap-2" role="list" aria-label="Sound badges">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="list" aria-label="Sound badges">
         {NOISE_GROUPS.map((group, at) => <div key={group.label} role="listitem" className={`rounded-lg px-2 py-2 text-center text-xs font-semibold transition-colors ${lit[at] ? "bg-accent text-accent-foreground" : "bg-muted text-muted-foreground"}`}>{group.label}</div>)}
       </div>
       <p className="min-h-6 text-center text-sm font-medium">{sounds}</p>
       <ul className="space-y-1.5">
         {bars.map((hit) => <li key={hit.label} className="flex items-center gap-2 text-xs">
-          <span className="w-28 shrink-0 truncate text-muted-foreground">{hit.label}</span>
+          <span className="w-32 shrink-0 truncate text-muted-foreground">{hit.label}</span>
           <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-accent" style={{ width: `${hit.pct}%` }} /></span>
           <span className="w-10 shrink-0 text-right tabular-nums text-muted-foreground">{hit.pct}%</span>
         </li>)}

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tara_db::Error;
 use uuid::Uuid;
 
-use crate::{MAX_COMMAND_SECONDS, MAX_SECONDS, MIN_SECONDS, Sandbox, Sandboxes, Source};
+use crate::{MAX_AI_CAP, MAX_COMMAND_SECONDS, MAX_SECONDS, MIN_AI_CAP, MIN_SECONDS, Sandbox, Sandboxes, Source};
 
 /// How much of a command's output, from its end, a model is given.
 const OUTPUT_CHARS: usize = 12_000;
@@ -69,7 +69,7 @@ impl Sandboxes {
             ),
             true,
         );
-        vec![
+        let mut specs = vec![
             // It spends money, so the person says yes first.
             Spec { ask_first: true, ..start },
             spec(
@@ -131,6 +131,21 @@ impl Sandboxes {
                 ),
                 true,
             ),
+            // The key can spend the person's credit from inside the machine, so the person says yes to its exact cap.
+            Spec {
+                ask_first: true,
+                ..spec(
+                    "enable_sandbox_ai",
+                    format!(
+                        "Give a running sandbox its own short-lived Tara key so code inside it can call Tara's models itself, in parallel, and you read only its final report instead of many tool results. The key is billed to the person, is for models only, ends when the sandbox does, and may spend at most `spendCap` units ({MIN_AI_CAP} to {MAX_AI_CAP}; 1,000 = $1). It is written to /home/user/.tara/env as TARA_API_KEY and TARA_URL (OpenAI-compatible: POST $TARA_URL/chat/completions with Authorization: Bearer $TARA_API_KEY and a model name from GET $TARA_URL/models). Load it in a command with `. ~/.tara/env`; never print it. Code you run in the sandbox can read the key, so run only code you wrote. Where the sandbox image has them, `tara-ask 'prompt'` asks one model and `pentool` draws vector files. Asked first, naming the cap."
+                    ),
+                    object(
+                        json!({"sandboxId": id, "spendCap": {"type": "integer", "minimum": MIN_AI_CAP, "maximum": MAX_AI_CAP, "description": "The most the key may spend in all, in units (1,000 = $1)."}}),
+                        &["sandboxId", "spendCap"],
+                    ),
+                    false,
+                )
+            },
             spec(
                 "list_sandboxes",
                 "List the person's recent sandboxes and which are still running.",
@@ -143,7 +158,11 @@ impl Sandboxes {
                 object(json!({"sandboxId": id}), &["sandboxId"]),
                 true,
             ),
-        ]
+        ];
+        if self.config.tara_url.is_none() {
+            specs.retain(|spec| spec.name != "enable_sandbox_ai");
+        }
+        specs
     }
 
     /// Runs one of `specs`. The error is a sentence for the model.
@@ -212,6 +231,10 @@ impl Sandboxes {
                 Ok(json!({"url": self.preview(account, input.sandbox_id, input.port).await.map_err(why)?}))
             }
             "list_sandboxes" => Ok(json!({"sandboxes": self.list(account).await.map_err(why)?.iter().map(shown).collect::<Vec<_>>()})),
+            "enable_sandbox_ai" => {
+                let input: Ai = parse(arguments)?;
+                Ok(self.give_ai(account, input.sandbox_id, input.spend_cap).await.map_err(why)?)
+            }
             "stop_sandbox" => {
                 let input: One = parse(arguments)?;
                 Ok(shown(&self.stop(account, input.sandbox_id).await.map_err(why)?))
@@ -338,4 +361,11 @@ mod tests {
     fn quoting_keeps_one_word() {
         assert_eq!(quote("it's"), "'it'\\''s'");
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Ai {
+    sandbox_id: Uuid,
+    spend_cap: i64,
 }

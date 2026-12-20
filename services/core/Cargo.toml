@@ -11,6 +11,7 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+futures-util.workspace = true
 tara-artifacts.workspace = true
 tara-auth.workspace = true
 tara-calendar.workspace = true
@@ -19,11 +20,17 @@ tara-gather.workspace = true
 tara-streams.workspace = true
 tara-argus.workspace = true
 tara-lsi.workspace = true
+tara-audit.workspace = true
 tara-crafts.workspace = true
+tara-nexteditor.workspace = true
+tara-swarm.workspace = true
+tara-brain.workspace = true
 tara-notes.workspace = true
+tara-skills.workspace = true
 tara-interpreter.workspace = true
 tara-tarafold.workspace = true
 tara-design.workspace = true
+tara-video.workspace = true
 tara-distributors.workspace = true
 tara-promotions.workspace = true
 tara-markets.workspace = true
@@ -35,6 +42,7 @@ tara-secrets.workspace = true
 tara-leaderboard.workspace = true
 tara-chat.workspace = true
 tara-cloud.workspace = true
+tara-deployments.workspace = true
 tara-db.workspace = true
 tara-gateway.workspace = true
 tara-hq.workspace = true
@@ -43,6 +51,8 @@ tara-people.workspace = true
 tara-realtime.workspace = true
 tara-sandboxes.workspace = true
 tara-spaces.workspace = true
+tara-attachments.workspace = true
+tara-mcp.workspace = true
 tara-erp.workspace = true
 tara-orbit.workspace = true
 tara-wallet.workspace = true
@@ -51,6 +61,8 @@ tower-http = { version = "0.6", features = ["request-id", "trace"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid.workspace = true
+base64 = "0.22"
+sha2.workspace = true
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

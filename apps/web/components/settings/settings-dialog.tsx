@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { Gauge, KeyRound, MessagesSquare, Plug, SlidersHorizontal, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Gauge, KeyRound, Sparkles, MessagesSquare, Plug, SlidersHorizontal, UserRound } from "lucide-react";
 
 import { AccountSection } from "@/components/settings/account-section";
 import { ApiKeysSection } from "@/components/settings/api-keys-section";
 import { AppearanceSection } from "@/components/settings/appearance-section";
 import { ChatStyleSection } from "@/components/settings/chat-style-section";
+import { GeniusSection } from "@/components/settings/genius-section";
 import { McpSection } from "@/components/settings/mcp-section";
 import { UsageSection } from "@/components/settings/usage-section";
 import { Button } from "@tara/ui/ui/button";
@@ -21,7 +22,8 @@ export type SettingsSectionId =
   | "api-keys"
   | "mcp"
   | "appearance"
-  | "chat";
+  | "chat"
+  | "genius";
 
 export const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; label: string; icon: typeof UserRound }> = [
   { id: "account", label: "Account", icon: UserRound },
@@ -30,6 +32,7 @@ export const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; label: string; ic
   { id: "mcp", label: "Tara MCP", icon: Plug },
   { id: "appearance", label: "Appearance", icon: SlidersHorizontal },
   { id: "chat", label: "Chat thread", icon: MessagesSquare },
+  { id: "genius", label: "Genius Mode", icon: Sparkles },
 ];
 
 /** Account settings, carried over from v1: a dialog everywhere, fullscreen on phones. */
@@ -44,22 +47,28 @@ export function SettingsDialog({
 }) {
   const [section, setSection] = useState<SettingsSectionId>(defaultSection);
   const viewer = useViewer();
+  const nav = useRef<HTMLElement>(null);
+
+  // On phones the sections are one swipeable row; keep the chosen one in view.
+  useEffect(() => {
+    nav.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [section, open]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="grid h-dvh w-full max-w-none grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none p-0 max-sm:left-0 max-sm:top-0 max-sm:translate-x-0 max-sm:translate-y-0 sm:h-[min(85dvh,42rem)] sm:w-[calc(100%-2rem)] sm:max-w-4xl sm:rounded-xl">
-        <header className="border-b border-border px-5 py-4 pr-12 sm:px-6">
+      <DialogContent className="grid h-dvh w-full max-w-none grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-none p-0 max-sm:left-0 max-sm:top-0 max-sm:translate-x-0 max-sm:translate-y-0 max-sm:pb-[env(safe-area-inset-bottom)] sm:h-[min(85dvh,42rem)] sm:w-[calc(100%-2rem)] sm:max-w-4xl sm:rounded-xl">
+        <header className="border-b border-border px-4 py-3 pr-14 sm:px-6 sm:py-4">
           <DialogTitle className="text-lg">Settings</DialogTitle>
         </header>
         <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[13rem_minmax(0,1fr)] sm:grid-rows-1">
-          <nav aria-label="Settings sections" className="grid grid-cols-2 gap-1 bg-muted/20 p-3 sm:flex sm:flex-col sm:p-4">
+          <nav ref={nav} aria-label="Settings sections" className="flex gap-1.5 overflow-x-auto overscroll-x-contain border-b border-border bg-muted/20 px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-col sm:gap-1 sm:overflow-x-visible sm:border-b-0 sm:p-4">
             {SETTINGS_SECTIONS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 aria-current={section === id ? "page" : undefined}
                 onClick={() => setSection(id)}
-                className={`flex h-11 shrink-0 items-center gap-2.5 rounded-lg px-3 text-left text-[15px] motion-safe:transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${section === id ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:bg-background/70 hover:text-foreground"}`}
+                className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-left text-sm sm:h-11 sm:gap-2.5 sm:rounded-lg sm:px-3 sm:text-[15px] motion-safe:transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${section === id ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:bg-background/70 hover:text-foreground"}`}
               >
                 <Icon className="size-4" aria-hidden="true" />{label}
               </button>
@@ -67,7 +76,7 @@ export function SettingsDialog({
           </nav>
           <ScrollArea className="min-h-0">
             {/* Keyed so that each section opens at its top. */}
-            <div key={section} className="min-w-0 p-5 sm:p-8">
+            <div key={section} className="min-w-0 p-4 sm:p-8">
               {viewer.status === "user" ? (
                 <>
                   {section === "account" ? <AccountSection /> : null}
@@ -76,6 +85,7 @@ export function SettingsDialog({
                   {section === "mcp" ? <McpSection /> : null}
                   {section === "appearance" ? <AppearanceSection /> : null}
                   {section === "chat" ? <ChatStyleSection /> : null}
+                  {section === "genius" ? <GeniusSection /> : null}
                 </>
               ) : null}
               {viewer.status === "guest" ? (

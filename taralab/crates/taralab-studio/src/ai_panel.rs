@@ -38,6 +38,7 @@ struct Done {
 }
 
 type Slot = Arc<Mutex<Option<Result<Done, String>>>>;
+type Models = Arc<Mutex<Option<Result<Vec<String>, String>>>>;
 
 static MODEL: Mutex<Option<String>> = Mutex::new(None);
 
@@ -51,6 +52,11 @@ pub struct AiPanel {
     tokens: u64,
     job: Option<Slot>,
     undo: Option<String>,
+    /// The chat models Tara's core offers, fetched once after sign-in; the choice itself is `MODEL`.
+    models: Vec<String>,
+    models_job: Option<Models>,
+    models_tried: bool,
+    models_error: Option<String>,
 }
 
 const IDEAS: [(&str, &str); 4] = [
@@ -112,6 +118,70 @@ impl AiPanel {
         });
     }
 
+    fn fetch_models(&mut self, ctx: &egui::Context) {
+        self.models_tried = true;
+        let slot: Models = Arc::new(Mutex::new(None));
+        self.models_job = Some(slot.clone());
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| -> Result<Vec<String>, String> {
+                let token = taralab_auth::load_token().ok_or("Not signed in.")?;
+                let base = taralab_auth::default_base();
+                let core = taralab_auth::core_for(&base);
+                let token = taralab_auth::Client::new(&base).core_token(&token).map_err(|e| e.to_string())?;
+                ChatClient::list_models(&core, &token)
+            })();
+            *slot.lock().unwrap() = Some(result);
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_models(&mut self) {
+        let Some(slot) = &self.models_job else { return };
+        let Some(result) = slot.lock().unwrap().take() else { return };
+        self.models_job = None;
+        match result {
+            Ok(list) => {
+                self.models_error = None;
+                self.models = list;
+            }
+            Err(e) => self.models_error = Some(e),
+        }
+    }
+
+    /// The model switcher: "Automatic" (the core's first chat model, or `TARALAB_MODEL`) or one the core lists.
+    fn model_picker(&mut self, ui: &mut egui::Ui, busy: bool) {
+        let chosen = MODEL.lock().unwrap().clone();
+        let shown = chosen.clone().unwrap_or_else(|| "Automatic".to_string());
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Model").small().color(ui::DIM));
+            ui.add_enabled_ui(!busy, |ui| {
+                egui::ComboBox::from_id_salt("ai_model")
+                    .selected_text(shown)
+                    .width(ui.available_width().min(240.0))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(chosen.is_none(), "Automatic").clicked() {
+                            *MODEL.lock().unwrap() = None;
+                        }
+                        for m in &self.models {
+                            if ui.selectable_label(chosen.as_deref() == Some(m.as_str()), m).clicked() {
+                                *MODEL.lock().unwrap() = Some(m.clone());
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("Which Tara model answers. Each has its own price, billed to your Tara credit.");
+            });
+            if self.models_job.is_some() {
+                ui.spinner();
+            } else if let Some(e) = &self.models_error {
+                if ui.small_button("Retry").on_hover_text(e.as_str()).clicked() {
+                    self.models_tried = false;
+                }
+            }
+        });
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(slot) = &self.job else { return };
         let Some(result) = slot.lock().unwrap().take() else { return };
@@ -147,11 +217,16 @@ impl AiPanel {
             return false;
         };
 
+        self.poll_models();
+        if !self.models_tried {
+            self.fetch_models(&ctx);
+        }
         let busy = self.job.is_some();
         egui::Panel::bottom("ai_input")
             .show_separator_line(false)
             .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 6)))
             .show_inside(ui, |ui| {
+                self.model_picker(ui, busy);
                 ui.label(
                     egui::RichText::new(format!("{} tokens this session · each answer is billed to your Tara credit", self.tokens))
                         .small()

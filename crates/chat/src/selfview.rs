@@ -69,7 +69,12 @@ pub async fn call(chat: &Chat, claimed: &Claimed, name: &str, arguments: &Value)
 
 async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
     let budget = context::budget(&claimed.model);
-    let found = claimed.history(&chat.db, (budget as f64 * context::EARLIER_SHARE) as u64).await?;
+    let chat_digest = claimed.chat_digest(&chat.db).await?;
+    let manual_upto = chat_digest
+        .as_ref()
+        .filter(|digest| digest.manual && digest.upto >= 0)
+        .map(|digest| digest.upto);
+    let found = claimed.history(&chat.db, (budget as f64 * context::EARLIER_SHARE) as u64, manual_upto).await?;
     let instructions = chat
         .tools
         .brief()
@@ -81,7 +86,6 @@ async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
         Some(seq) => claimed.turns_upto(&chat.db, seq).await?,
         None => 0,
     };
-    let chat_digest = claimed.chat_digest(&chat.db).await?;
     let turn_digest = claimed.digest(&chat.db).await?;
     Ok(json!({
         "model": claimed.model,
@@ -113,9 +117,9 @@ async fn digests(chat: &Chat, claimed: &Claimed, which: &str) -> tara_db::Result
     let mut out = json!({});
     if which != "turn" {
         out["chat"] = match claimed.chat_digest(&chat.db).await? {
-            Some((upto, text)) => {
-                let covers = claimed.turns_upto(&chat.db, upto).await?;
-                json!({"coversTurns": format!("1 to {covers}"), "text": cut(&text, DIGEST_CHARS)})
+            Some(digest) => {
+                let covers = claimed.turns_upto(&chat.db, digest.upto).await?;
+                json!({"coversTurns": format!("1 to {covers}"), "text": cut(&digest.text, DIGEST_CHARS)})
             }
             None => json!(null),
         };
@@ -194,7 +198,10 @@ fn cut(text: &str, most: usize) -> String {
 
 /// A short stretch of `text` around the first place `query` shows (any case).
 fn around(text: &str, query: &str) -> String {
-    let at = text.to_lowercase().find(&query.to_lowercase()).map_or(0, |byte| text.to_lowercase()[..byte].chars().count());
+    let at = text
+        .to_lowercase()
+        .find(&query.to_lowercase())
+        .map_or(0, |byte| text.to_lowercase()[..byte].chars().count());
     let start = at.saturating_sub(SNIPPET_CHARS / 3);
     text.chars().skip(start).take(SNIPPET_CHARS).collect()
 }

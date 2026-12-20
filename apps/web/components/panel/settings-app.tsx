@@ -8,7 +8,7 @@ import { CreditLine } from "@/components/panel/photo-credit";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { ORBIT_APPS, type AppId } from "@/lib/orbit/apps";
-import { ACCENTS, APP_NAMES, DEFAULT_PREFS, DIMS, ICON_SHAPES, ICON_STYLES, RAIL_SIZES, setOrbitPrefs, SIZES, SPACINGS, useOrbitPrefs, VEILS, WALLPAPERS, type OrbitPrefs } from "@/lib/orbit/prefs";
+import { ACCENTS, APP_NAMES, CORNERS, DEFAULT_PREFS, DIMS, GLASSES, HOME_LAYOUTS, ICON_SHAPES, ICON_STYLES, RAIL_LAYOUTS, RAIL_SIZES, setOrbitPrefs, SIZES, SPACINGS, TAB_POSITIONS, useOrbitPrefs, VEILS, WALLPAPERS, type OrbitPrefs } from "@/lib/orbit/prefs";
 import { PICTURE_TYPES, shrink } from "@/lib/pictures";
 
 const SHOWN: AppId[] = ["pictures", "paint", "notes", "settings"];
@@ -22,7 +22,7 @@ const photoStyle = (photo: string | null) => (photo ? { backgroundImage: `url("$
 function Row<T extends string>({ label, name, options, value, onChoose, show }: { label: string; name: string; options: readonly (readonly [T, string])[]; value: T; onChoose: (next: T) => void; show: (id: T, label: string) => ReactNode }) {
   return <div role="radiogroup" aria-label={label} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
     <span className="text-sm" aria-hidden="true">{label}</span>
-    <div className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+    <div className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
       {options.map(([id, text]) => <label key={id} className={segment} title={text}>
         <input type="radio" name={name} value={id} checked={value === id} onChange={() => onChoose(id)} aria-label={text} className="sr-only" />
         <span aria-hidden="true">{show(id, text)}</span>
@@ -90,6 +90,10 @@ export function SettingsApp() {
         />
       </fieldset>
 
+      {prefs.wallpaper !== "none" ? <div className="rounded-2xl border border-border bg-card">
+        <Row label="Transparency" name="orbit-glass" options={GLASSES} value={prefs.glass} onChoose={(glass) => set({ glass })} show={(_, text) => text} />
+      </div> : null}
+
       {prefs.wallpaper === "photo" ? <div className="rounded-2xl border border-border bg-card">
         <Row label="Photo dimming" name="orbit-dim" options={DIMS} value={prefs.dim} onChoose={(dim) => set({ dim })} show={(_, text) => text} />
       </div> : null}
@@ -100,15 +104,21 @@ export function SettingsApp() {
         <Row label="Accent colour" name="orbit-accent" options={ACCENTS} value={prefs.accent} onChoose={(accent) => set({ accent })} show={(id) => <span className={`orbit-swatch-${id} block size-4 rounded-full`} />} />
         <Row label="Icon style" name="orbit-icons" options={ICON_STYLES} value={prefs.icons} onChoose={(icons) => set({ icons })} show={(id) => <span data-orbit-icons={id} data-orbit-icon-size="medium"><span className="orbit-icon orbit-icon-paint block size-5" /></span>} />
         <Row label="Icon shape" name="orbit-shape" options={ICON_SHAPES} value={prefs.shape} onChoose={(shape) => set({ shape })} show={(id) => <span className={`block size-4 border-2 border-current ${id === "circle" ? "rounded-full" : id === "square" ? "rounded-[2px]" : "rounded-md"}`} />} />
+        <Row label="Corner radius" name="orbit-corners" options={CORNERS} value={prefs.corners} onChoose={(corners) => set({ corners })} show={(id) => <span className={`block size-4 border-2 border-b-0 border-r-0 border-current ${id === "sharp" ? "rounded-tl-none" : id === "soft" ? "rounded-tl-[4px]" : id === "round" ? "rounded-tl-[8px]" : "rounded-tl-[14px]"}`} />} />
         <Row label="Icon size" name="orbit-icon-size" options={SIZES} value={prefs.iconSize} onChoose={(iconSize) => set({ iconSize })} show={(id) => <span className={`block rounded-[27%] bg-current ${id === "small" ? "size-2.5" : id === "large" ? "size-5" : "size-3.5"}`} />} />
         <Row label="Text size" name="orbit-text-size" options={SIZES} value={prefs.textSize} onChoose={(textSize) => set({ textSize })} show={(id) => <span className={id === "small" ? "text-[11px]" : id === "large" ? "text-[19px]" : "text-[15px]"}>A</span>} />
       </div>
 
       <div className="divide-y divide-border rounded-2xl border border-border bg-card">
+        <Row label="Home layout" name="orbit-home-layout" options={HOME_LAYOUTS} value={prefs.homeLayout} onChoose={(homeLayout) => set({ homeLayout })} show={(_, text) => text} />
         <Row label="App names" name="orbit-names" options={APP_NAMES} value={prefs.names} onChoose={(names) => set({ names })} show={(_, text) => text} />
         <Row label="Spacing" name="orbit-spacing" options={SPACINGS} value={prefs.spacing} onChoose={(spacing) => set({ spacing })} show={(_, text) => text} />
-        {/* Only wide screens have a rail. */}
-        <div className="hidden lg:block"><Row label="Rail" name="orbit-rail" options={RAIL_SIZES} value={prefs.rail} onChoose={(rail) => set({ rail })} show={(_, text) => text} /></div>
+        {/* Only wide screens have a rail or tabs. */}
+        <div className="hidden lg:block">
+          <Row label="Rail layout" name="orbit-rail-layout" options={RAIL_LAYOUTS} value={prefs.railLayout} onChoose={(railLayout) => set({ railLayout })} show={(_, text) => text} />
+          {prefs.railLayout === "rail" ? <Row label="Rail size" name="orbit-rail" options={RAIL_SIZES} value={prefs.rail} onChoose={(rail) => set({ rail })} show={(_, text) => text} /> : null}
+          {prefs.railLayout === "tabs" ? <Row label="Tab position" name="orbit-tab-position" options={TAB_POSITIONS} value={prefs.tabPosition} onChoose={(tabPosition) => set({ tabPosition })} show={(_, text) => text} /> : null}
+        </div>
       </div>
 
       {problem ? <p role="status" className="text-sm text-muted-foreground">{problem}</p> : null}

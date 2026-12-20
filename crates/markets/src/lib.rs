@@ -1,11 +1,10 @@
 //! Markets: live prices, charts and coin pages from CoinGecko, and the coins a member follows. This crate owns
 //! `core.market_watch`; prices are read live and never stored.
 //!
-//! - **Whose key.** The member's own CoinGecko key (a vault secret named `COINGECKO_API_KEY`) is used first and costs
-//!   us nothing. Without one, Taraspace's shared key (`COINGECKO_API_KEY` in the core's environment) answers behind a
-//!   per-person limit and a short cache; without that, CoinGecko's keyless public API does, at a low limit. The
-//!   plan (Pro or Demo) of a member's key is found by trying Pro, then Demo.
-//! - **Keys never leave the core.** Not to a browser, a log, a model or a sandbox.
+//! - **Whose key.** Always Taraspace's: the shared key (`COINGECKO_API_KEY` in the core's environment) answers behind a
+//!   per-person limit and a short cache; without it, CoinGecko's keyless public API does, at a low limit. Members
+//!   do not bring a key of their own.
+//! - **The key never leaves the core.** Not to a browser, a log, a model or a sandbox.
 //! - **Live updates** are in `stream`: one upstream feed for everyone, fanned out to screens.
 #![forbid(unsafe_code)]
 
@@ -23,13 +22,12 @@ use reqwest::Client;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tara_db::{Error, Result, StatusCode, bad};
-use tara_secrets::Secrets;
 use uuid::Uuid;
 
 pub use stream::router;
 pub use tools::Spec;
 
-/// The vault secret a member saves their own key under.
+/// The environment variable that holds Taraspace's CoinGecko key.
 pub const KEY_NAME: &str = "COINGECKO_API_KEY";
 /// Most coins a member can follow.
 pub const MAX_WATCHED: i64 = 50;
@@ -69,7 +67,6 @@ impl Plan {
 /// Whose key an answer used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
-    Yours,
     Shared,
     Public,
 }
@@ -77,7 +74,6 @@ pub enum Source {
 impl Source {
     pub fn name(self) -> &'static str {
         match self {
-            Source::Yours => "yours",
             Source::Shared => "shared",
             Source::Public => "public",
         }
@@ -92,10 +88,8 @@ pub struct Markets {
 struct Inner {
     db: PgPool,
     http: Client,
-    secrets: Secrets,
     shared: Option<(Plan, String)>,
     cache: Mutex<HashMap<String, (Instant, Value)>>,
-    plans: Mutex<HashMap<Uuid, Plan>>,
     hits: Mutex<HashMap<String, (Instant, u32)>>,
     hub: stream::Hub,
 }
@@ -108,10 +102,7 @@ enum Reply {
 }
 
 fn busy() -> Error {
-    Error(
-        StatusCode::TOO_MANY_REQUESTS,
-        "CoinGecko is busy. Try again in a minute, or add your own key in Markets.".into(),
-    )
+    Error(StatusCode::TOO_MANY_REQUESTS, "CoinGecko is busy. Try again in a minute.".into())
 }
 
 fn secs(n: u64) -> Duration {
@@ -119,7 +110,7 @@ fn secs(n: u64) -> Duration {
 }
 
 impl Markets {
-    pub fn new(db: PgPool, http: Client, secrets: Secrets, var: impl Fn(&str) -> Option<String>) -> Self {
+    pub fn new(db: PgPool, http: Client, var: impl Fn(&str) -> Option<String>) -> Self {
         let shared = var(KEY_NAME).filter(|key| !key.trim().is_empty()).map(|key| {
             let plan = if var("COINGECKO_PLAN").is_some_and(|plan| plan.eq_ignore_ascii_case("demo")) {
                 Plan::Demo
@@ -133,10 +124,8 @@ impl Markets {
             inner: Arc::new(Inner {
                 db,
                 http,
-                secrets,
                 shared,
                 cache: Mutex::default(),
-                plans: Mutex::default(),
                 hits: Mutex::default(),
                 hub: stream::Hub::new(stream_key),
             }),
@@ -205,41 +194,6 @@ impl Markets {
         if let Some(value) = self.cached(&cache_key, ttl) {
             return Ok(value);
         }
-        let own = match account {
-            Some(account) => self
-                .inner
-                .secrets
-                .named(account, KEY_NAME)
-                .await
-                .ok()
-                .flatten()
-                .filter(|key| !key.trim().is_empty()),
-            None => None,
-        };
-        if let (Some(account), Some(key)) = (account, own) {
-            let key = key.trim();
-            let known = self.inner.plans.lock().ok().and_then(|plans| plans.get(&account).copied());
-            let attempts = match known {
-                Some(plan) => vec![plan],
-                None => vec![Plan::Pro, Plan::Demo],
-            };
-            for plan in attempts {
-                if let Reply::Ok(value) = self.send(plan, Some(key), path, query).await? {
-                    if let Ok(mut plans) = self.inner.plans.lock() {
-                        plans.insert(account, plan);
-                    }
-                    self.remember(cache_key.clone(), &value);
-                    return Ok(value);
-                }
-            }
-            if let Ok(mut plans) = self.inner.plans.lock() {
-                plans.remove(&account);
-            }
-            return Err(Error(
-                StatusCode::UNAUTHORIZED,
-                "CoinGecko did not accept your key. Check it in Markets > Key.".into(),
-            ));
-        }
         let who = account.map_or_else(|| "feed".to_owned(), |account| account.to_string());
         if let Some((plan, shared)) = &self.inner.shared {
             if !self.allow(&who, SHARED_PER_PERSON) {
@@ -265,20 +219,11 @@ impl Markets {
 
     /// Whose key would answer this person now, and whether CoinGecko accepts it.
     pub async fn status(&self, account: Uuid) -> Result<Value> {
-        let own = self.inner.secrets.named(account, KEY_NAME).await.ok().flatten().is_some();
-        let source = if own {
-            Source::Yours
-        } else if self.inner.shared.is_some() {
-            Source::Shared
-        } else {
-            Source::Public
-        };
-        // Not cached on purpose: this is how a person checks a key they just saved.
+        let source = if self.inner.shared.is_some() { Source::Shared } else { Source::Public };
         let probe = self.get(Some(account), "/ping", &[("t", Uuid::new_v4().to_string())], secs(0)).await;
-        let plan = self.inner.plans.lock().ok().and_then(|plans| plans.get(&account).copied());
         Ok(json!({
             "source": source.name(),
-            "plan": if own { plan.map(Plan::name) } else { self.inner.shared.as_ref().map(|(plan, _)| plan.name()) },
+            "plan": self.inner.shared.as_ref().map(|(plan, _)| plan.name()),
             "ok": probe.is_ok(),
             "problem": probe.err().map(|error| error.1),
             "live": self.inner.hub.upstream(),

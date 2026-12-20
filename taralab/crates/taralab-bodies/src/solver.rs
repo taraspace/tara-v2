@@ -4,6 +4,7 @@
 //! things at rest stay at rest and stacks stand.
 use crate::math::{Q, V};
 use serde::{Deserialize, Serialize};
+use std::ops::Mul;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Shape {
@@ -633,8 +634,7 @@ impl Bodies {
         // (overlap, whose axis (0 = a, 1 = b), which)
         let mut best = (f64::MAX, 0usize, 0usize);
         for (who, axes) in [(0usize, &axes_a), (1usize, &axes_b)] {
-            for k in 0..3 {
-                let n = axes[k];
+            for (k, &n) in axes.iter().enumerate() {
                 let ov = reach(&axes_a, ha, n) + reach(&axes_b, hb, n) - t.dot(n).abs();
                 if ov <= 0.0 {
                     return;

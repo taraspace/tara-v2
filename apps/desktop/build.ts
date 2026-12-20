@@ -11,6 +11,9 @@ const result = await Bun.build({
   entrypoints: ["src/main.tsx"],
   outdir: "dist",
   minify: true,
+  // Orbit and anything else loaded on demand becomes its own file, so the first screen reads less.
+  splitting: true,
+  target: "browser",
   define: { __TARA_URL__: JSON.stringify(url), "process.env.NODE_ENV": JSON.stringify("production") },
 });
 if (!result.success) throw new AggregateError(result.logs, "Build failed");

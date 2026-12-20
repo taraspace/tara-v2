@@ -219,7 +219,11 @@ impl Tts {
             #[cfg(feature = "wgpu")]
             {
                 let engine = wgpu_f5::NativeF5::load(model_dir)?;
-                device_name = if engine.adapter().ends_with("fp16)") { "wgpu fp16" } else { "wgpu fp32" };
+                device_name = if engine.adapter().ends_with("fp16)") {
+                    "wgpu fp16"
+                } else {
+                    "wgpu fp32"
+                };
                 native_engine = Some(engine);
             }
             #[cfg(not(feature = "wgpu"))]
@@ -328,7 +332,7 @@ impl Tts {
             let wave =
                 self.generate(&clean, &ref_text, &cond_mel, ref_len, total, opts, &mut rng)?;
             if index > 0 {
-                out.extend(std::iter::repeat(0f32).take(SAMPLE_RATE as usize / 8));
+                out.extend(std::iter::repeat_n(0f32, SAMPLE_RATE as usize / 8));
             }
             out.extend(wave);
         }
@@ -504,7 +508,9 @@ fn read_f32_file(path: &Path, count: usize) -> Result<Vec<f32>> {
         );
     }
     Ok(bytes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
         .collect())
 }
@@ -539,7 +545,7 @@ pub fn clean_burmese(text: &str, speed: f32) -> (String, f64) {
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
         spaced.push(c);
-        if (c == '၊' || c == '။') && it.peek().map_or(false, |n| !n.is_whitespace()) {
+        if (c == '၊' || c == '။') && it.peek().is_some_and(|n| !n.is_whitespace()) {
             spaced.push(' ');
         }
     }

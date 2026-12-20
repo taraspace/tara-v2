@@ -79,6 +79,11 @@ pub fn check_path(path: &str) -> Result<String> {
         if part.is_empty() || part == "." || part == ".." || SKIP.contains(&part) {
             return Err(bad_path());
         }
+        // Real environment files hold secrets: they live in the vault, never in a project's files (so never in a commit).
+        let env = part == ".env" || (part.starts_with(".env.") && ![".env.example", ".env.sample", ".env.template"].contains(&part));
+        if env {
+            return Err(bad("Keep secrets in the project's Environment, not in a file: .env files are not stored"));
+        }
     }
     Ok(path.into())
 }
@@ -319,6 +324,8 @@ mod tests {
             "a/",
             "a\\b",
             ".git/config",
+            ".env",
+            "web/.env.local",
             "web/node_modules/x/index.js",
             "a/./b",
             "x\u{0}y",

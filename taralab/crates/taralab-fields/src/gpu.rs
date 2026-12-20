@@ -110,7 +110,15 @@ struct Gpu {
 static GPU: OnceLock<Option<Mutex<Gpu>>> = OnceLock::new();
 
 fn gpu() -> Option<&'static Mutex<Gpu>> {
-    GPU.get_or_init(|| Gpu::new().ok().map(Mutex::new)).as_ref()
+    // TARALAB_NO_GPU=1 runs the liquid on the CPU, as CI (no graphics card) does.
+    GPU.get_or_init(|| {
+        if std::env::var_os("TARALAB_NO_GPU").is_some() {
+            None
+        } else {
+            Gpu::new().ok().map(Mutex::new)
+        }
+    })
+    .as_ref()
 }
 
 /// Is there a graphics card the liquid solver can use?

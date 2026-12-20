@@ -31,6 +31,9 @@ const DOCS_MOVES: [string, string][] = [
   ["api/:path*", "build/models-api"],
 ];
 
+/** Where the first hosted Orbit app lives (Swarm, on its own deployment): only this list lets Tara frame it besides E2B previews. */
+const SWARM_ORIGIN = (process.env.NEXT_PUBLIC_SWARM_ORIGIN ?? "https://swarmgg.vercel.app").replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Docker images (deploy/web.Dockerfile) run the standalone server; traced from the repository root, so the SDK comes along.
@@ -63,8 +66,9 @@ const nextConfig: NextConfig = {
       { source: "/.well-known/oauth-protected-resource/mcp", destination: `${core}/.well-known/oauth-protected-resource/mcp` },
       { source: "/.well-known/oauth-authorization-server/api/auth", destination: `${api}/.well-known/oauth-authorization-server/api/auth` },
       { source: "/.well-known/openid-configuration/api/auth", destination: `${api}/.well-known/openid-configuration/api/auth` },
-      { source: "/v1/:path(models|wallet|keys|chat/completions|embeddings|rerank|images|audio/speech|search)", destination: `${core}/v1/:path` },
+      { source: "/v1/:path(models|wallet|keys|chat/completions|embeddings|rerank|images|attachments|audio/speech|search)", destination: `${core}/v1/:path` },
       { source: "/gateway/v1/:path*", destination: `${core}/gateway/v1/:path*` },
+      { source: "/v1/attachments/:path*", destination: `${core}/v1/attachments/:path*` },
       { source: "/v1/keys/:id", destination: `${core}/v1/keys/:id` },
       { source: "/v1/chats", destination: `${core}/v1/chats` },
       { source: "/v1/chat-style", destination: `${core}/v1/chat-style` },
@@ -80,15 +84,20 @@ const nextConfig: NextConfig = {
       { source: "/v1/markets/stream", destination: `${core}/v1/markets/stream` },
       { source: "/v1/apps", destination: `${core}/v1/apps` },
       { source: "/v1/apps/:path*", destination: `${core}/v1/apps/:path*` },
+      { source: "/v1/mcp-servers", destination: `${core}/v1/mcp-servers` },
+      { source: "/v1/mcp-servers/:path*", destination: `${core}/v1/mcp-servers/:path*` },
       { source: "/v1/connectors", destination: `${core}/v1/connectors` },
       { source: "/v1/secrets", destination: `${core}/v1/secrets` },
       { source: "/v1/secrets/:path*", destination: `${core}/v1/secrets/:path*` },
       { source: "/v1/connectors/:path*", destination: `${core}/v1/connectors/:path*` },
+      { source: "/v1/images/:path*", destination: `${core}/v1/images/:path*` },
+      { source: "/v1/interpreter/:path*", destination: `${core}/v1/interpreter/:path*` },
       { source: "/v1/spaces", destination: `${core}/v1/spaces` },
       { source: "/v1/spaces/:path*", destination: `${core}/v1/spaces/:path*` },
       { source: "/v1/argus/:path*", destination: `${core}/v1/argus/:path*` },
       { source: "/v1/meet/:path*", destination: `${core}/v1/meet/:path*` },
       { source: "/v1/live/:path*", destination: `${core}/v1/live/:path*` },
+      { source: "/v1/public/audit", destination: `${core}/v1/public/audit` },
       { source: "/v1/gather/:path*", destination: `${core}/v1/gather/:path*` },
       { source: "/v1/orbits", destination: `${core}/v1/orbits` },
       { source: "/v1/orbits/:path*", destination: `${core}/v1/orbits/:path*` },
@@ -106,14 +115,25 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/:path*",
+        source: "/:path((?!runner/host\\.html$).*)",
         headers: [
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+          { key: "Content-Security-Policy", value: `frame-ancestors 'none'; frame-src 'self' https://*.e2b.app ${SWARM_ORIGIN}; base-uri 'self'; form-action 'self'; object-src 'none'` },
+        ],
+      },
+      {
+        // The desktop app frames this one page to run artifacts: every other page refuses framing.
+        source: "/runner/host.html",
+        headers: [
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+          { key: "Content-Security-Policy", value: "frame-ancestors http://tauri.localhost https://tauri.localhost tauri://localhost; base-uri 'none'; object-src 'none'" },
         ],
       },
     ];

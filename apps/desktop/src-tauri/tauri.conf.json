@@ -13,7 +13,7 @@
       { "label": "main", "title": "Tara", "width": 1100, "height": 760, "minWidth": 420, "minHeight": 520, "backgroundColor": "#17110F" }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; frame-src http://tararunner.localhost tararunner: https://taraspace.space http://localhost:3000; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     }
   },
   "bundle": {

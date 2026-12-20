@@ -19,7 +19,7 @@ const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", 
 const INPUT_MAX = 6;
 
 type Picker = {
-  kind: "sessions" | "models";
+  kind: "sessions" | "models" | "settings";
   title: string;
   items: { label: string; value: string }[];
   index: number;
@@ -80,6 +80,8 @@ export async function chatScreen(argv: string[], context: Context) {
   let historyAt = -1;
   let scroll = 0;
   let notice = "";
+  // Genius Mode (opt in): helpers work under deadlines the core enforces. Off unless asked for.
+  let genius = argv.includes("--genius");
   let picker = null as Picker | null;
   let panel = null as { title: string; rows: string[] } | null;
   const queue: string[] = [];
@@ -110,7 +112,7 @@ export async function chatScreen(argv: string[], context: Context) {
 
     const out: string[] = [];
     const title = clean(view?.title || "New chat");
-    const right = ` ${model} `;
+    const right = ` ${genius ? "genius · " : ""}${model} `;
     const left = ` ${paint.bold(paint.accent("Tara"))} ${paint.dim("·")} ${paint.dim(fit(title, Math.max(4, cols - width(right) - 10)))}`;
     out.push(left + " ".repeat(Math.max(1, cols - width(left) - width(right))) + paint.dim(right));
 
@@ -256,7 +258,7 @@ export async function chatScreen(argv: string[], context: Context) {
     live = { text: "", reasoning: "", steps: [] };
     draw();
     try {
-      await chat.send(id, { id: mine, text, model, ask: true });
+      await chat.send(id, { id: mine, text, model, ask: true, ...(genius ? { genius: true } : {}) });
     } catch (problem) {
       pending.length = 0;
       live = null;
@@ -333,6 +335,23 @@ export async function chatScreen(argv: string[], context: Context) {
         }
         picker = { kind: "models", title: "Model", query: "", index: Math.max(0, models.indexOf(model)), items: models.map((each) => ({ label: each, value: each })) };
         return;
+      case "settings":
+      case "genius":
+        if (argument === "on" || argument === "off") {
+          genius = argument === "on";
+          return void (notice = `Genius Mode ${argument}`);
+        }
+        picker = {
+          kind: "settings",
+          title: "Settings · Genius Mode (helpers work under deadlines; costs more credit)",
+          query: "",
+          index: genius ? 1 : 0,
+          items: [
+            { label: "Genius Mode off (normal)", value: "off" },
+            { label: "Genius Mode on", value: "on" },
+          ],
+        };
+        return;
       case "usage": {
         const days = argument ? Number(argument) : 7;
         if (!Number.isInteger(days) || days < 1 || days > 90) return void (notice = "Usage takes days from 1 to 90: /usage 30");
@@ -356,7 +375,7 @@ export async function chatScreen(argv: string[], context: Context) {
       case "exit":
         return quit();
       case "help":
-        notice = "/new /chats /model [id] /usage [days] /rename name /stop /quit · Alt+Enter newline · PgUp/PgDn scroll";
+        notice = "/new /chats /model [id] /genius [on|off] /usage [days] /rename name /stop /quit · Alt+Enter newline · PgUp/PgDn scroll";
         return;
       default:
         notice = `No command /${name}. Try /help`;
@@ -391,7 +410,10 @@ export async function chatScreen(argv: string[], context: Context) {
       const chosen = current.items[current.index]?.value;
       picker = null;
       if (chosen !== undefined && current.kind === "sessions") void open(chosen);
-      else if (chosen !== undefined) model = chosen;
+      else if (chosen !== undefined && current.kind === "settings") {
+        genius = chosen === "on";
+        notice = `Genius Mode ${chosen}`;
+      } else if (chosen !== undefined) model = chosen;
     } else if (key.ctrl && key.name === "n" && current.kind === "sessions") void open(null);
     else if (current.kind === "sessions" && key.name === "backspace") void sessions(Array.from(current.query).slice(0, -1).join(""));
     else if (current.kind === "sessions" && key.name === "char" && key.text && !key.ctrl && !key.alt) void sessions(current.query + key.text);

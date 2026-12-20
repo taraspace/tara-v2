@@ -29,6 +29,10 @@ pub fn token_cost(input: i64, output: i64, input_rate: i64, output_rate: i64) ->
 /// provider's reported usage.
 const IMAGE_BYTES_EQUIVALENT: usize = 3_000;
 const MAX_IMAGES_PER_REQUEST: usize = 4;
+/// The same flat charge for one sound clip (a few minutes of speech is a few thousand tokens), so the base64 size
+/// is not counted. Settlement bills the provider's reported usage.
+const AUDIO_BYTES_EQUIVALENT: usize = 6_000;
+const MAX_AUDIO_PER_REQUEST: usize = 1;
 /// Coding harnesses (Claude Code, opencode) send long histories, big system prompts and many tools, and ask for
 /// large outputs. These bound a request well above that, below the 2 MB body limit.
 const MAX_MESSAGES: usize = 2000;
@@ -51,10 +55,21 @@ fn image_url(part: &Value) -> Option<&str> {
             .any(|kind| url.starts_with(&format!("data:image/{kind};base64,")));
     ok.then_some(url)
 }
+/// A sound part is `{"type":"input_audio","input_audio":{"data": base64, "format": "wav" | "mp3"}}`; returns the data.
+fn input_audio(part: &Value) -> Option<&str> {
+    if part.get("type").and_then(Value::as_str) != Some("input_audio") {
+        return None;
+    }
+    let format = part.pointer("/input_audio/format").and_then(Value::as_str)?;
+    let data = part.pointer("/input_audio/data").and_then(Value::as_str)?;
+    let ok = matches!(format, "wav" | "mp3") && !data.is_empty() && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    ok.then_some(data)
+}
 fn content_part_ok(part: &Value) -> bool {
     match part.get("type").and_then(Value::as_str) {
         Some("text") => part.get("text").is_some_and(Value::is_string),
         Some("image_url") => image_url(part).is_some(),
+        Some("input_audio") => input_audio(part).is_some(),
         _ => false,
     }
 }
@@ -80,19 +95,32 @@ fn image_stats(messages: &[Value]) -> (usize, usize) {
         .filter_map(image_url);
     urls.fold((0, 0), |(n, bytes), url| (n + 1, bytes + url.len()))
 }
+/// (sound count, bytes of sound data) across all messages.
+fn audio_stats(messages: &[Value]) -> (usize, usize) {
+    let clips = messages
+        .iter()
+        .filter_map(|m| m.get("content").and_then(Value::as_array))
+        .flatten()
+        .filter_map(input_audio);
+    clips.fold((0, 0), |(n, bytes), data| (n + 1, bytes + data.len()))
+}
 /// Validates a token-priced request and returns the prompt size in bytes (messages plus tool definitions),
 /// which drives the reservation. Tools are passed through to the upstream untouched.
 pub fn token_request_input_bytes(body: &Value) -> Result<usize> {
     let messages = body.get("messages").and_then(Value::as_array).ok_or(bad("messages required"))?;
     if messages.is_empty() || messages.len() > MAX_MESSAGES || !messages.iter().all(token_message_ok) {
-        return Err(bad("Token-priced requests support up to 2000 text, image or tool-call messages"));
+        return Err(bad("Token-priced requests support up to 2000 text, image, sound or tool-call messages"));
     }
     let (images, image_bytes) = image_stats(messages);
     if images > MAX_IMAGES_PER_REQUEST {
         return Err(bad("At most 4 images per request"));
     }
+    let (clips, audio_bytes) = audio_stats(messages);
+    if clips > MAX_AUDIO_PER_REQUEST {
+        return Err(bad("At most 1 sound clip per request"));
+    }
     let raw_bytes = serde_json::to_vec(messages).map_err(|_| bad("Invalid messages"))?.len();
-    let message_bytes = raw_bytes.saturating_sub(image_bytes) + images * IMAGE_BYTES_EQUIVALENT;
+    let message_bytes = raw_bytes.saturating_sub(image_bytes).saturating_sub(audio_bytes) + images * IMAGE_BYTES_EQUIVALENT + clips * AUDIO_BYTES_EQUIVALENT;
     if message_bytes > MAX_MESSAGE_BYTES {
         return Err(bad("Messages are too large for token billing"));
     }
@@ -241,6 +269,17 @@ mod tests {
         assert!(token_request_input_bytes(&with(vec![img("file:///etc/passwd")])).is_err());
         assert!(token_request_input_bytes(&with(vec![img("data:text/html;base64,AAAA")])).is_err());
         assert!(token_request_input_bytes(&with(vec![json!({"type":"input_audio"})])).is_err());
+        // sound: only wav or mp3 base64, one clip, charged flat like an image
+        let clip = |format: &str, data: &str| json!({"type":"input_audio","input_audio":{"data":data,"format":format}});
+        assert!(token_request_input_bytes(&with(vec![json!({"type":"text","text":"hi"}), clip("wav", "UklGRg==")])).is_ok());
+        assert!(token_request_input_bytes(&with(vec![clip("mp3", "SUQz")])).is_ok());
+        assert!(token_request_input_bytes(&with(vec![clip("ogg", "SUQz")])).is_err());
+        assert!(token_request_input_bytes(&with(vec![clip("wav", "")])).is_err());
+        assert!(token_request_input_bytes(&with(vec![clip("wav", "not base64!")])).is_err());
+        assert!(token_request_input_bytes(&with(vec![clip("wav", "UklGRg=="), clip("wav", "UklGRg==")])).is_err());
+        let loud = "A".repeat(4_000_000);
+        let one = token_request_input_bytes(&with(vec![clip("wav", "UklGRg==")])).unwrap();
+        assert!(token_request_input_bytes(&with(vec![clip("wav", &loud)])).unwrap().abs_diff(one) < 100);
         assert!(token_request_input_bytes(&with(vec![])).is_err());
         assert!(token_request_input_bytes(&with(vec![img(png); 5])).is_err());
         assert!(token_request_input_bytes(&json!({"messages":[{"role":"assistant","content":[{"type":"text","text":"x"}]}]})).is_err());

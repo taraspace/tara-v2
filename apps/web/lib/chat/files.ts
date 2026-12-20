@@ -1,3 +1,4 @@
+import { UPLOAD_TYPES } from "@/lib/chat/attachments";
 import { PICTURE_TYPES } from "@/lib/pictures";
 
 /**
@@ -14,6 +15,7 @@ const FILE_BYTES = 60_000;
 /** What the file picker offers: pictures, and the text kinds people share most. */
 export const FILE_TYPES = [
   PICTURE_TYPES,
+  UPLOAD_TYPES,
   "text/*,application/json,application/xml,application/x-yaml,application/sql,application/javascript",
   ".md,.mdx,.txt,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.env.example,.xml,.html,.css,.scss,.log,.sql",
   ".js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.sh,.ps1,.lua,.r,.dart,.vue,.svelte",

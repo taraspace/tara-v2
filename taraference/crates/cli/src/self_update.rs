@@ -259,8 +259,13 @@ fn copy_runtime_sidecars(source_dir: &Path, destination_dir: &Path) -> Result<()
         if paths_equal(&source, &destination) {
             continue;
         }
-        fs::copy(&source, &destination)
-            .with_context(|| format!("copy runtime provider {} → {}", source.display(), destination.display()))?;
+        fs::copy(&source, &destination).with_context(|| {
+            format!(
+                "copy runtime provider {} → {}",
+                source.display(),
+                destination.display()
+            )
+        })?;
     }
     Ok(())
 }

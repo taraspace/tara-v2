@@ -24,6 +24,7 @@ pub struct Done {
     pub png: Option<Vec<u8>>,
 }
 
+#[derive(Debug)]
 pub enum Failure {
     /// Ours: the program is missing or could not start.
     Ours(String),
@@ -41,6 +42,12 @@ pub fn program(binary: PathBuf) -> Runner {
     })
 }
 
+pub(crate) async fn scratch<T>(seconds: u64, work: impl std::future::Future<Output = Result<T, Failure>>, folder: &Path) -> Result<T, Failure> {
+    let result = tokio::time::timeout(Duration::from_secs(seconds), work).await;
+    let _ = tokio::fs::remove_dir_all(folder).await;
+    result.unwrap_or(Err(Failure::Late))
+}
+
 async fn go(binary: &Path, job: Job) -> Result<Done, Failure> {
     let folder = std::env::temp_dir().join(format!("pentool-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&folder).await.map_err(|error| Failure::Ours(error.to_string()))?;
@@ -50,6 +57,11 @@ async fn go(binary: &Path, job: Job) -> Result<Done, Failure> {
 }
 
 async fn step(binary: &Path, folder: &Path, args: &[String]) -> Result<(), Failure> {
+    step_out(binary, folder, args).await.map(|_| ())
+}
+
+/// One call of the program; what it printed comes back.
+pub(crate) async fn step_out(binary: &Path, folder: &Path, args: &[String]) -> Result<String, Failure> {
     let mut command = if cfg!(unix) {
         let mut command = Command::new("nice");
         command.args(["-n", "10"]).arg(binary);
@@ -64,7 +76,7 @@ async fn step(binary: &Path, folder: &Path, args: &[String]) -> Result<(), Failu
         .env("PENTOOL_THREADS", "2")
         .args(args)
         .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
     if let Some(root) = std::env::var_os("SystemRoot") {
@@ -77,7 +89,7 @@ async fn step(binary: &Path, folder: &Path, args: &[String]) -> Result<(), Failu
         .await
         .map_err(|error| Failure::Ours(error.to_string()))?;
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let said = String::from_utf8_lossy(&output.stderr);
     let said: String = said

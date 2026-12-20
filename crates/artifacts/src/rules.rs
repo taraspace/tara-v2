@@ -76,7 +76,7 @@ fn check_imports(files: &Files) -> Result<(), String> {
                 }
             } else if !allowed(&name) {
                 return Err(format!(
-                    "Cannot import \"{name}\" in {path}. Only react, react-dom, recharts, tone, tara/beat, tara/mic, three and three/addons/... are available."
+                    "Cannot import \"{name}\" in {path}. Only react, react-dom, recharts, tone, tara/beat, tara/mic, three, three/addons/..., @dimforge/rapier3d-compat, @dimforge/rapier2d-compat and cannon-es are available."
                 ));
             }
         }
@@ -87,7 +87,17 @@ fn check_imports(files: &Files) -> Result<(), String> {
 fn allowed(name: &str) -> bool {
     matches!(
         name,
-        "react" | "react-dom" | "react-dom/client" | "recharts" | "tone" | "tara/beat" | "tara/mic" | "three"
+        "react"
+            | "react-dom"
+            | "react-dom/client"
+            | "recharts"
+            | "tone"
+            | "tara/beat"
+            | "tara/mic"
+            | "three"
+            | "@dimforge/rapier3d-compat"
+            | "@dimforge/rapier2d-compat"
+            | "cannon-es"
     ) || (name.starts_with("three/addons/") && name.ends_with(".js") && !name.contains(".."))
 }
 
@@ -230,7 +240,7 @@ mod tests {
             (
                 "App.jsx",
                 "import { useState } from 'react';\nimport Board from './components/Board';\nimport * as THREE from \"three\";\n\
-                 import { startMic } from 'tara/mic';
+                 import { startMic } from 'tara/mic';\n                 import RAPIER from '@dimforge/rapier3d-compat';\n                 import * as CANNON from 'cannon-es';
 \n                 import { LineChart, ResponsiveContainer } from \"recharts\";\n\
                  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';\n// import x from 'lodash'\n\
                  export default function App() { return <p>Don't import from 'here'?</p>; }",

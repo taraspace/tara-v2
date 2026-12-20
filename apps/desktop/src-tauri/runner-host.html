@@ -1,0 +1,18 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Artifact</title>
+<style>html,body{height:100%;margin:0;background:#fff}</style></head>
+<body><script>
+// The desktop app frames this page with sandbox="allow-scripts" (never allow-same-origin) and sends the
+// finished runner page once. Only the page that framed us is listened to, and only the first message counts.
+var done = false;
+addEventListener("message", function (event) {
+  if (done || event.source !== parent) return;
+  var html = event.data && event.data.type === "tara-runner-html" ? event.data.html : null;
+  if (typeof html !== "string") return;
+  done = true;
+  document.open();
+  document.write(html);
+  document.close();
+});
+parent.postMessage({ type: "tara-runner-host-ready" }, "*");
+</script></body></html>

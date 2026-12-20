@@ -53,7 +53,10 @@ pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Gener
                 .post(format!("{}/chat/completions", provider.base.trim_end_matches('/')))
                 .json(&body)
         };
-        let request = request.bearer_auth(&provider.key);
+        let mut request = request.bearer_auth(&provider.key);
+        for (name, value) in &provider.headers {
+            request = request.header(*name, value);
+        }
         // A cold-starting provider gets its own first-byte budget, and a longer whole-request timeout with it.
         let request = match provider.first_byte_timeout {
             Some(wait) => request.timeout(wait + Duration::from_secs(150)),

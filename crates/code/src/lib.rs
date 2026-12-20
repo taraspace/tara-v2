@@ -10,6 +10,7 @@
 //! Only the owner sees a project; anyone else gets 404. Projects are archived, never deleted.
 #![forbid(unsafe_code)]
 
+mod git;
 mod tools;
 
 use base64::Engine as _;
@@ -30,7 +31,18 @@ const ARCHIVE: &str = "/tmp/tara-project.tar.gz";
 pub const HOMES: [&str; 3] = ["snapshot", "github", "pause"];
 pub const PROJECTS_PER_DAY: i64 = 50;
 /// What a snapshot leaves out: dependencies and build output, which the project can make again.
-const SKIP: [&str; 9] = ["node_modules", ".next", "dist", "build", "target", ".venv", "__pycache__", ".turbo", ".cache"];
+const SKIP: [&str; 10] = [
+    "node_modules",
+    ".next",
+    "dist",
+    "build",
+    "target",
+    ".venv",
+    "__pycache__",
+    ".turbo",
+    ".cache",
+    ".env",
+];
 
 #[derive(Clone)]
 pub struct Code {
@@ -38,6 +50,7 @@ pub struct Code {
     sandboxes: Sandboxes,
     storage: Storage,
     connectors: Connectors,
+    secrets: tara_secrets::Secrets,
     files: tara_files::Files,
 }
 
@@ -144,13 +157,14 @@ pub struct New<'a> {
 }
 
 impl Code {
-    pub fn new(db: PgPool, sandboxes: Sandboxes, storage: Storage, connectors: Connectors) -> Self {
+    pub fn new(db: PgPool, sandboxes: Sandboxes, storage: Storage, connectors: Connectors, secrets: tara_secrets::Secrets) -> Self {
         Self {
             files: tara_files::Files::new(db.clone()),
             db,
             sandboxes,
             storage,
             connectors,
+            secrets,
         }
     }
 
@@ -158,6 +172,24 @@ impl Code {
     pub async fn files(&self, account: Uuid, project: Uuid) -> Result<&tara_files::Files> {
         self.get(account, project).await?;
         Ok(&self.files)
+    }
+
+    /// Loads the project's repository into its own files (text only, within the file limits), so they show and edit
+    /// with no machine running. Replaces what was there. Only a project kept on GitHub has a repository.
+    pub async fn import(&self, account: Uuid, id: Uuid) -> Result<serde_json::Value> {
+        let found = self.get(account, id).await?;
+        let (Some(repo), "github") = (found.repo.as_deref(), found.home.as_str()) else {
+            return Err(bad("Only a project kept on GitHub has a repository to import"));
+        };
+        let branch = found.branch.as_deref().unwrap_or("tara");
+        let files = self
+            .connectors
+            .github_files(account, repo, branch, &tara_files::SKIP, tara_files::MAX_FILE, tara_files::MAX_FILES as usize)
+            .await?;
+        let seen: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
+        self.files.sync(account, id, &files, &seen).await?;
+        tracing::info!(project = %id, %account, files = files.len(), "code project files imported");
+        Ok(serde_json::json!({"imported": files.len()}))
     }
 
     pub async fn list(&self, account: Uuid, archived: bool) -> Result<Vec<Project>> {
@@ -268,8 +300,103 @@ impl Code {
             .bind(sandbox.id)
             .execute(&self.db)
             .await?;
+        // A project's variables are never kept in its files: they go to the machine from the vault each time it opens.
+        if let Err(error) = self.write_env(account, id, sandbox.id).await {
+            tracing::warn!(project = %id, %account, "writing the project's .env failed: {}", error.1);
+        }
         tracing::info!(project = %id, %account, sandbox = %sandbox.id, "code project opened");
         self.get(account, id).await
+    }
+
+    /// The vault name of one of a project's variables: `ENV_` + the project id's first 8 hex digits + `_` + the variable.
+    fn env_prefix(id: Uuid) -> String {
+        format!("ENV_{}_", id.simple().to_string()[..8].to_uppercase())
+    }
+
+    /// A variable's name as `.env` has it: capital letters, digits and `_`, starting with a letter, at most 48 characters.
+    fn env_name(name: &str) -> Result<()> {
+        let ok = (1..=48).contains(&name.len())
+            && name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if ok {
+            Ok(())
+        } else {
+            Err(bad(
+                "A variable's name is 1 to 48 capital letters, digits and _, starting with a letter, like DATABASE_URL",
+            ))
+        }
+    }
+
+    /// The names of a project's variables and when each last changed. Never the values.
+    pub async fn env_list(&self, account: Uuid, id: Uuid) -> Result<Vec<serde_json::Value>> {
+        self.get(account, id).await?;
+        let prefix = Self::env_prefix(id);
+        Ok(self
+            .secrets
+            .list(account, false)
+            .await?
+            .into_iter()
+            .filter_map(|s| s.name.strip_prefix(&prefix).map(|n| serde_json::json!({"name": n, "updatedAt": s.updated_at})))
+            .collect())
+    }
+
+    /// Sets one variable (sealed in the member's vault, hidden from Tara). A running machine gets the new `.env` at once.
+    pub async fn env_set(&self, account: Uuid, id: Uuid, name: &str, value: &str) -> Result<()> {
+        let project = self.get(account, id).await?;
+        Self::env_name(name)?;
+        if value.is_empty() || value.contains('\n') || value.contains('\0') {
+            return Err(bad("A value is one line of text"));
+        }
+        let held = format!("{}{name}", Self::env_prefix(id));
+        let note = format!(
+            "Environment variable of the code project \"{}\"",
+            project.name.chars().take(60).collect::<String>()
+        );
+        self.secrets.set(account, &held, "other", value, &note, false).await?;
+        if let (Some(sandbox), "running") = (project.sandbox_id, project.state.as_str()) {
+            self.write_env(account, id, sandbox).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn env_remove(&self, account: Uuid, id: Uuid, name: &str) -> Result<()> {
+        let project = self.get(account, id).await?;
+        let held = format!("{}{name}", Self::env_prefix(id));
+        let found = self.secrets.list(account, false).await?.into_iter().find(|s| s.name == held);
+        let Some(found) = found else {
+            return Err(Error(StatusCode::NOT_FOUND, "There is no such variable".into()));
+        };
+        self.secrets.change(account, found.id, None, None, Some(true), tara_secrets::By::Person).await?;
+        if let (Some(sandbox), "running") = (project.sandbox_id, project.state.as_str()) {
+            self.write_env(account, id, sandbox).await?;
+        }
+        Ok(())
+    }
+
+    /// Writes `{FOLDER}/.env` on the machine from the vault, mode 600, and keeps it out of git. Nothing is logged.
+    async fn write_env(&self, account: Uuid, id: Uuid, sandbox: Uuid) -> Result<()> {
+        let prefix = Self::env_prefix(id);
+        let mut body = String::new();
+        for s in self.secrets.list(account, false).await? {
+            if let Some(name) = s.name.strip_prefix(&prefix)
+                && let Some(value) = self.secrets.named(account, &s.name).await?
+            {
+                body.push_str(&format!("{name}={}\n", dotenv_quote(&value)));
+            }
+        }
+        if body.is_empty() {
+            // Nothing set: take away a file an earlier variable left, so a removed secret does not linger.
+            self.sandboxes.run(account, sandbox, &format!("rm -f {FOLDER}/.env"), None, Some(20)).await.ok();
+            return Ok(());
+        }
+        self.sandboxes
+            .write_file(account, sandbox, &format!("{FOLDER}/.env"), Bytes::from(body))
+            .await?;
+        let command = format!(
+            "chmod 600 {FOLDER}/.env; if [ -d {FOLDER}/.git ]; then mkdir -p {FOLDER}/.git/info && (grep -qx '.env' {FOLDER}/.git/info/exclude 2>/dev/null || echo '.env' >> {FOLDER}/.git/info/exclude); fi"
+        );
+        self.sandboxes.run(account, sandbox, &command, None, Some(20)).await?;
+        Ok(())
     }
 
     async fn restore(&self, account: Uuid, found: &Project, sandbox: Uuid) -> Result<()> {
@@ -410,6 +537,22 @@ impl Code {
 /// Made of ids only.
 fn key(account: Uuid, project: Uuid) -> String {
     format!("code/{account}/{project}.tar.gz")
+}
+
+/// A value as one `.env` line holds it: plain when it is safe, else in double quotes with `\`, `"`, `$` and `` ` `` escaped.
+fn dotenv_quote(value: &str) -> String {
+    if value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@%+=,".contains(c)) {
+        return value.to_string();
+    }
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        if "\\\"$`".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]

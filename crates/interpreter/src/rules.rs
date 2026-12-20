@@ -27,6 +27,33 @@ pub fn title(text: &str) -> Result<String> {
     Ok(text.into())
 }
 
+/// Corrected words: 1 to 20,000 characters.
+pub fn words(text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > 20_000 || text.contains('\0') {
+        return Err(bad("The words are 1 to 20,000 characters"));
+    }
+    Ok(text.into())
+}
+
+/// A title nobody typed: "Untitled", as the screen makes it when the person leaves the title blank.
+pub fn is_placeholder(title: &str) -> bool {
+    title.starts_with("Untitled")
+}
+
+/// The model's one-line title, cleaned: no quotes or full stop, one line, at most 60 characters.
+pub fn tidy_title(answer: &str) -> Option<String> {
+    let line = answer.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let line: String = line
+        .trim_matches(|c: char| c == '"' || c == '\'' || c == '*' || c == '.' || c == '#' || c.is_whitespace())
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(60)
+        .collect();
+    let line = line.trim().to_string();
+    if line.is_empty() { None } else { Some(line) }
+}
+
 /// Sound is sent as WAV (the browser's own recording, 16 kHz mono) or MP3, and checked by its first bytes.
 pub fn audio_format(bytes: &[u8]) -> Result<&'static str> {
     if bytes.len() > MAX_AUDIO {
@@ -134,6 +161,15 @@ pub fn parse(text: &str) -> Option<Heard> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titles_are_tidied_and_only_placeholders_are_renamed() {
+        assert_eq!(tidy_title("\"Clinic visit.\"\n").as_deref(), Some("Clinic visit"));
+        assert_eq!(tidy_title("  \n"), None);
+        assert!(is_placeholder("Untitled - 19 Dec"));
+        assert!(!is_placeholder("Clinic visit"));
+        assert!(words("  ").is_err());
+    }
 
     #[test]
     fn pairs_are_checked() {

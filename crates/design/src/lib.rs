@@ -3,6 +3,7 @@
 //! seconds a call takes. Edits are free; drawing a picture costs a little credit. Designs are never logged.
 #![forbid(unsafe_code)]
 
+mod photo;
 mod run;
 mod tools;
 
@@ -16,6 +17,7 @@ use tara_files::Files;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+pub use photo::{MAX_EDGE, MAX_STEPS, Step, check as check_steps, edit as edit_photo};
 pub use run::{Done, Failure, Job, Runner, program};
 
 /// Calls to the program at once on one core copy, and how long a call may take.
@@ -137,6 +139,9 @@ fn failed(failure: Failure) -> Error {
     }
 }
 
+/// The Postgres channel a design change is announced on (payload `account|name`).
+pub const CHANNEL: &str = "design_changed";
+
 impl Design {
     pub fn new(db: sqlx::PgPool, runner: Option<Runner>) -> Self {
         Self {
@@ -144,6 +149,19 @@ impl Design {
             runner,
             slots: Arc::new(Semaphore::new(AT_ONCE)),
             db,
+        }
+    }
+
+    /// Tells every watcher of this design (on any core copy, through Postgres) that it changed. Carries only
+    /// the account and name, never content; a failure to tell is not a failure to save.
+    async fn changed(&self, account: Uuid, name: &str) {
+        let told = sqlx::query("select pg_notify($1, $2)")
+            .bind(CHANNEL)
+            .bind(format!("{account}|{name}"))
+            .execute(&self.db)
+            .await;
+        if told.is_err() {
+            tracing::warn!("could not tell watchers a design changed");
         }
     }
 
@@ -212,12 +230,16 @@ impl Design {
             })
             .await?;
         let entry = self.files.write(account, account, &path(name), &done.doc).await?;
+        self.changed(account, name).await;
         Ok(json!({"name": name, "bytes": entry.bytes}))
     }
 
     /// The design's JSON, cut when long.
-    pub async fn read(&self, account: Uuid, name: &str) -> Result<Value> {
+    pub async fn read(&self, account: Uuid, name: &str, full: bool) -> Result<Value> {
         let doc = self.read_doc(account, name).await?;
+        if full {
+            return Ok(json!({"name": name, "bytes": doc.len(), "cut": false, "design": doc}));
+        }
         let cut = doc.len() > SHOWN;
         let shown: String = if cut { doc.chars().take(SHOWN).collect() } else { doc.clone() };
         Ok(json!({"name": name, "bytes": doc.len(), "cut": cut, "design": shown}))
@@ -238,6 +260,7 @@ impl Design {
             .await?;
         self.files.write(account, account, &before(name), &doc).await?;
         let entry = self.files.write(account, account, &path(name), &done.doc).await?;
+        self.changed(account, name).await;
         Ok(json!({"name": name, "bytes": entry.bytes}))
     }
 
@@ -253,6 +276,7 @@ impl Design {
         })?;
         let entry = self.files.write(account, account, &path(name), &old.content).await?;
         self.files.remove(account, account, &before(name)).await?;
+        self.changed(account, name).await;
         Ok(json!({"name": name, "bytes": entry.bytes}))
     }
 

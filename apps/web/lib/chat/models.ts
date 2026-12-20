@@ -21,11 +21,14 @@ export function cacheModels(models: readonly Model[], storage: Storage | undefin
   try { storage?.setItem(MODELS_KEY, JSON.stringify(models)); } catch { /* private mode: no cache */ }
 }
 
+/** Models an Orbit app calls for itself (the Interpreter hears and translates with this one); they are not for talking to Tara, so the picker leaves them out. */
+const APP_ONLY = new Set(["gemini-3.5-flash-lite"]);
+
 /** The models a chat can name right now. */
 export async function listModels(fetcher: Fetch = browserFetch, signal?: AbortSignal): Promise<Model[]> {
   const response = await fetcher("/v1/models", { headers: await authorization(fetcher, signal), signal });
   if (!response.ok) throw await failure(response);
-  return ((await response.json()) as { data: Model[] }).data.filter((model) => !model.kind || model.kind === "chat");
+  return ((await response.json()) as { data: Model[] }).data.filter((model) => (!model.kind || model.kind === "chat") && !APP_ONLY.has(model.id));
 }
 
 /** Models grouped by maker for the picker, makers and models in alphabetical order. Models with no maker go under "Other". */

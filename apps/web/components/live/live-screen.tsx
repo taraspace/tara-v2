@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@tara/ui/ui/button";
 import { useViewer } from "@/hooks/use-viewer";
 import { errorText } from "@/lib/api";
+import { AiCrowd } from "@/components/live/ai-crowd";
 import { liveClient, megabytes, minutes, type Replay, type Stream } from "@/lib/live/client";
 
 /** A stream's page: the owner broadcasts from a phone camera or the screen; members watch live, then replay. */
@@ -94,11 +95,13 @@ function Stream({ id }: { id: string }) {
 
   if (!stream) return <p role={problem ? "alert" : "status"} className="p-6 text-sm text-muted-foreground">{problem ?? "Loading…"}</p>;
   const live = stream.status === "live";
-  return <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+  return <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
     <header className="flex items-center justify-between gap-3">
       <div className="min-w-0"><h1 className="truncate text-xl">{stream.title}</h1><p className="text-sm text-muted-foreground">{stream.mine ? "You" : stream.by} · {stream.status}</p></div>
       <Button variant="outline" nativeButton={false} render={<Link href="/chat" />}>Back</Button>
     </header>
+    <div className="flex flex-col gap-4 md:flex-row-reverse md:items-start">
+    <div className="flex min-w-0 flex-1 flex-col gap-4">
     {stream.status === "ready" ? (replay
       ? <video src={replay.url} controls playsInline className="aspect-video w-full rounded-lg bg-black" />
       : <p role="status" className="text-sm text-muted-foreground">Getting the replay…</p>)
@@ -111,6 +114,9 @@ function Stream({ id }: { id: string }) {
       </> : null}
       {stream.mine && (onAir || live) ? <Button variant="outline" disabled={busy} onClick={() => void stop()}><Square /> End stream</Button> : null}
       {!stream.mine && live && !onAir ? <Button variant="accent" disabled={busy} onClick={() => void watch()}><Radio /> Watch live</Button> : null}
+    </div>
+    </div>
+    {stream.mine && ["created", "live"].includes(stream.status) ? <div className="md:w-80 md:shrink-0"><AiCrowd streamId={id} video={video} active={onAir} /></div> : null}
     </div>
     {stream.status === "ending" ? <p role="status" className="text-sm text-muted-foreground">Saving the recording…</p> : null}
     {stream.status === "failed" ? <p role="alert" className="text-sm text-destructive">This stream did not record.</p> : null}

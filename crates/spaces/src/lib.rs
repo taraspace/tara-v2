@@ -45,6 +45,11 @@ impl Spaces {
         }
     }
 
+    /// Keeps bytes under a key made of ids, outside any Space: for records staff must be able to read later.
+    pub async fn keep_record(&self, key: &str, body: bytes::Bytes) -> tara_db::Result<()> {
+        self.storage.put(key, body).await
+    }
+
     pub fn storing(&self) -> bool {
         !matches!(self.storage, Storage::Off)
     }

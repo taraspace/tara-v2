@@ -95,6 +95,23 @@ impl Interpreter {
                 let input: Text = parse(arguments)?;
                 self.add_text(account, input.project_id, &input.text, once).await?
             }
+            "interpreter_correct_piece" => {
+                let input: Correct = parse(arguments)?;
+                self.correct_piece(account, input.piece_id, input.transcript.as_deref(), input.translation.as_deref())
+                    .await?
+            }
+            "interpreter_remove_piece" => {
+                let input: PieceId = parse(arguments)?;
+                self.remove_piece(account, input.piece_id).await?
+            }
+            "interpreter_undo_piece" => {
+                let input: PieceId = parse(arguments)?;
+                self.undo_piece(account, input.piece_id).await?
+            }
+            "interpreter_name_project" => {
+                let input: ProjectId = parse(arguments)?;
+                self.name_project(account, input.project_id).await?
+            }
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
@@ -137,4 +154,18 @@ struct Change {
 struct Text {
     project_id: Uuid,
     text: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PieceId {
+    piece_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Correct {
+    piece_id: Uuid,
+    transcript: Option<String>,
+    translation: Option<String>,
 }

@@ -17,6 +17,7 @@ jsonwebtoken = "9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "sqlite", "uuid", "json", "migrate", "macros"] }
 tokio = { version = "1", features = ["full"] }
@@ -28,17 +29,24 @@ tara-argus = { path = "crates/argus" }
 tara-artifacts = { path = "crates/artifacts" }
 tara-auth = { path = "crates/auth" }
 tara-calendar = { path = "crates/calendar" }
+tara-foryou = { path = "crates/foryou" }
 tara-reviews = { path = "crates/reviews" }
 tara-gather = { path = "crates/gather" }
 tara-lsi = { path = "crates/lsi" }
+tara-audit = { path = "crates/audit" }
 tara-crafts = { path = "crates/crafts" }
+tara-nexteditor = { path = "crates/nexteditor" }
+tara-swarm = { path = "crates/swarm" }
+tara-brain = { path = "crates/brain" }
 tara-notes = { path = "crates/notes" }
+tara-skills = { path = "crates/skills" }
 tara-interpreter = { path = "crates/interpreter" }
 tara-distributors = { path = "crates/distributors" }
 tara-markets = { path = "crates/markets" }
 tara-projects = { path = "crates/projects" }
 tara-code = { path = "crates/code" }
 tara-design = { path = "crates/design" }
+tara-video = { path = "crates/video" }
 tara-files = { path = "crates/files" }
 tara-tarafold = { path = "crates/tarafold" }
 tara-platform = { path = "crates/platform" }
@@ -47,6 +55,7 @@ tara-secrets = { path = "crates/secrets" }
 tara-leaderboard = { path = "crates/leaderboard" }
 tara-chat = { path = "crates/chat" }
 tara-cloud = { path = "crates/cloud" }
+tara-deployments = { path = "crates/deployments" }
 tara-db = { path = "crates/db" }
 tara-gateway = { path = "crates/gateway" }
 tara-hq = { path = "crates/hq" }
@@ -56,6 +65,8 @@ tara-promotions = { path = "crates/promotions" }
 tara-realtime = { path = "crates/realtime" }
 tara-sandboxes = { path = "crates/sandboxes" }
 tara-spaces = { path = "crates/spaces" }
+tara-attachments = { path = "crates/attachments" }
+tara-mcp = { path = "crates/mcp" }
 tara-streams = { path = "crates/streams" }
 tara-orbit = { path = "crates/orbit" }
 tara-erp = { path = "crates/erp" }

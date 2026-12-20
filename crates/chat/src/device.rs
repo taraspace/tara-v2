@@ -13,13 +13,26 @@ const MAX_NAME: usize = 80;
 pub const MAX_RESULT_CHARS: usize = 200_000;
 
 pub fn is_device(name: &str) -> bool {
-    name.starts_with(PREFIX) && (NAMES.contains(&name) || BROWSER.contains(&name))
+    (name.starts_with(PREFIX) && (NAMES.contains(&name) || BROWSER.contains(&name))) || LAB.contains(&name)
 }
 
 /// Whether the device a reply was sent from has this tool: a browser never gets a computer's, nor the reverse.
 pub fn offers(device: &Value, name: &str) -> bool {
-    if is_browser(device) { BROWSER.contains(&name) } else { NAMES.contains(&name) }
+    if is_desktop(device) {
+        LAB.contains(&name)
+    } else if is_browser(device) {
+        BROWSER.contains(&name)
+    } else {
+        NAMES.contains(&name)
+    }
 }
+
+fn is_desktop(device: &Value) -> bool {
+    device["kind"] == "desktop"
+}
+
+/// The Tara desktop app's Taralab, which runs inside the app on the person's own machine.
+const LAB: [&str; 2] = ["lab_describe", "lab_run"];
 
 fn is_browser(device: &Value) -> bool {
     device["kind"] == "browser"
@@ -40,8 +53,9 @@ const NAMES: [&str; 6] = [
 pub fn checked(device: &Value) -> Result<Value, &'static str> {
     match device["kind"].as_str() {
         Some("browser") => return Ok(json!({"kind": "browser"})),
+        Some("desktop") => return Ok(json!({"kind": "desktop"})),
         None | Some("computer") => {}
-        Some(_) => return Err("device.kind is computer or browser"),
+        Some(_) => return Err("device.kind is computer, browser or desktop"),
     }
     let name = device["folder"].as_str().map(str::trim).unwrap_or("");
     if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
@@ -65,6 +79,9 @@ fn tool(name: &str, description: String, properties: Value, required: &[&str]) -
 
 /// The tools for one computer.
 pub fn tools(device: &Value) -> Vec<Value> {
+    if is_desktop(device) {
+        return lab_tools();
+    }
     if is_browser(device) {
         return browser_tools();
     }
@@ -108,6 +125,34 @@ pub fn tools(device: &Value) -> Vec<Value> {
             ),
             json!({"command": {"type": "string", "minLength": 1}, "seconds": {"type": "integer", "minimum": 1, "maximum": 600}}),
             &["command"],
+        ),
+    ]
+}
+
+/// The tools of the Taralab inside the desktop app the person is chatting from.
+fn lab_tools() -> Vec<Value> {
+    let on = "in Taralab, the simulation runtime inside the Tara desktop app on the person's own computer";
+    vec![
+        tool(
+            "lab_describe",
+            format!(
+                "Describe everything a Taralab script can use {on}: the script language, commands, metric operations, rule formulas and how to test. Read it before writing a script."
+            ),
+            json!({}),
+            &[],
+        ),
+        tool(
+            "lab_run",
+            format!(
+                "Build a universe from a Luau script, run it for `ticks` steps and get a JSON report {on}: ok, error, final metrics, each metric's series over time (up to 60 points), rule errors, warnings and whether the same seed repeats. `expect` is a list of checks such as \"people.sick < 5\". Change the script or the seed and run again to compare experiments; nothing is kept. At most 50000 ticks and 60 seconds."
+            ),
+            json!({
+                "script": {"type": "string", "minLength": 1, "description": "Luau source with setup() and optionally on_tick(t)."},
+                "ticks": {"type": "integer", "minimum": 1, "maximum": 50000},
+                "seed": {"type": "integer", "minimum": 0},
+                "expect": {"type": "array", "items": {"type": "string"}, "description": "Checks like \"metric >= 10\"."}
+            }),
+            &["script"],
         ),
     ]
 }
@@ -170,6 +215,22 @@ mod tests {
         assert!(!offers(&computer, "local_js"));
         assert!(offers(&computer, "local_run"));
         assert!(checked(&json!({"kind": "phone"})).is_err());
+    }
+
+    #[test]
+    fn a_desktop_has_only_the_lab() {
+        let desktop = checked(&json!({"kind": "desktop", "folder": "x"})).unwrap();
+        assert_eq!(desktop, json!({"kind": "desktop"}));
+        let names: Vec<String> = tools(&desktop).iter().map(|t| t["function"]["name"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(names, ["lab_describe", "lab_run"]);
+        for name in &names {
+            assert!(is_device(name));
+            assert!(offers(&desktop, name));
+        }
+        assert!(!offers(&desktop, "local_run"));
+        assert!(!offers(&desktop, "local_js"));
+        assert!(!offers(&json!({"kind": "browser"}), "lab_run"));
+        assert!(!offers(&json!({"folder": "app", "os": "linux", "shell": "bash"}), "lab_run"));
     }
 
     #[test]

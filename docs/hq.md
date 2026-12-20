@@ -95,7 +95,7 @@ talk stays in Slack or Discord, and public conversations are in the [office](off
 - Carried from akmrouter: purchase request, then review; one approved purchase per payment reference;
   discount 0 to 8%; voucher codes stored only as hashes.
 - Nobody approves their own request. Only an owner may add credit to their own account.
-- One grant is at most $100, and one person at most $500 in 24 hours (placeholders).
+- One grant is at most $100, and one person at most $1,000 in 24 hours (placeholders).
 - Later: a second person approves large grants, and an alert fires for large or unusual ones.
 - A daily job compares every balance with the sum of its ledger entries and reports differences.
 

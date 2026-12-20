@@ -25,7 +25,7 @@ fn spec(name: &'static str, description: String, properties: Value, required: &[
     }
 }
 
-const DRAW: &str = "operations is a JSON array applied all or none. Types: put-shape ({type, shape: rect|rrect|ellipse|circle|line, id, layer, x, y, width, height, fill, stroke}), put-path (path data), put-text ({id, layer, text, x, y, size, fill}), create-group, set-style, reparent, add-page, set-property. A new design has one layer named layer-1. Files and links cannot be used.";
+const DRAW: &str = "operations is a JSON array applied all or none. Colours are plain 6-digit hex only, like #ff2a6d: rgba(), 8-digit hex, names and gradients are dropped to none and the shape shows nothing, so for a soft glow stack a few flat hex shapes that step from the background colour toward the bright one. Types: put-shape ({type, shape, id, layer, fill, stroke, stroke_width}; rect|rrect take x, y, width, height, radius; ellipse takes cx, cy, radius_x, radius_y; line takes x1, y1, x2, y2), put-path ({id, layer, d, fill}), put-text ({id, layer, content, x, y, font_family, font_size, font_weight, fill}), create-group, set-style, reparent, add-page, set-property. A new design has one layer named layer-1. Files and links cannot be used.";
 
 impl Design {
     pub fn specs(&self) -> Vec<Spec> {
@@ -88,7 +88,10 @@ impl Design {
                 .await?
             }
             "list_designs" => json!({"designs": self.list(account).await?, "available": self.available()}),
-            "read_design" => self.read(account, &parse::<Named>(arguments)?.name).await?,
+            "read_design" => {
+                let input: Read = parse(arguments)?;
+                self.read(account, &input.name, input.full.unwrap_or(false)).await?
+            }
             "edit_design" => {
                 let input: Edit = parse(arguments)?;
                 self.edit(account, &input.name, &input.operations).await?
@@ -106,6 +109,14 @@ impl Design {
 
 fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
     serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
+}
+
+/// `full` is for screens (the editor opens the whole file); it is not in the schema Tara sees.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Read {
+    name: String,
+    full: Option<bool>,
 }
 
 #[derive(Deserialize)]

@@ -57,7 +57,7 @@ three. Check which host each URL names before running it.
    appdb:argus`).
 3. **Set its address.** Add a GitHub secret
    `<APP>_DATABASE_URL=postgres://tara:<APPS_DB_PASSWORD>@appdb:5432/<name>` in `beta`, with
-   `gh secret set <APP>_DATABASE_URL --env beta -R agkomyint/tara-v2`. Read the password from somewhere safe
+   `gh secret set <APP>_DATABASE_URL --env beta -R taraspace/tara-v2`. Read the password from somewhere safe
    and never print it. GitHub cannot show it again: if nobody kept it, read it on the server from `.env`.
 4. **Write the crate.** The app's crate takes an `Option<PgPool>`, and holds its own migrations with its own
    advisory lock number if it has any. `tara-core migrate` runs them when the URL is set, as `crates/argus`

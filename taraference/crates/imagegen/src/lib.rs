@@ -110,7 +110,13 @@ fn load(path: &Path, device: Device) -> Result<(Session, &'static str)> {
     if device == Device::DirectMl {
         bail!("DirectML is available only on Windows");
     }
-    Ok((Session::builder().map_err(e)?.commit_from_file(path).map_err(e)?, "CPU"))
+    Ok((
+        Session::builder()
+            .map_err(e)?
+            .commit_from_file(path)
+            .map_err(e)?,
+        "CPU",
+    ))
 }
 
 /// SplitMix64 + Box-Muller: deterministic standard-normal noise from a seed.
@@ -135,7 +141,11 @@ fn gaussian(seed: u64, n: usize) -> Vec<f32> {
 }
 
 pub fn missing_files(dir: &Path, fast_decoder: bool) -> Vec<String> {
-    let dec = if fast_decoder { DECODER_FAST } else { DECODER_FULL };
+    let dec = if fast_decoder {
+        DECODER_FAST
+    } else {
+        DECODER_FULL
+    };
     [TEXT_ENCODER, UNET, dec, "tokenizer.json"]
         .iter()
         .filter(|f| !dir.join(f).is_file())
@@ -156,7 +166,11 @@ pub fn generate(prompt: &str, output: &Path, opts: &Options) -> Result<Generated
     let tok = ClipTokenizer::load(&opts.model_dir.join("tokenizer.json"))?;
     let (mut text_enc, device) = load(&opts.model_dir.join(TEXT_ENCODER), opts.device)?;
     let (mut unet, _) = load(&opts.model_dir.join(UNET), opts.device)?;
-    let dec_file = if opts.fast_decoder { DECODER_FAST } else { DECODER_FULL };
+    let dec_file = if opts.fast_decoder {
+        DECODER_FAST
+    } else {
+        DECODER_FULL
+    };
     let (mut decoder, _) = load(&opts.model_dir.join(dec_file), opts.device)?;
     let load_ms = t.elapsed().as_secs_f64() * 1e3;
 
@@ -197,7 +211,9 @@ pub fn generate(prompt: &str, output: &Path, opts: &Options) -> Result<Generated
     // Decoder: latent -> RGB in [0,1].
     let t = Instant::now();
     let out = decoder
-        .run(ort::inputs!["latent" => Tensor::from_array(([1usize, 4, 64, 64], latent)).map_err(e)?])
+        .run(
+            ort::inputs!["latent" => Tensor::from_array(([1usize, 4, 64, 64], latent)).map_err(e)?],
+        )
         .map_err(e)?;
     let (shape, img) = out[0].try_extract_tensor::<f16>().map_err(e)?;
     if shape.len() != 4 || shape[1] != 3 {
@@ -220,5 +236,12 @@ pub fn generate(prompt: &str, output: &Path, opts: &Options) -> Result<Generated
         .with_context(|| format!("write {}", output.display()))?;
     let decode_ms = t.elapsed().as_secs_f64() * 1e3;
 
-    Ok(Generated { device, load_ms, text_ms, unet_ms, decode_ms, seed: opts.seed })
+    Ok(Generated {
+        device,
+        load_ms,
+        text_ms,
+        unet_ms,
+        decode_ms,
+        seed: opts.seed,
+    })
 }

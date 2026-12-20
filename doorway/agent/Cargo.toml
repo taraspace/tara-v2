@@ -3,7 +3,7 @@ name = "tara-doorway-agent"
 version = "0.3.0"
 edition = "2021"
 license-file = "../LICENSE"
-repository = "https://github.com/agkomyint/tara-v2"
+repository = "https://github.com/taraspace/tara-v2"
 
 [[bin]]
 name = "tara-doorway"

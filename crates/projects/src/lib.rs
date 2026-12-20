@@ -18,7 +18,7 @@ use sqlx::{PgPool, Row as _, postgres::PgRow};
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
-pub use page::{Page, describe};
+pub use page::{Fetched, Page, describe, fetch};
 pub use tools::Spec;
 
 /// New projects a person may list in a day.

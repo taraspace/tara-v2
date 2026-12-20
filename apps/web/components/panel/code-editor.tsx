@@ -3,17 +3,18 @@
 /** A project's files in the editor VS Code is built on (Monaco). The files are the project's own, kept by the core
  * (`crates/files`), so they open with no machine running; a machine, when there is one, only adds the page and the
  * terminal, and a save is written to it too so what runs is what you see. */
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Editor from "@monaco-editor/react";
 import { useTheme } from "next-themes";
-import { ChevronDown, ChevronRight, FileText, Folder, RefreshCw } from "lucide-react";
+import { Braces, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FileText, Folder, FolderOpen, Image as ImageIcon, FilePlus2, RefreshCw, Settings2 } from "lucide-react";
 import { createTaraApps, createTaraSandboxes } from "@tara/sdk";
 
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { authorization } from "@/lib/core";
-import { CodePreview } from "@/components/panel/code-preview";
+import { CodePreview, PreviewBar, PreviewFrame, usePreview } from "@/components/panel/code-preview";
 import { CodeTerminal } from "@/components/panel/code-terminal";
 
 const FOLDER = "/home/user/project";
@@ -28,7 +29,7 @@ const apps = createTaraApps({
   baseUrl: "",
   token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
 });
-const code = (action: string, args: Record<string, unknown>) => apps.run("code", action, args, { key: crypto.randomUUID() }).then((answer) => answer.result as Record<string, unknown>);
+const code = (action: string, args: Record<string, unknown>, yes?: boolean) => apps.run("code", action, args, { key: crypto.randomUUID(), ...(yes ? { yes } : {}) }).then((answer) => answer.result as Record<string, unknown>);
 
 const LANGUAGES: Record<string, string> = {
   ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", json: "json",
@@ -67,10 +68,12 @@ async function findFiles(projectId: string) {
   return answer.files.map((file) => file.path);
 }
 
-export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnPage }: { projectId?: string; sandboxId?: string | null; name: string; onBack: () => void; onAsk: (text: string) => void; /** A port to show the page of at once. */ startOnPage?: number }) {
+export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnPage, embedded, extra, github, actionsSlot }: { /** Files tab: put the file buttons in this element (the page's tab row) instead of a bar of their own. */ actionsSlot?: HTMLElement | null; /** A project kept on GitHub: its repository can be loaded into the files. */ github?: boolean; projectId?: string; sandboxId?: string | null; name: string; onBack: () => void; onAsk: (text: string) => void; /** A port to show the page of at once. */ startOnPage?: number;
+  /** Inside a project page, which already has the back arrow and name: `files` shows only the code, `run` starts on the page. */
+  embedded?: "files" | "run"; /** Extra controls placed in the header. */ extra?: React.ReactNode }) {
   /** The terminal starts when first shown and then stays, so the shell is kept while switching views. */
   const [seen, setSeen] = useState(false);
-  const [view, setView] = useState<"code" | "both" | "preview" | "terminal">(startOnPage ? "preview" : "code");
+  const [view, setView] = useState<"code" | "both" | "preview" | "terminal">(startOnPage || embedded === "run" ? "preview" : "code");
   const [saves, setSaves] = useState(0);
   const { resolvedTheme } = useTheme();
   const [files, setFiles] = useState<string[]>();
@@ -79,6 +82,7 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
   const [saved, setSaved] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const preview = usePreview(embedded === "run" ? (sandboxId ?? "") : "", saves, startOnPage);
 
   const list = useCallback(async () => {
     setError(undefined);
@@ -96,6 +100,19 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
     );
     return () => { stale = true; };
   }, [projectId]);
+
+  const importFiles = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await code("import_files", { projectId }, true);
+      await list();
+    } catch (problem) {
+      setError(errorText(problem));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const choose = async (path: string) => {
     if (text !== saved && !window.confirm("Leave without saving this file?")) return;
@@ -147,6 +164,8 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
   };
 
   const [fresh, setFresh] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [collapse, setCollapse] = useState(0);
   const make = async () => {
     const path = fresh.trim();
     if (!path || !projectId) return;
@@ -155,6 +174,7 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
     try {
       await code("write_file", { projectId, path, content: "" });
       setFresh("");
+      setAdding(false);
       await list();
       setOpen(path);
       setText("");
@@ -168,29 +188,47 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
 
   const nodes = useMemo(() => tree(files ?? []), [files]);
 
+  const fileActions = <>
+        <Button size="sm" variant="ghost" aria-label="Reload files" onClick={() => void list()}><RefreshCw /></Button>
+        <Button size="sm" variant="outline" disabled={!open || busy} onClick={() => onAsk(`In the project "${name}", work on the file ${open}: `)}>Ask Tara</Button>
+        <Button size="sm" variant="ghost" disabled={!open || busy} onClick={() => void remove()}>Delete</Button>
+        <Button size="sm" variant="accent" disabled={!open || text === saved || busy} onClick={() => void save()}>Save file{text !== saved ? " •" : ""}</Button>
+  </>;
+
   return <div className="flex min-h-0 flex-1 flex-col">
-    <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
-      <Button size="sm" variant="ghost" onClick={onBack}>← Projects</Button>
-      <p className="min-w-0 flex-1 truncate text-sm">{name}{open ? <span className="text-muted-foreground"> / {open}{text !== saved ? " •" : ""}</span> : null}</p>
-      <span role="group" aria-label="View" className="flex rounded-md border border-border">
-        {(sandboxId ? (["code", "both", "preview", "terminal"] as const) : (["code"] as const)).map((choice) => <Button key={choice} size="xs" variant={view === choice ? "accent" : "ghost"} aria-pressed={view === choice} onClick={() => { if (choice === "terminal") setSeen(true); setView(choice); }}>{choice === "code" ? "Code" : choice === "both" ? "Both" : choice === "preview" ? "Page" : "Terminal"}</Button>)}
+    {embedded === "files" && actionsSlot && open ? createPortal(fileActions, actionsSlot) : null}
+    <div className={`items-center gap-2 border-b border-border px-2 py-1.5 ${embedded === "files" && (!open || actionsSlot) ? "hidden" : "flex"}`}>
+      {embedded ? null : <Button size="sm" variant="ghost" onClick={onBack}>← Projects</Button>}
+      <p className={`min-w-0 flex-1 truncate text-sm ${embedded === "run" ? "hidden" : ""}`}>{embedded ? null : name}{open ? <span className="text-muted-foreground">{embedded ? "" : " / "}{open}{text !== saved ? " •" : ""}</span> : null}</p>
+      {embedded === "run" ? null : extra}
+      <span role="group" aria-label="View" className={`flex rounded-md border border-border ${embedded === "files" ? "hidden" : ""}`}>
+        {(sandboxId ? (embedded === "run" ? (["preview", "terminal"] as const) : (["code", "both", "preview", "terminal"] as const)) : (["code"] as const)).map((choice) => <Button key={choice} size="xs" variant={view === choice ? "accent" : "ghost"} aria-pressed={view === choice} onClick={() => { if (choice === "terminal") setSeen(true); setView(choice); }}>{choice === "code" ? "Code" : choice === "both" ? "Both" : choice === "preview" ? "Page" : "Terminal"}</Button>)}
       </span>
-      <Button size="sm" variant="ghost" aria-label="Reload files" onClick={() => void list()}><RefreshCw /></Button>
-      <Button size="sm" variant="outline" disabled={!open || busy} onClick={() => onAsk(`In the project "${name}", work on the file ${open}: `)}>Ask Tara</Button>
-      <Button size="sm" variant="ghost" disabled={!open || busy} onClick={() => void remove()}>Delete</Button>
-      <Button size="sm" variant="accent" disabled={!open || text === saved || busy} onClick={() => void save()}>Save file</Button>
+      {embedded === "run" ? <>
+        {view === "preview" && sandboxId ? <PreviewBar preview={preview} onAsk={onAsk} /> : <span className="flex-1" />}
+        {extra}
+      </> : null}
+      {embedded === "run" || (embedded === "files" && actionsSlot) ? null : fileActions}
     </div>
     {error ? <p role="alert" className="px-3 py-1 text-sm text-destructive">{error}</p> : null}
     <div className={`flex min-h-0 flex-1 ${view === "preview" || view === "terminal" ? "hidden" : ""}`}>
       <ScrollArea className="w-52 shrink-0 border-r border-border">
         <div className="py-1 text-sm">
-          <form className="flex gap-1 px-2 pb-1" onSubmit={(event) => { event.preventDefault(); void make(); }}>
-            <input value={fresh} onChange={(event) => setFresh(event.target.value)} placeholder="New file: src/app.js" aria-label="New file path" maxLength={200}
-              className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs" />
-            <Button size="xs" variant="outline" type="submit" disabled={busy || !fresh.trim()}>Add</Button>
-          </form>
-          {!files ? <p className="px-3 text-muted-foreground">Loading…</p> : !files.length ? <p className="px-3 text-muted-foreground">No files yet.</p> : null}
-          {nodes.map((node) => <Branch key={node.path} node={node} depth={0} open={open} onChoose={(path) => void choose(path)} />)}
+          <div className="flex h-8 items-center justify-between pr-1 pl-3">
+            <span className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Explorer</span>
+            <span className="flex items-center">
+              <Button size="icon-xs" variant="ghost" type="button" title="New file" aria-label="New file" onClick={() => setAdding(true)}><FilePlus2 /></Button>
+              <Button size="icon-xs" variant="ghost" type="button" title="Refresh" aria-label="Reload files" onClick={() => void list()}><RefreshCw /></Button>
+              <Button size="icon-xs" variant="ghost" type="button" title="Collapse folders" aria-label="Collapse folders" onClick={() => setCollapse(collapse + 1)}><ChevronsDownUp /></Button>
+            </span>
+          </div>
+          {adding ? <form className="px-2 pb-1" onSubmit={(event) => { event.preventDefault(); void make(); }}>
+            <input autoFocus value={fresh} onChange={(event) => setFresh(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { setAdding(false); setFresh(""); } }} onBlur={() => { if (!fresh.trim()) setAdding(false); }}
+              placeholder="src/app.js, then Enter" aria-label="New file path" maxLength={200} disabled={busy}
+              className="w-full rounded-sm border border-accent bg-background px-2 py-0.5 text-[13px] outline-none" />
+          </form> : null}
+          {!files ? <p className="px-3 text-muted-foreground">Loading…</p> : !files.length ? <div className="flex flex-col items-start gap-2 px-3 text-muted-foreground"><p>No files yet.</p>{github ? <Button size="xs" variant="accent" disabled={busy} onClick={() => void importFiles()}>{busy ? "Importing…" : "Import from GitHub"}</Button> : null}</div> : null}
+          {nodes.map((node) => <Branch key={`${node.path}:${collapse}`} node={node} depth={0} open={open} onChoose={(path) => void choose(path)} />)}
         </div>
       </ScrollArea>
       <div className="min-w-0 flex-1">
@@ -209,24 +247,40 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
       </div>
     </div>
     {sandboxId && seen ? <div className={`flex min-h-0 flex-1 flex-col ${view === "terminal" ? "" : "hidden"}`}><CodeTerminal sandboxId={sandboxId} visible={view === "terminal"} /></div> : null}
-    {!sandboxId || view === "code" || view === "terminal" ? null : <div className={`flex min-h-0 flex-col ${view === "both" ? "h-1/2 border-t border-border" : "flex-1"}`}><CodePreview sandboxId={sandboxId} reloadKey={saves} onAsk={onAsk} port={startOnPage} /></div>}
+    {!sandboxId || view === "code" || view === "terminal" ? null : embedded === "run" ? <div className="flex min-h-0 flex-1 flex-col"><PreviewFrame preview={preview} /></div> : <div className={`flex min-h-0 flex-col ${view === "both" ? "h-1/2 border-t border-border" : "flex-1"}`}><CodePreview sandboxId={sandboxId} reloadKey={saves} onAsk={onAsk} port={startOnPage} /></div>}
   </div>;
+}
+
+/** A small icon by file type, like an editor's explorer. */
+function FileMark({ name }: { name: string }) {
+  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+  const cls = "size-4 shrink-0";
+  if (["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "css", "html"].includes(ext)) return <FileCode2 className={`${cls} text-sky-500`} />;
+  if (["json", "toml", "yaml", "yml", "lock"].includes(ext)) return <Braces className={`${cls} text-amber-500`} />;
+  if (["png", "jpg", "jpeg", "gif", "svg", "webp", "ico"].includes(ext)) return <ImageIcon className={`${cls} text-emerald-500`} />;
+  if (name.startsWith(".") || name.includes("config") || ["env", "example"].includes(ext)) return <Settings2 className={`${cls} text-muted-foreground`} />;
+  return <FileText className={`${cls} text-muted-foreground`} />;
 }
 
 function Branch({ node, depth, open, onChoose }: { node: Node; depth: number; open?: string; onChoose: (path: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const pad = { paddingLeft: 8 + depth * 12 };
+  const row = "flex h-[22px] w-full items-center gap-1 pr-2 text-left text-[13px] leading-none outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset";
   if (!node.children) {
+    // Files line up with folder names: the chevron's width is left empty.
     return <button type="button" style={pad} onClick={() => onChoose(node.path)}
-      className={`flex w-full items-center gap-1.5 py-0.5 pr-2 text-left hover:bg-muted ${open === node.path ? "bg-muted font-medium" : ""}`}>
-      <FileText className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{node.name}</span>
+      className={`${row} ${open === node.path ? "bg-accent/20 text-foreground" : "text-foreground/90 hover:bg-muted"}`}>
+      <span className="size-4 shrink-0" aria-hidden="true" /><FileMark name={node.name} /><span className="truncate">{node.name}</span>
     </button>;
   }
   return <>
-    <button type="button" style={pad} onClick={() => setExpanded(!expanded)} className="flex w-full items-center gap-1 py-0.5 pr-2 text-left hover:bg-muted">
-      {expanded ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
-      <Folder className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{node.name}</span>
+    <button type="button" style={pad} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className={`${row} hover:bg-muted`}>
+      {expanded ? <ChevronDown className="size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-4 shrink-0 text-muted-foreground" />}
+      {expanded ? <FolderOpen className="size-4 shrink-0 text-amber-500/90" /> : <Folder className="size-4 shrink-0 text-amber-500/90" />}<span className="truncate">{node.name}</span>
     </button>
-    {expanded ? node.children.map((child) => <Branch key={child.path} node={child} depth={depth + 1} open={open} onChoose={onChoose} />) : null}
+    {expanded ? <div className="relative">
+      <span className="pointer-events-none absolute inset-y-0 w-px bg-border/70" style={{ left: 8 + depth * 12 + 8 }} aria-hidden="true" />
+      {node.children.map((child) => <Branch key={child.path} node={child} depth={depth + 1} open={open} onChoose={onChoose} />)}
+    </div> : null}
   </>;
 }

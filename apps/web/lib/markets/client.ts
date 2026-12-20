@@ -1,13 +1,11 @@
-import { createTaraApps, createTaraSecrets } from "@tara/sdk";
+import { createTaraApps } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
 
 /** Markets is a core app (`crates/markets`): the screen runs its actions and listens to its stream. */
 const token = () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length));
 const apps = createTaraApps({ baseUrl: "", token });
-const vault = createTaraSecrets({ baseUrl: "", token });
 
-export const KEY_NAME = "COINGECKO_API_KEY";
 
 export type Coin = {
   id: string; symbol: string; name: string; image: string | null; rank: number | null;
@@ -26,7 +24,7 @@ export type Indicators = {
   readings: string[];
   series: Record<"sma20" | "sma50" | "ema12" | "ema26" | "rsi14" | "macd" | "macdSignal" | "macdHistogram" | "bollingerUpper" | "bollingerLower", Line>;
 };
-export type Status = { source: "yours" | "shared" | "public"; plan: string | null; ok: boolean; problem: string | null; live: boolean };
+export type Status = { source: "shared" | "public"; plan: string | null; ok: boolean; problem: string | null; live: boolean };
 export type Tick = { id: string; price: number; change24h: number | null; at: number };
 
 const run = async <T>(action: string, input: Record<string, unknown> = {}, yes = false) => (await apps.run("markets", action, input, yes ? { yes: true } : undefined)).result as T;
@@ -43,16 +41,6 @@ export const marketsClient = {
   coin: (coin: string) => run<CoinPage>("coin", { coin }),
   watch: (coin: string, on: boolean) => run<{ id: string; following: boolean }>("watch", { coin, on }),
   status: () => run<Status>("status"),
-  /** Your saved key, if any, and whether it is set aside (archived: kept, restorable, not used). */
-  myKey: async () => {
-    const [on, off] = await Promise.all([vault.list(false), vault.list(true)]);
-    const live = on.secrets.find((item) => item.name === KEY_NAME);
-    const aside = off.secrets.find((item) => item.name === KEY_NAME);
-    return { available: on.available, id: (live ?? aside)?.id ?? null, aside: !live && !!aside };
-  },
-  /** Choose whose key Markets uses: yours is kept but set aside when you choose Taraspace's. */
-  useMine: async (id: string, mine: boolean) => { await vault.change(id, { archived: !mine }); },
-  saveKey: (value: string) => vault.set({ name: KEY_NAME, kind: "api_key", value, note: "CoinGecko key for Markets", taraMayUse: false }),
 };
 
 /** Live prices for some coins: a snapshot, then a tick whenever one moves. Returns a function that stops it. */

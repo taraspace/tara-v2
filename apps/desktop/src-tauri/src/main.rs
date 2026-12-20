@@ -40,6 +40,58 @@ fn token_clear() -> Result<(), String> {
     }
 }
 
+/// The most one `lab_run` may take: ticks, script size, time, and what is sent back.
+const LAB_MAX_TICKS: u64 = 50_000;
+const LAB_MAX_SCRIPT: usize = 100_000;
+const LAB_SECONDS: u64 = 60;
+const LAB_MAX_REPLY: usize = 150_000;
+/// One run at a time: a run cannot be stopped from outside, so a timed-out one must finish before the next starts.
+static LAB_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Everything a Taralab script can use, for Tara to read before writing one.
+#[tauri::command]
+fn lab_describe() -> String {
+    taralab_store::describe_json().to_string()
+}
+
+/// Builds a universe from a script and runs it, nothing kept: the report is the answer. Tara's `lab_run`.
+#[tauri::command]
+async fn lab_run(script: String, ticks: Option<u64>, seed: Option<u64>, expect: Option<Vec<String>>) -> Result<String, String> {
+    if script.trim().is_empty() || script.len() > LAB_MAX_SCRIPT {
+        return Err(format!("The script must be 1 to {LAB_MAX_SCRIPT} characters."));
+    }
+    let ticks = ticks.unwrap_or(200).clamp(1, LAB_MAX_TICKS);
+    let seed = seed.unwrap_or(1);
+    let expect: Vec<String> = expect.unwrap_or_default().into_iter().take(20).collect();
+    if LAB_BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err("Another lab run is still going. Try again in a moment.".into());
+    }
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let report = taralab_store::run_script_report(&script, seed, ticks, &expect);
+        LAB_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = send.send(report);
+    });
+    let waited = tauri::async_runtime::spawn_blocking(move || receive.recv_timeout(std::time::Duration::from_secs(LAB_SECONDS)))
+        .await
+        .map_err(|problem| problem.to_string())?;
+    match waited {
+        Ok(report) => {
+            let text = report.to_string();
+            if text.chars().count() <= LAB_MAX_REPLY {
+                Ok(text)
+            } else {
+                // The series are the long part; keep the verdict and the final numbers.
+                let mut short = report;
+                short["series"] = serde_json::Value::Null;
+                short["note"] = "The series were left out because the report was too long; run fewer ticks to see them.".into();
+                Ok(short.to_string())
+            }
+        }
+        Err(_) => Err(format!("Stopped waiting after {LAB_SECONDS} seconds; the run is still finishing in the background. Use fewer ticks.")),
+    }
+}
+
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -76,7 +128,18 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![token_get, token_set, token_clear])
+        // The page artifacts run in is served by the app itself, so it opens at once, offline, and without the
+        // app's own page rules (which forbid the inline scripts artifacts need). The frame is sandboxed with
+        // allow-scripts only, so its code never reaches the app or the sign-in.
+        .register_uri_scheme_protocol("tararunner", |_app, _request| {
+            tauri::http::Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "max-age=86400")
+                .header("content-security-policy", "base-uri 'none'; object-src 'none'")
+                .body(include_bytes!("../runner-host.html").to_vec())
+                .unwrap()
+        })
+        .invoke_handler(tauri::generate_handler![token_get, token_set, token_clear, lab_describe, lab_run])
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Tara", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Tara", true, None::<&str>)?;

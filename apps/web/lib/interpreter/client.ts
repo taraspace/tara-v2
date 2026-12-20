@@ -28,6 +28,12 @@ export const interpreterClient = {
   create: async (title: string, pair: Pair, key: string) => (await run<{ projectId: string }>("create", { title, pair }, { key })).projectId,
   /** Pressing the button is the person's yes. */
   change: (projectId: string, change: { title?: string; archived?: boolean }) => run("change", { projectId, ...change }, { yes: true }),
+  /** Pressing the button is the person's yes for each of these. */
+  correct: (pieceId: string, words: { transcript?: string; translation?: string }) => run("correct_piece", { pieceId, ...words }, { yes: true }),
+  remove: (pieceId: string) => run("remove_piece", { pieceId }, { yes: true }),
+  undo: (pieceId: string) => run("undo_piece", { pieceId }, { yes: true }),
+  /** Names a project still called Untitled; a title the person wrote stays. */
+  name: (projectId: string) => run<{ title: string; renamed: boolean }>("name_project", { projectId }),
   /** `key` makes a second try keep one piece. */
   text: (projectId: string, text: string, key: string) => run("translate_text", { projectId, text }, { key }),
   /** Sends one WAV; the core has a model hear it on the member's credit. */

@@ -1,5 +1,5 @@
 # Better Auth and booking (services/api), on Bun. Also runs the sign-in tables' migrations.
-FROM oven/bun:1.4.4-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY packages packages

@@ -45,10 +45,61 @@ body.tara-dashboard-shell {
   --orbit-shop-to: #AE4136;
   --orbit-noise-from: #4F8A8B;
   --orbit-noise-to: #2C5560;
+  --orbit-live-from: #B5435A;
+  --orbit-live-to: #6D233A;
+  --orbit-argus-from: #8A5A28;
+  --orbit-argus-to: #503113;
+  --orbit-interpreter-from: #A16A2C;
+  --orbit-interpreter-to: #613C11;
+  --orbit-lsi-from: #2C7E70;
+  --orbit-lsi-to: #114B43;
+  --orbit-arcade-from: #E05672;
+  --orbit-arcade-to: #97274A;
+  --orbit-local-ai-from: #2E9E75;
+  --orbit-local-ai-to: #0E5B43;
+  --orbit-projects-from: #8659D8;
+  --orbit-projects-to: #462A86;
+  --orbit-crafts-from: #A55B38;
+  --orbit-crafts-to: #5E2A1A;
+  --orbit-brain-from: #F0A272;
+  --orbit-brain-to: #A8512A;
+  --orbit-markets-from: #1F9F9F;
+  --orbit-markets-to: #0B5B5B;
+  --orbit-code-from: #3A79D2;
+  --orbit-code-to: #1B488B;
+  --orbit-secrets-from: #7E4A5E;
+  --orbit-secrets-to: #431F30;
+  --orbit-servers-from: #5D6E80;
+  --orbit-servers-to: #2A394A;
+  --orbit-support-from: #2D9C8D;
+  --orbit-support-to: #12665B;
+  --orbit-announcements-from: #D58A32;
+  --orbit-announcements-to: #8A4B14;
+  --orbit-storage-from: #9C6C3E;
+  --orbit-storage-to: #56381C;
+  --orbit-databases-from: #3C8FC5;
+  --orbit-databases-to: #165A86;
+  --orbit-runners-from: #4C9C63;
+  --orbit-runners-to: #1E5B36;
+  --orbit-email-from: #CF515E;
+  --orbit-email-to: #8A2836;
+  --orbit-models-from: #775BD3;
+  --orbit-models-to: #3D2C92;
+  --orbit-connectors-from: #4A8EC5;
+  --orbit-connectors-to: #1D5379;
+  --orbit-recs-from: #B5732B;
+  --orbit-recs-to: #714610;
+  --orbit-distributor-from: #BF5C3E;
+  --orbit-distributor-to: #772F1B;
+  --orbit-erp-from: #6A5BB9;
+  --orbit-erp-to: #372F7C;
 }
 
-/* Variables, not fixed values, so the nearest choice wins: Settings previews other choices inside Orbit. */
+/* Variables, not fixed values, so the nearest choice wins: Settings previews other choices inside Orbit.
+   The neutral fallback keeps a white glyph readable if an app is added before its colour is. */
 .orbit-icon {
+  --orbit-tint: var(--orbit-settings-from);
+  --orbit-gradient: linear-gradient(160deg, var(--orbit-settings-from), var(--orbit-settings-to));
   border-radius: var(--orbit-radius, 27%);
   background-color: var(--orbit-fill);
   background-image: var(--orbit-image, var(--orbit-gradient));
@@ -73,6 +124,30 @@ body.tara-dashboard-shell {
 .orbit-icon-gather { --orbit-tint: var(--orbit-gather-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-gather-from), var(--orbit-gather-to)); }
 .orbit-icon-shop { --orbit-tint: var(--orbit-shop-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-shop-from), var(--orbit-shop-to)); }
 .orbit-icon-noise { --orbit-tint: var(--orbit-noise-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-noise-from), var(--orbit-noise-to)); }
+.orbit-icon-live { --orbit-tint: var(--orbit-live-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-live-from), var(--orbit-live-to)); }
+.orbit-icon-argus { --orbit-tint: var(--orbit-argus-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-argus-from), var(--orbit-argus-to)); }
+.orbit-icon-interpreter { --orbit-tint: var(--orbit-interpreter-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-interpreter-from), var(--orbit-interpreter-to)); }
+.orbit-icon-lsi { --orbit-tint: var(--orbit-lsi-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-lsi-from), var(--orbit-lsi-to)); }
+.orbit-icon-arcade { --orbit-tint: var(--orbit-arcade-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-arcade-from), var(--orbit-arcade-to)); }
+.orbit-icon-local-ai { --orbit-tint: var(--orbit-local-ai-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-local-ai-from), var(--orbit-local-ai-to)); }
+.orbit-icon-projects { --orbit-tint: var(--orbit-projects-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-projects-from), var(--orbit-projects-to)); }
+.orbit-icon-crafts { --orbit-tint: var(--orbit-crafts-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-crafts-from), var(--orbit-crafts-to)); }
+.orbit-icon-brain { --orbit-tint: var(--orbit-brain-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-brain-from), var(--orbit-brain-to)); }
+.orbit-icon-markets { --orbit-tint: var(--orbit-markets-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-markets-from), var(--orbit-markets-to)); }
+.orbit-icon-code { --orbit-tint: var(--orbit-code-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-code-from), var(--orbit-code-to)); }
+.orbit-icon-secrets { --orbit-tint: var(--orbit-secrets-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-secrets-from), var(--orbit-secrets-to)); }
+.orbit-icon-servers { --orbit-tint: var(--orbit-servers-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-servers-from), var(--orbit-servers-to)); }
+.orbit-icon-support { --orbit-tint: var(--orbit-support-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-support-from), var(--orbit-support-to)); }
+.orbit-icon-announcements { --orbit-tint: var(--orbit-announcements-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-announcements-from), var(--orbit-announcements-to)); }
+.orbit-icon-storage { --orbit-tint: var(--orbit-storage-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-storage-from), var(--orbit-storage-to)); }
+.orbit-icon-databases { --orbit-tint: var(--orbit-databases-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-databases-from), var(--orbit-databases-to)); }
+.orbit-icon-runners { --orbit-tint: var(--orbit-runners-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-runners-from), var(--orbit-runners-to)); }
+.orbit-icon-email { --orbit-tint: var(--orbit-email-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-email-from), var(--orbit-email-to)); }
+.orbit-icon-models { --orbit-tint: var(--orbit-models-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-models-from), var(--orbit-models-to)); }
+.orbit-icon-connectors { --orbit-tint: var(--orbit-connectors-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-connectors-from), var(--orbit-connectors-to)); }
+.orbit-icon-recs { --orbit-tint: var(--orbit-recs-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-recs-from), var(--orbit-recs-to)); }
+.orbit-icon-distributor { --orbit-tint: var(--orbit-distributor-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-distributor-from), var(--orbit-distributor-to)); }
+.orbit-icon-erp { --orbit-tint: var(--orbit-erp-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-erp-from), var(--orbit-erp-to)); }
 
 /* The accent a person picked for Orbit, taken from the app colours. "tara" leaves the theme's own. */
 :root { --orbit-tara-accent: var(--accent); }
@@ -89,6 +164,16 @@ body.tara-dashboard-shell {
 .orbit-swatch-orange { background-color: var(--orbit-notes-from); }
 [data-orbit-accent="red"] { --accent: var(--orbit-calendar-from); --accent-foreground: var(--orbit-glyph); --ring: var(--orbit-calendar-from); }
 .orbit-swatch-red { background-color: var(--orbit-calendar-from); }
+[data-orbit-accent="aqua"] { --accent: #22D3EE; --accent-foreground: #052A31; --ring: #22D3EE; }
+.orbit-swatch-aqua { background-color: #22D3EE; }
+[data-orbit-accent="lime"] { --accent: #A3E635; --accent-foreground: #14240A; --ring: #A3E635; }
+.orbit-swatch-lime { background-color: #A3E635; }
+[data-orbit-accent="gold"] { --accent: #FACC15; --accent-foreground: #2A1F00; --ring: #FACC15; }
+.orbit-swatch-gold { background-color: #FACC15; }
+[data-orbit-accent="magenta"] { --accent: #E879F9; --accent-foreground: #2B0B2E; --ring: #E879F9; }
+.orbit-swatch-magenta { background-color: #E879F9; }
+[data-orbit-accent="coral"] { --accent: #FF7F6E; --accent-foreground: #2E0D08; --ring: #FF7F6E; }
+.orbit-swatch-coral { background-color: #FF7F6E; }
 
 /* The person's choices, set on Orbit and nowhere else. */
 [data-orbit-icons="colour"] { --orbit-blur: initial; --orbit-image: initial; --orbit-fill: initial; --orbit-ink: initial; --orbit-edge: initial; }
@@ -110,6 +195,52 @@ body.tara-dashboard-shell {
 @media (prefers-reduced-transparency: reduce) {
   [data-orbit-icons="glass"] .orbit-icon { backdrop-filter: none; background-image: var(--orbit-gradient); }
 }
+/* Neon: dark tile, glowing tinted rim and glyph. */
+[data-orbit-icons="neon"] {
+  --orbit-blur: initial;
+  --orbit-image: none;
+  --orbit-fill: color-mix(in oklab, var(--background) 88%, var(--orbit-tint));
+  --orbit-ink: color-mix(in oklab, var(--orbit-tint) 78%, white);
+  --orbit-edge: inset 0 0 0 1px color-mix(in oklab, var(--orbit-tint) 80%, transparent), 0 0 10px color-mix(in oklab, var(--orbit-tint) 60%, transparent);
+}
+/* Outline: just the tint's line and glyph. */
+[data-orbit-icons="outline"] {
+  --orbit-blur: initial;
+  --orbit-image: none;
+  --orbit-fill: transparent;
+  --orbit-ink: var(--orbit-tint);
+  --orbit-edge: inset 0 0 0 1.5px color-mix(in oklab, var(--orbit-tint) 85%, transparent);
+}
+/* Pop: flat bright tile with a chunky bottom edge. */
+[data-orbit-icons="pop"] {
+  --orbit-blur: initial;
+  --orbit-image: none;
+  --orbit-fill: var(--orbit-tint);
+  --orbit-ink: var(--orbit-glyph);
+  --orbit-edge: inset 0 -3px 0 color-mix(in oklab, black 25%, transparent), inset 0 1px 0 color-mix(in oklab, white 35%, transparent);
+}
+/* Sticker: the app's gradient with a thick die-cut ring and a little lift. */
+[data-orbit-icons="sticker"] {
+  --orbit-blur: initial;
+  --orbit-image: initial;
+  --orbit-fill: initial;
+  --orbit-ink: initial;
+  --orbit-edge: 0 0 0 2px var(--background), 0 0 0 4px color-mix(in oklab, var(--orbit-tint) 75%, var(--foreground)), 0 4px 0 color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+/* Holo: a slow shifting rainbow built around the app's tint. */
+[data-orbit-icons="holo"] {
+  --orbit-blur: initial;
+  --orbit-image: linear-gradient(115deg, var(--orbit-tint), color-mix(in oklab, var(--orbit-tint) 45%, #ff6ad5), color-mix(in oklab, var(--orbit-tint) 45%, #5ce1e6), var(--orbit-tint));
+  --orbit-fill: initial;
+  --orbit-ink: var(--orbit-glyph);
+  --orbit-edge: inset 0 1px 0 color-mix(in oklab, white 45%, transparent), 0 3px 10px color-mix(in oklab, var(--orbit-tint) 40%, transparent);
+}
+[data-orbit-icons="holo"] .orbit-icon { background-size: 300% 300%; animation: orbit-holo 6s ease-in-out infinite; }
+@keyframes orbit-holo { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@media (prefers-reduced-motion: reduce) { [data-orbit-icons="holo"] .orbit-icon { animation: none; } }
+[data-orbit-corners="sharp"] { --radius: 0rem; }
+[data-orbit-corners="round"] { --radius: 0.9rem; }
+[data-orbit-corners="extra"] { --radius: 1.4rem; }
 [data-orbit-shape="squircle"] { --orbit-radius: 27%; }
 [data-orbit-shape="circle"] { --orbit-radius: 50%; }
 [data-orbit-shape="square"] { --orbit-radius: 10%; }
@@ -272,3 +403,71 @@ html {
 .landing-handle {
   opacity: 1 !important;
 }
+
+/* Chat area look (Settings → Appearance): set as data-chat-* on <html> by lib/appearance.ts. */
+html[data-chat-surface="glass"], html[data-chat-surface="clear"] {
+  --chat-glass: 58%;
+}
+html[data-chat-surface="clear"] { --chat-glass: 22%; }
+html[data-chat-surface="glass"] [data-slot="sidebar-wrapper"],
+html[data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-size: cover; background-position: center; }
+html[data-chat-backdrop="aurora"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="aurora"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #3b2a8f, #1d6f8f 55%, #1c8f6a); }
+html[data-chat-backdrop="dawn"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="dawn"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #8f3b5a, #c2703d 60%, #d9a441); }
+html[data-chat-backdrop="ocean"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="ocean"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #0b3a66, #0f7a8f 60%, #22b8b0); }
+html[data-chat-backdrop="forest"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="forest"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #0f3d2a, #2d7a3d 60%, #7aa63d); }
+html[data-chat-backdrop="dusk"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="dusk"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #2a1650, #6a2f8f 60%, #c2478f); }
+html[data-chat-surface="glass"] [data-slot="sidebar-inner"], html[data-chat-surface="clear"] [data-slot="sidebar-inner"],
+html[data-chat-surface="glass"] [data-slot="sidebar-inset"], html[data-chat-surface="clear"] [data-slot="sidebar-inset"] {
+  background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2);
+}
+html[data-chat-surface="glass"] [data-slot="sidebar-inner"], html[data-chat-surface="clear"] [data-slot="sidebar-inner"] {
+  background-color: color-mix(in oklab, var(--sidebar) var(--chat-glass), transparent);
+}
+html[data-chat-borders="none"] [data-slot="sidebar-wrapper"] { --border: transparent; --sidebar-border: transparent; }
+html[data-chat-borders="strong"] [data-slot="sidebar-wrapper"] { --border: color-mix(in oklab, var(--foreground) 32%, transparent); --sidebar-border: color-mix(in oklab, var(--foreground) 32%, transparent); }
+html[data-chat-layout="floating"] [data-slot="sidebar-wrapper"] { gap: 0; }
+html[data-chat-layout="floating"] [data-slot="sidebar-inner"] { margin: 0.5rem 0 0.5rem 0.5rem; height: calc(100% - 1rem); width: calc(100% - 0.5rem); border-radius: calc(var(--radius) * 1.25); border: 1px solid var(--sidebar-border); overflow: hidden; }
+html[data-chat-layout="floating"] [data-slot="sidebar-inset"] { margin: 0; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html[data-chat-layout="floating"] [data-slot="chat-frame"] { gap: 0.5rem; padding: 0.5rem; }
+html[data-chat-layout="floating"] [data-slot="chat-column"],
+html[data-chat-layout="floating"] [data-slot="chat-frame"] > aside { border-radius: calc(var(--radius) * 1.25); border: 1px solid var(--border); overflow: hidden; }
+html[data-chat-layout="floating"] [data-slot="chat-column"] { background-color: color-mix(in oklab, var(--background) var(--chat-glass, 100%), transparent); }
+html[data-chat-layout="floating"] [data-slot="sidebar-container"] { border: 0; background: transparent; }
+html[data-chat-layout="floating"] [data-slot="sidebar-rail"]::after { display: none; }
+/* Inside a floating Orbit card the bars sit 0.375rem in, so their corners are the card's minus that: the curves stay parallel. */
+html[data-chat-layout="floating"] [data-slot="chat-frame"] > aside [data-slot="orbit-bar"] { border-radius: max(0px, calc(var(--radius) * 1.25 - 0.375rem)) !important; }
+/* Orbit transparency (Settings → Orbit → Transparency): tiles and bars on the home screen let the wallpaper through. */
+aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="frosted"] [data-slot="orbit-home"] [class*="bg-card"], aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="frosted"] [data-slot="orbit-home"] [class*="bg-muted"] { background-color: color-mix(in oklab, var(--card) 45%, transparent) !important; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="orbit-home"] [class*="bg-card"], aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="orbit-home"] [class*="bg-muted"] { background-color: color-mix(in oklab, var(--card) 4%, transparent) !important; border-color: color-mix(in oklab, var(--foreground) 14%, transparent) !important; box-shadow: none !important; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="frosted"] [data-slot="orbit-bar"] { background-color: color-mix(in oklab, var(--background) 40%, transparent) !important; }
+aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="orbit-bar"] { background-color: color-mix(in oklab, var(--background) 0%, transparent) !important; border-color: color-mix(in oklab, var(--foreground) 14%, transparent) !important; box-shadow: none !important; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+/* With a glass or clear chat surface, Orbit (home and open apps) shares the chat's backdrop instead of painting its own solid colour. */
+html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] { background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent) !important; -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+html[data-chat-surface="glass"] aside[aria-label="Orbit"] [class*="orbit-wallpaper-"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] [class*="orbit-wallpaper-"] { opacity: 0.35; }
+/* Message box (Settings → Appearance → Message box) */
+html[data-composer-style="solid"] [data-composer] { background-color: var(--card) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-composer-style="clear"] [data-composer] { background-color: color-mix(in oklab, var(--card) 12%, transparent) !important; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+html[data-composer-style="glass"] [data-composer] { background-color: color-mix(in oklab, var(--card) 55%, transparent) !important; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+html[data-composer-shape="square"] [data-composer] { border-radius: 0.375rem; }
+html[data-composer-shape="soft"] [data-composer] { border-radius: 1rem; }
+html[data-composer-shape="round"] [data-composer] { border-radius: 1.75rem; }
+html[data-composer-size="compact"] [data-composer] textarea { min-height: 2.5rem; }
+html[data-composer-size="roomy"] [data-composer] textarea { min-height: 7.5rem; }
+/* More backdrops: blacks, textures and gradients */
+html[data-chat-backdrop="jet"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="jet"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: #000000; background-attachment: fixed; }
+html[data-chat-backdrop="graphite"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="graphite"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(135deg,#111214,#2a2d33 60%,#3b3f47); background-attachment: fixed; }
+html[data-chat-backdrop="midnight"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="midnight"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(160deg,#02040d,#0a1230 55%,#101c4a); background-attachment: fixed; }
+html[data-chat-backdrop="carbon"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="carbon"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: repeating-linear-gradient(45deg,rgba(255,255,255,.05) 0 2px,transparent 2px 6px),#0b0b0c; background-attachment: fixed; }
+html[data-chat-backdrop="grain"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="grain"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .09 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"),linear-gradient(135deg,#0c0c0d,#1b1b1e); background-attachment: fixed; }
+html[data-chat-backdrop="dots"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="dots"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: radial-gradient(rgba(255,255,255,.14) 1px,transparent 1.4px) 0 0/16px 16px,#0a0d14; background-attachment: fixed; }
+html[data-chat-backdrop="grid"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="grid"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(rgba(120,160,255,.12) 1px,transparent 1px) 0 0/28px 28px,linear-gradient(90deg,rgba(120,160,255,.12) 1px,transparent 1px) 0 0/28px 28px,#060914; background-attachment: fixed; }
+html[data-chat-backdrop="sunset"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="sunset"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(160deg,#2b0f3a,#b3365b 55%,#f0a04b); background-attachment: fixed; }
+html[data-chat-backdrop="rose"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="rose"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(135deg,#4a1230,#c04c7a 60%,#f2a7b8); background-attachment: fixed; }
+html[data-chat-backdrop="mint"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="mint"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(135deg,#0d3b36,#2fa58a 60%,#b6ecd2); background-attachment: fixed; }
+html[data-chat-backdrop="slate"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="slate"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: linear-gradient(135deg,#1e2733,#46586d 60%,#7a8ea3); background-attachment: fixed; }
+html[data-chat-backdrop="ember"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="ember"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: radial-gradient(circle at 20% 90%,#e2571f,transparent 55%),radial-gradient(circle at 85% 10%,#7a1d2e,transparent 55%),#140806; background-attachment: fixed; }
+html[data-chat-backdrop="mesh"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="mesh"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: radial-gradient(at 15% 20%,#5b3df5,transparent 50%),radial-gradient(at 85% 25%,#f5538d,transparent 50%),radial-gradient(at 50% 90%,#19c2b4,transparent 50%),#0b0a1a; background-attachment: fixed; }
+/* Hidden Orbit (the narrow rail): one card, not a card with a second outlined bar inside it, and the same glass as the rest. */
+html[data-chat-layout="floating"] aside[aria-label="Orbit rail"] [data-slot="orbit-bar"] { border: 0 !important; background: transparent !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html[data-chat-surface="glass"] aside[aria-label="Orbit rail"], html[data-chat-surface="clear"] aside[aria-label="Orbit rail"] { background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent) !important; -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
