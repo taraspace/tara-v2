@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
         with: { ref: "${{ env.SHA }}" }
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
         with:
           context: .
