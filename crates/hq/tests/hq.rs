@@ -742,3 +742,47 @@ async fn cloud_counts_what_is_live_and_flags_what_has_gone_off() {
             .any(|a| a["kind"] == "sandboxes" && a["severity"] == "bad")
     );
 }
+
+#[tokio::test]
+async fn team_health_shows_staff_who_may_see_traffic_what_failed_and_no_content() {
+    let Some(t) = setup().await else { return };
+    let (member, _) = t.user().await;
+    sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(member)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let team = tara_team::Team::new(t.db.clone());
+    let agent = tara_team::NewAgent {
+        name: "Private name".into(),
+        brief: "Private brief".into(),
+        model: "m".into(),
+        trigger: tara_team::Trigger::Every { seconds: 3600 },
+        enabled: true,
+    };
+    let made = team.create(member, &agent, &Uuid::new_v4().to_string()).await.unwrap();
+    let id: Uuid = made["agentId"].as_str().unwrap().parse().unwrap();
+    sqlx::query(
+        "INSERT INTO core.team_job (id, agent_id, account_id, key, status, reason, due_at, finished_at)
+         VALUES ($1, $2, $3, 'manual:x', 'skipped', 'Not enough credit', now(), now())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(id)
+    .bind(member)
+    .execute(&t.db)
+    .await
+    .unwrap();
+
+    let support = t.staff(false, &[t.role("Support").await]).await;
+    assert_eq!(t.get(&support, "/hq/team").await.0, StatusCode::FORBIDDEN);
+    let owner = t.staff(true, &[]).await;
+    let (status, seen) = t.get(&owner, "/hq/team").await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert!(seen["agents"]["live"].as_i64().unwrap() >= 1);
+    let problem = seen["problems"].as_array().unwrap().iter().find(|p| p["agentId"] == id.to_string()).unwrap();
+    assert_eq!(
+        (problem["status"].as_str(), problem["reason"].as_str()),
+        (Some("skipped"), Some("Not enough credit"))
+    );
+    assert!(!seen.to_string().contains("Private"), "no name or brief reaches staff");
+}

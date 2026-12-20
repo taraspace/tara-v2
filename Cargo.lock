@@ -3740,6 +3740,7 @@ dependencies = [
  "tara-distributors",
  "tara-gather",
  "tara-promotions",
+ "tara-team",
  "tara-wallet",
  "tokio",
  "tower",

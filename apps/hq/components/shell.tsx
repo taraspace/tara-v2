@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BarChart3, Boxes, Cloud as CloudIcon, Flag, Gift, HandCoins, Megaphone, KeyRound, LayoutDashboard, LogOut, Moon, ScrollText, ShieldCheck, Sun, Users, Video } from "lucide-react";
+import { Activity, BarChart3, Bot, Boxes, Cloud as CloudIcon, Flag, Gift, HandCoins, Megaphone, KeyRound, LayoutDashboard, LogOut, Moon, ScrollText, ShieldCheck, Sun, Users, Video } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -22,6 +22,7 @@ const pages: { href: string; label: string; icon: typeof Users; needs?: Permissi
   { href: "/models", label: "Models", icon: Boxes, needs: ["traffic.see"] },
   { href: "/cloud", label: "Cloud", icon: CloudIcon, needs: ["traffic.see"] },
   { href: "/gather", label: "Gather", icon: Video, needs: ["traffic.see"] },
+  { href: "/team", label: "TaraTeam", icon: Bot, needs: ["traffic.see"] },
   { href: "/announcements", label: "Announcements", icon: Megaphone, needs: ["announce"] },
   { href: "/promotions", label: "Promotions", icon: Gift, needs: ["promotions.manage"] },
   { href: "/distributors", label: "Distributors", icon: HandCoins, needs: ["distributors.manage"] },

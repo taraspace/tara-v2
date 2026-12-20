@@ -27,6 +27,7 @@ mod gather;
 mod models;
 mod moderation;
 mod promotions;
+mod team;
 mod traffic;
 mod usage;
 
@@ -67,6 +68,7 @@ pub const ROUTES: &[Access] = &[
     see("/hq/models", Permission::SeeTraffic),
     see("/hq/gather", Permission::SeeTraffic),
     see("/hq/cloud", Permission::SeeTraffic),
+    see("/hq/team", Permission::SeeTraffic),
     // Proposes meetings to members now.
     change("/hq/gather/round", Permission::Owner),
     // What people are routed to and charged is the owners' to change.
@@ -108,6 +110,7 @@ fn handler(access: &Access) -> MethodRouter<Hq> {
         ("GET", "/hq/models") => get(models::list),
         ("GET", "/hq/gather") => get(gather::view),
         ("GET", "/hq/cloud") => get(cloud::view),
+        ("GET", "/hq/team") => get(team::view),
         ("POST", "/hq/gather/round") => post(gather::run_round),
         ("POST", "/hq/models/route") => post(models::set_route),
         ("POST", "/hq/models/price") => post(models::set_price),

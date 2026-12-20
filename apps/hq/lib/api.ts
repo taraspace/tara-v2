@@ -169,6 +169,16 @@ export type CloudKind = {
   daily: { day: string; made: number }[];
   top: { account: string; count: number; name: string | null; email: string | null }[];
 };
+/** TaraTeam's scheduler, from `GET /hq/team`: ids, kinds, times and outcomes, never a brief or a reply. */
+export type TeamView = {
+  waiting: number;
+  oldestWaitSecs: number;
+  behind: boolean;
+  running: number;
+  lastHour: Record<string, number>;
+  agents: { live: number; on: number; paused: number; accounts: number };
+  problems: { runId: string; agentId: string; accountId: string; kind: string; status: "failed" | "skipped"; reason: string | null; tries: number; at: string }[];
+};
 export type CloudView = {
   kinds: CloudKind[];
   alerts: { severity: "bad" | "warn"; kind: string; label: string; what: string; count: number; since: string | null }[];

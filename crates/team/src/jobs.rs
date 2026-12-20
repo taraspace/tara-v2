@@ -531,6 +531,54 @@ impl Team {
         Ok(json!({"chatId": chat, "runs": runs}))
     }
 
+    /// What staff see in HQ: the numbers of [`Team::stats`], how many agents there are, and the latest runs that
+    /// failed or were skipped, with their reasons. Ids, kinds, times and outcomes only: never a brief or a reply.
+    pub async fn health(&self) -> Result<Value> {
+        let stats = self.stats().await?;
+        let agents = sqlx::query(
+            "SELECT count(*) FILTER (WHERE deleted_at IS NULL) AS live,
+                    count(*) FILTER (WHERE deleted_at IS NULL AND enabled) AS on,
+                    count(*) FILTER (WHERE deleted_at IS NULL AND NOT enabled AND failures >= $1) AS paused,
+                    count(DISTINCT account_id) FILTER (WHERE deleted_at IS NULL) AS accounts
+             FROM core.team_agent",
+        )
+        .bind(PAUSE_AFTER_FAILURES)
+        .fetch_one(&self.db)
+        .await?;
+        let problems = sqlx::query(&format!(
+            "SELECT id, agent_id, account_id, key, status, reason, attempts, to_char(finished_at AT TIME ZONE 'UTC', '{ISO}') AS at
+             FROM core.team_job WHERE status IN ('failed', 'skipped') AND finished_at > now() - interval '1 day'
+             ORDER BY finished_at DESC LIMIT 30"
+        ))
+        .fetch_all(&self.db)
+        .await?;
+        let problems: Vec<Value> = problems
+            .iter()
+            .map(|row| {
+                json!({
+                    "runId": row.get::<Uuid, _>("id"),
+                    "agentId": row.get::<Uuid, _>("agent_id"),
+                    "accountId": row.get::<Uuid, _>("account_id"),
+                    "kind": kind_of(&row.get::<String, _>("key")),
+                    "status": row.get::<String, _>("status"),
+                    "reason": row.get::<Option<String>, _>("reason"),
+                    "tries": row.get::<i32, _>("attempts"),
+                    "at": row.get::<String, _>("at"),
+                })
+            })
+            .collect();
+        Ok(json!({
+            "waiting": stats.waiting,
+            "oldestWaitSecs": stats.oldest_wait_secs,
+            // Over a minute behind means the scheduler is slow or no core copy is running it.
+            "behind": stats.oldest_wait_secs > 60,
+            "running": stats.started,
+            "lastHour": stats.last_hour,
+            "agents": {"live": agents.get::<i64, _>("live"), "on": agents.get::<i64, _>("on"), "paused": agents.get::<i64, _>("paused"), "accounts": agents.get::<i64, _>("accounts")},
+            "problems": problems,
+        }))
+    }
+
     pub async fn stats(&self) -> Result<Stats> {
         let row = sqlx::query(
             "SELECT count(*) FILTER (WHERE status = 'queued' AND not_before <= now()) AS waiting,
