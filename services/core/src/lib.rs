@@ -9,6 +9,7 @@ pub mod chat_tools;
 pub mod code_env_routes;
 pub mod crowd_routes;
 pub mod deployment_routes;
+pub mod factory_routes;
 pub mod image_routes;
 pub mod mcp;
 pub mod meet;
@@ -77,6 +78,7 @@ pub fn full_router(
         auth: account.auth.clone(),
     });
     let actions = apps::router(app.clone(), account.auth.clone(), services.clone());
+    let factory_routes = factory_routes::router(services.factory.clone());
     let agents = mcp::router(app.clone(), account.auth.clone(), services.clone(), web_origin);
     let meet = meet::router(account.auth.clone(), services.gather.clone());
     let public_reviews = public_reviews::router(services.reviews.clone());
@@ -106,6 +108,7 @@ pub fn full_router(
     layered(
         tool_routes(app)
             .merge(actions)
+            .merge(factory_routes)
             .merge(meet)
             .merge(public_reviews)
             .merge(public_crafts)

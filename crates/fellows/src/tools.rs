@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
-use crate::{Fellows, MAX_BRIEF, MAX_NAME, MAX_PER_DAY, MAX_TASKS, New, NewTask, schedule::Schedule};
+use crate::{Changes, Fellows, MAX_BRIEF, MAX_ICON, MAX_NAME, MAX_PER_DAY, MAX_TASKS, New, NewTask, SessionMode, schedule::Schedule};
 
 pub struct Spec {
     pub name: &'static str,
@@ -35,7 +35,12 @@ fn task_schema() -> Value {
         "type": "object",
         "properties": {
             "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "What to do each run, written as instructions."},
-            "schedule": {"type": "object", "description": SCHEDULE}
+            "schedule": {"type": "object", "description": SCHEDULE},
+            "sessionMode": {
+                "type": "string",
+                "enum": ["fresh", "continuous"],
+                "description": "Choose based on the task the person described. 'fresh' (default) gives every run a new session, keeping context small and showing only the last few results for continuity; best for research, news, monitoring and heavy tasks. 'continuous' keeps one task session for all runs; best for short recurring tasks that need ongoing state or exact history."
+            }
         },
         "required": ["brief", "schedule"],
         "additionalProperties": false
@@ -53,6 +58,7 @@ impl Fellows {
                 json!({
                     "name": {"type": "string", "maxLength": MAX_NAME},
                     "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "Who the fellow is and how it works, for every task."},
+                    "icon": {"type": "string", "maxLength": MAX_ICON, "description": "Short icon key such as sparkles, bot, search, pen, chart, calendar, mail or code."},
                     "tasks": {"type": "array", "maxItems": MAX_TASKS, "items": task_schema()},
                     "model": {"type": "string"},
                     "maxPerDay": {"type": "integer", "minimum": 1, "maximum": MAX_PER_DAY, "description": "Runs a day across all its tasks."}
@@ -61,9 +67,31 @@ impl Fellows {
                 true,
             ),
             spec(
+                "update_fellow",
+                "update",
+                "Change a fellow's name, brief, or daily run cap. Omitted values stay as they are.",
+                json!({
+                    "fellowId": id,
+                    "name": {"type": "string", "maxLength": MAX_NAME},
+                    "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "Who the fellow is and how it works, for every task."},
+                    "icon": {"type": "string", "maxLength": MAX_ICON, "description": "Short icon key such as sparkles, bot, search, pen, chart, calendar, mail or code."},
+                    "maxPerDay": {"type": "integer", "minimum": 1, "maximum": MAX_PER_DAY, "description": "Runs a day across all its tasks."}
+                }),
+                &["fellowId"],
+                false,
+            ),
+            spec(
+                "delete_fellow",
+                "delete",
+                "Retire a fellow from the person's active list: its tasks stop and its channel is archived. Its record, tasks and Brain history are kept; nothing is erased.",
+                json!({"fellowId": id}),
+                &["fellowId"],
+                true,
+            ),
+            spec(
                 "add_fellow_task",
                 "add_task",
-                "Give a fellow another task with its own schedule. Each run of it is paid for on the person's credit.",
+                "Give a fellow another task with its own schedule and session mode. Choose sessionMode from the task: fresh for research/heavy work, continuous for short tasks that need history. Each run is paid for on the person's credit.",
                 json!({"fellowId": id, "task": task_schema()}),
                 &["fellowId", "task"],
                 true,
@@ -110,6 +138,7 @@ impl Fellows {
                 let new = New {
                     name: &input.name,
                     brief: &input.brief,
+                    icon: input.icon.as_deref(),
                     model: input.model.as_deref(),
                     tasks: input
                         .tasks
@@ -117,17 +146,34 @@ impl Fellows {
                         .map(|t| NewTask {
                             brief: &t.brief,
                             schedule: t.schedule.clone(),
+                            session_mode: t.session_mode,
                         })
                         .collect(),
                     max_per_day: input.max_per_day,
                 };
                 json!(self.create(account, new, Utc::now()).await?)
             }
+            "update_fellow" => {
+                let input: Update = parse(arguments)?;
+                let changes = Changes {
+                    name: input.name.as_deref(),
+                    brief: input.brief.as_deref(),
+                    icon: input.icon.as_deref(),
+                    max_per_day: input.max_per_day,
+                };
+                json!(self.update(account, input.fellow_id, changes).await?)
+            }
+            "delete_fellow" => {
+                let input: Pick = parse(arguments)?;
+                self.delete(account, input.fellow_id).await?;
+                json!({"deleted": input.fellow_id})
+            }
             "add_fellow_task" => {
                 let input: Add = parse(arguments)?;
                 let task = NewTask {
                     brief: &input.task.brief,
                     schedule: input.task.schedule.clone(),
+                    session_mode: input.task.session_mode,
                 };
                 json!(self.add_task(account, input.fellow_id, task, Utc::now()).await?)
             }
@@ -152,9 +198,20 @@ fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
 struct Create {
     name: String,
     brief: String,
+    icon: Option<String>,
     #[serde(default)]
     tasks: Vec<TaskInput>,
     model: Option<String>,
+    max_per_day: Option<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Update {
+    fellow_id: Uuid,
+    name: Option<String>,
+    brief: Option<String>,
+    icon: Option<String>,
     max_per_day: Option<i32>,
 }
 
@@ -173,6 +230,8 @@ struct Pick {
 struct TaskInput {
     brief: String,
     schedule: Schedule,
+    #[serde(default)]
+    session_mode: SessionMode,
 }
 
 #[derive(Deserialize)]

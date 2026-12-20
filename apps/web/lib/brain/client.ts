@@ -6,7 +6,7 @@ import { authorization } from "@/lib/core";
 const token = () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length));
 const apps = createTaraApps({ baseUrl: "", token });
 
-export type BrainSession = { id: string; title: string; updatedAt: string; turns: number; calls: number; summary: string; topic: number };
+export type BrainSession = { id: string; title: string; kind: "session" | "fellow" | "fellow_task"; archived: boolean; updatedAt: string; turns: number; calls: number; summary: string; topic: number };
 export type BrainKind = "read" | "write" | "delete" | "action" | "agent" | "ask";
 export type BrainLink = { chatId: string; tool: string; kind: BrainKind; count: number };
 export type BrainHelper = { id: string; chatId: string; status: string; tools: { tool: string; kind: BrainKind; count: number }[] };

@@ -21,6 +21,7 @@ use tara_cloud::Servers;
 use tara_crafts::Crafts;
 use tara_db::{Error, Result, StatusCode, bad};
 use tara_design::Design;
+use tara_factory::Factory;
 use tara_fellows::Fellows;
 use tara_gather::Gather;
 use tara_leaderboard::Leaderboard;
@@ -414,6 +415,12 @@ const APPS: &[Manifest] = &[
         ],
     },
     Manifest {
+        app: "factory",
+        name: "Tara Factory",
+        description: "Build private Orbit apps from files, lint/compile them, use them yourself and publish them for others",
+        keywords: &["factory", "builder", "orbit app", "publish", "vibe code", "app builder"],
+    },
+    Manifest {
         app: "erp",
         name: "ERP",
         description: "Small-business ERP on your own database: sales, inventory and suppliers",
@@ -455,6 +462,7 @@ pub(crate) enum Kind {
     Erp,
     Distributor,
     Video,
+    Factory,
     Platform,
 }
 
@@ -728,6 +736,8 @@ pub struct Services {
     pub streams: Streams,
     pub leaderboard: Leaderboard,
     pub notes: Notes,
+    /// User-built Orbit apps: projects, lint/compile, publish, install and the Bun runner.
+    pub factory: Factory,
     /// Agents that run on a schedule.
     pub fellows: Fellows,
     /// Skills installed from public GitHub repositories, found through skills.sh.
@@ -801,7 +811,27 @@ struct Search {
 
 async fn list(State(apps): State<Apps>, headers: HeaderMap, Query(query): Query<Search>) -> Result<Json<Value>> {
     apps.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_MANIFEST)).await?;
-    Ok(Json(json!({"apps": search(&query.q)})))
+    let mut found: Vec<Value> = search(&query.q).into_iter().map(|app| json!(app)).collect();
+    let words: Vec<String> = query.q.split_whitespace().map(str::to_lowercase).collect();
+    for app in apps.services.factory.published() {
+        let text = format!(
+            "{} {} {} {}",
+            app.id,
+            app.manifest.name,
+            app.manifest.description,
+            app.manifest.keywords.join(" ")
+        )
+        .to_lowercase();
+        if words.iter().all(|word| text.contains(word.as_str())) {
+            found.push(json!({
+                "app": app.id,
+                "name": app.manifest.name,
+                "description": app.manifest.description,
+                "keywords": app.manifest.keywords,
+            }));
+        }
+    }
+    Ok(Json(json!({"apps": found})))
 }
 
 /// Each crate has its own `Spec` with these fields.
@@ -856,6 +886,7 @@ impl Apps {
             "code" => (Kind::Code, actions!(services.code.specs())),
             "secrets" => (Kind::Secrets, actions!(services.secrets.specs())),
             "video" => (Kind::Video, actions!(crate::video_app::specs())),
+            "factory" => (Kind::Factory, actions!(services.factory.specs())),
             "erp" => (Kind::Erp, actions!(services.erp.specs())),
             "distributor" => (Kind::Distributor, actions!(services.distributors.specs())),
             app if tara_platform::actions::APPS.contains(&app) => (Kind::Platform, actions!(services.platform.specs(app))),
@@ -866,16 +897,18 @@ impl Apps {
 
 async fn describe(State(apps): State<Apps>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
     apps.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_MANIFEST)).await?;
+    let Some(manifest) = APPS.iter().find(|app| app.app == id) else {
+        if let Some(found) = apps.services.factory.describe(&id) {
+            return Ok(Json(found));
+        }
+        return Err(Error(StatusCode::NOT_FOUND, "There is no such app".into()));
+    };
     let actions: Vec<Value> = apps
         .actions(&id)?
         .1
         .into_iter()
         .map(|spec| json!({"name": spec.action, "description": spec.description, "input_schema": spec.input_schema, "ask_first": spec.ask_first}))
         .collect();
-    let manifest = APPS
-        .iter()
-        .find(|app| app.app == id)
-        .ok_or_else(|| Error(StatusCode::NOT_FOUND, "There is no such app".into()))?;
     let mut answer = json!(manifest);
     answer["actions"] = json!(actions);
     Ok(Json(answer))
@@ -917,6 +950,7 @@ impl Apps {
             Kind::Code => services.code.run(user, tool, arguments, once).await,
             Kind::Secrets => services.secrets.run(user, tool, arguments).await,
             Kind::Video => crate::video_app::run(&services.spaces, user, tool, arguments, once).await,
+            Kind::Factory => services.factory.run(user, tool, arguments, once).await,
             Kind::Erp => services.erp.run(user, tool, arguments, once).await,
             Kind::Distributor => services.distributors.run(user, tool, arguments, once).await,
             Kind::Platform => services.platform.run(headers, tool, arguments, once).await,
@@ -930,14 +964,16 @@ impl Apps {
 
 async fn run(State(apps): State<Apps>, Path((app, action)): Path<(String, String)>, headers: HeaderMap, Json(arguments): Json<Value>) -> Result<Json<Value>> {
     let user = app_caller(&apps.auth, &headers, &app).await?;
-    let (kind, actions) = apps.actions(&app)?;
+    if !arguments.is_object() {
+        return Err(bad("Arguments must be a JSON object"));
+    }
+    let Ok((kind, actions)) = apps.actions(&app) else {
+        return run_registry(&apps, &app, &action, &headers, user.id, arguments).await;
+    };
     let spec = actions
         .into_iter()
         .find(|spec| spec.action == action)
         .ok_or_else(|| Error(StatusCode::NOT_FOUND, "There is no such action".into()))?;
-    if !arguments.is_object() {
-        return Err(bad("Arguments must be a JSON object"));
-    }
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
     // Not a lock: the caller already holds the person's sign-in. It stops a change being made without meaning to.
     if spec.ask_first && header(CONFIRM) != Some("yes") {
@@ -959,6 +995,53 @@ async fn run(State(apps): State<Apps>, Path((app, action)): Path<(String, String
     let mut answer = json!({"result": result});
     if let Some(show) = show(spec.tool, &arguments, &answer["result"]) {
         answer["show"] = json!(show);
+    }
+    Ok(Json(answer))
+}
+
+/// Runs one action of a user-built Factory app (published in `core.app` and installed for the caller).
+async fn run_registry(apps: &Apps, app: &str, action: &str, headers: &HeaderMap, user: Uuid, arguments: Value) -> Result<Json<Value>> {
+    let Some(published) = apps.services.factory.find(app) else {
+        return Err(Error(StatusCode::NOT_FOUND, "There is no such app".into()));
+    };
+    let _ = published;
+    let Some(tool) = apps
+        .services
+        .factory
+        .tool_list()
+        .into_iter()
+        .find(|tool| tool.app == app && (tool.action == action || tool.name == action))
+    else {
+        return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into()));
+    };
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    if tool.ask_first && header(CONFIRM) != Some("yes") {
+        return Err(Error(StatusCode::PRECONDITION_REQUIRED, "This needs the person's yes first".into()));
+    }
+    let once = match header("idempotency-key") {
+        Some(key) if key.is_empty() || key.chars().count() > MAX_KEY_CHARS => return Err(bad("That idempotency key is too long or empty")),
+        Some(key) => format!("app:{user}:{key}"),
+        None => format!("app:{}", Uuid::new_v4()),
+    };
+    let _slot = apps
+        .app
+        .slots
+        .try_acquire()
+        .map_err(|_| Error(StatusCode::TOO_MANY_REQUESTS, "Busy, try again shortly".into()))?;
+    let started = Instant::now();
+    let result = apps.services.factory.run_app(user, app, &tool.action, arguments, &once).await;
+    let outcome = if result.is_ok() { Outcome::Ok } else { Outcome::Failed };
+    apps.app.observer.call(&once, &tool.name, outcome, started.elapsed());
+    let (value, show) = result?;
+    let computed = show.or_else(|| {
+        tool.show
+            .as_deref()
+            .and_then(|path| tara_app_kit::show_id(&value, path))
+            .map(|id| json!({"app": app, "id": id}))
+    });
+    let mut answer = json!({"result": value});
+    if let Some(show) = computed {
+        answer["show"] = show;
     }
     Ok(Json(answer))
 }
@@ -1011,6 +1094,7 @@ mod tests {
                 "email",
                 "recs",
                 "distributor",
+                "factory",
                 "erp"
             ]
         );

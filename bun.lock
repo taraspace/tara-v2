@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "tara-v2",
+      "dependencies": {
+        "@tara/app-sdk": "workspace:*",
+      },
     },
     "apps/cli": {
       "name": "@tara/cli",
@@ -141,6 +144,14 @@
         "eslint": "^10",
         "eslint-config-next": "16.5.0",
         "tailwindcss": "4.3.3",
+        "typescript": "^5",
+      },
+    },
+    "packages/app-sdk": {
+      "name": "@tara/app-sdk",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "^1.3.0",
         "typescript": "^5",
       },
     },
@@ -711,6 +722,8 @@
     "@tailwindcss/turbopack": ["@tailwindcss/turbopack@4.3.3", "", { "dependencies": { "@alloc/quick-lru": "^5.2.0", "@tailwindcss/node": "4.3.3", "@tailwindcss/oxide": "4.3.3", "tailwindcss": "4.3.3" } }, "sha512-FgL4wRgItNdXcDjcgYUSd59gNsWqNVK4GotjZimZMmt7OOIkRNqH2QEUcRXLdBDXvwTsi5rkYxDxzfrFUkmObQ=="],
 
     "@tara/api": ["@tara/api@workspace:services/api"],
+
+    "@tara/app-sdk": ["@tara/app-sdk@workspace:packages/app-sdk"],
 
     "@tara/cli": ["@tara/cli@workspace:apps/cli"],
 

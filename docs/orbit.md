@@ -49,6 +49,7 @@ view holds. A saved view naming an unknown app drops it.
 - Not built: a registry for many apps (the list is a line per app in the core), Tara finding apps instead of being
   given every tool, community apps' screens and hosting, `tara open <app>` and web addresses for apps, a Space's
   web address, notifications, answering an approval from the terminal, allowing an action in advance.
+  The contributor path and what is missing for vibe-coded Orbit apps: [orbit-app-contributions.md](orbit-app-contributions.md).
 - Screenshots are only for checking how something looks.
 - Anything that spends, sends, deletes or changes keys needs the person's click.
 - Two kinds: **our apps**, trusted; **community apps**, shut in like artifacts, with no access to a person's data

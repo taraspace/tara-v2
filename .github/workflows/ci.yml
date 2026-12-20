@@ -35,7 +35,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run --filter '*' lint
       - run: bun run --filter '*' typecheck
-      - run: bun test packages services/api/test apps/cli/test apps/web/test apps/hq/test
+      - run: bun test packages services/api/test apps/cli/test apps/web/test apps/hq/test scripts/app-lint.test.ts scripts/tara-lint.test.ts examples/tara-factory/astroguru.test.ts
+      - run: bun scripts/app-lint.ts
       - run: bun audit
 
   web-build:

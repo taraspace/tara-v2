@@ -41,6 +41,7 @@ fn app_on(db: PgPool) -> Router {
     let gather = tara_gather::Gather::new(db.clone());
     let leaderboard = tara_leaderboard::Leaderboard::new(db.clone());
     let notes = tara_notes::Notes::new(db.clone());
+    let factory = tara_factory::Factory::new(db.clone(), "test", "http://127.0.0.1:1");
     let fellows = tara_fellows::Fellows::new(db.clone(), "test");
     let skills = tara_skills::Skills::new(db.clone());
     let (people, messages) = (People::new(db.clone()), Messages::new(db.clone()));
@@ -78,6 +79,7 @@ fn app_on(db: PgPool) -> Router {
             streams: tara_streams::Streams::new(db.clone(), Storage::Off),
             leaderboard,
             notes,
+            factory,
             fellows,
             skills,
             // Off: no keys, so none of these reach an outside service here.

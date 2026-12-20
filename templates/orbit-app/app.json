@@ -1,0 +1,12 @@
+{
+  "id": "example",
+  "name": "Example",
+  "description": "A minimal Orbit app to copy and make your own.",
+  "keywords": ["example", "template", "starter"],
+  "group": "more",
+  "icon": "Sparkles",
+  "needs_account": true,
+  "paid": false,
+  "keyless": false,
+  "screen": true
+}

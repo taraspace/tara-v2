@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fellow as a channel — not a session</title>
+<style>
+  :root {
+    --bg: #f6f1e8;
+    --bg-2: #efe7da;
+    --panel: #fffdf8;
+    --panel-2: #fbf7ef;
+    --ink: #211d17;
+    --muted: #746c5f;
+    --line: #e4d9c8;
+    --line-2: #d7c8b2;
+    --accent: #c06a12;
+    --accent-soft: #f5e1c8;
+    --good: #2f7d58;
+    --good-soft: #e2f1e8;
+    --warn: #b0442d;
+    --warn-soft: #f8e4dd;
+    --blue: #2d6ea6;
+    --blue-soft: #e3eef8;
+    --violet: #6d5bc4;
+    --violet-soft: #ebe7fb;
+    --shadow: 0 18px 50px rgba(58, 44, 26, .12);
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(1200px 500px at 85% -10%, rgba(192, 106, 18, .13), transparent 60%),
+      radial-gradient(900px 500px at 5% 10%, rgba(109, 91, 196, .08), transparent 55%),
+      var(--bg);
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 30px 22px 60px; }
+  header.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 700; margin-bottom: 6px; }
+  h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -.03em; line-height: 1.05; }
+  .sub { margin: 8px 0 0; color: var(--muted); max-width: 680px; font-size: 15px; }
+  .toggle { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px; box-shadow: 0 6px 18px rgba(58, 44, 26, .06); }
+  .toggle button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 9px 15px; border-radius: 999px; cursor: pointer; }
+  .toggle button.active { background: var(--ink); color: #fffaf1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: rgba(255, 253, 248, .72); color: var(--muted); padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--good); display: inline-block; }
+  .app { display: grid; grid-template-columns: 286px minmax(0, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow); overflow: hidden; min-height: 640px; }
+  .sidebar { background: linear-gradient(180deg, #fbf6ed, #f5ede0); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .side-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 0; }
+  .side-title { font-size: 13px; font-weight: 800; letter-spacing: .02em; }
+  .new-btn { border: 0; background: var(--accent); color: #fff; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 800; padding: 7px 10px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; box-shadow: 0 4px 10px rgba(192, 106, 18, .25); }
+  .new-btn span.plus { font-size: 16px; line-height: 1; }
+  .section-label { padding: 8px 6px 2px; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .section-label small { font-size: 10px; letter-spacing: 0; text-transform: none; font-weight: 600; color: #9a8f7f; }
+  .list { display: flex; flex-direction: column; gap: 4px; }
+  .item { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; display: flex; align-items: center; gap: 10px; padding: 9px 8px; border-radius: 12px; cursor: pointer; color: var(--ink); }
+  .item:hover { background: rgba(192, 106, 18, .08); }
+  .item.active { background: #fff; box-shadow: 0 2px 10px rgba(58, 44, 26, .08); }
+  .tile { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: 0 0 auto; color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+  .tile svg { width: 19px; height: 19px; }
+  .tile.search { background: linear-gradient(160deg, #3b8bd0, #1f548f); }
+  .tile.pen { background: linear-gradient(160deg, #c98207, #a85a06); }
+  .tile.sparkles { background: linear-gradient(160deg, #6d6ae8, #4338b8); }
+  .tile.bot { background: linear-gradient(160deg, #2fa862, #177046); }
+  .item-copy { min-width: 0; flex: 1; }
+  .item-name { font-size: 13px; font-weight: 700; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item-sub { font-size: 11px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: 10px; font-weight: 800; border-radius: 999px; padding: 3px 7px; flex: 0 0 auto; }
+  .pill.live { background: var(--good-soft); color: var(--good); }
+  .pill.fellow { background: var(--accent-soft); color: var(--accent); }
+  .pill.paused { background: #eee7da; color: var(--muted); }
+  .session-icon { width: 24px; height: 24px; border-radius: 7px; background: #e9dfce; color: #746c5f; display: grid; place-items: center; flex: 0 0 auto; font-size: 12px; }
+  .side-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+  .brain-link { display: flex; align-items: center; gap: 9px; border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); padding: 8px; border-radius: 10px; cursor: pointer; text-align: left; }
+  .brain-link:hover, .brain-link.active { background: #fff; }
+  .brain-dot { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(160deg, #f0a272, #a8512a); color: #fff; display: grid; place-items: center; }
+  .main { min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
+  .banner { display: none; align-items: flex-start; gap: 10px; margin: 16px 20px 0; padding: 11px 13px; border-radius: 12px; background: var(--warn-soft); color: #7c2f1f; border: 1px solid #e9b9ab; font-size: 12.5px; }
+  .banner.show { display: flex; }
+  .banner strong { font-weight: 800; }
+  .view { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  .view.show { display: flex; }
+  .fellow-head { padding: 20px 24px 0; display: flex; align-items: flex-start; gap: 14px; }
+  .fellow-head .tile { width: 52px; height: 52px; border-radius: 15px; }
+  .fellow-head .tile svg { width: 27px; height: 27px; }
+  .fellow-title { min-width: 0; flex: 1; }
+  .fellow-title h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+  .fellow-title p { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+  .head-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .btn:hover { background: var(--panel-2); }
+  .btn.accent { background: var(--accent); color: white; border-color: var(--accent); }
+  .tabs { display: flex; gap: 4px; padding: 16px 24px 0; border-bottom: 1px solid var(--line); }
+  .tab { border: 0; background: transparent; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--muted); padding: 9px 11px 10px; border-bottom: 2px solid transparent; cursor: pointer; }
+  .tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .panel { display: none; padding: 20px 24px 26px; }
+  .panel.show { display: block; }
+  .callout { border: 1px dashed var(--line-2); background: var(--panel-2); border-radius: 14px; padding: 12px 14px; color: var(--muted); font-size: 12.5px; margin-bottom: 16px; }
+  .callout strong { color: var(--ink); }
+  .chat { display: flex; flex-direction: column; gap: 13px; max-width: 800px; }
+  .msg { display: flex; gap: 10px; align-items: flex-start; }
+  .msg .tile { width: 30px; height: 30px; border-radius: 9px; }
+  .msg .tile svg { width: 15px; height: 15px; }
+  .msg-body { max-width: 720px; border-radius: 14px; padding: 10px 13px; font-size: 13px; background: #fff; border: 1px solid var(--line); }
+  .msg.user { flex-direction: row-reverse; }
+  .msg.user .msg-body { background: #2a251e; color: #fffaf2; border-color: #2a251e; }
+  .msg.system .msg-body { background: var(--panel-2); border-style: dashed; color: var(--muted); }
+  .msg-meta { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-bottom: 5px; font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .msg.system .msg-meta { color: var(--accent); }
+  .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 3px 7px; font-size: 10px; font-weight: 800; text-transform: none; letter-spacing: 0; }
+  .badge.sched { background: var(--accent-soft); color: var(--accent); }
+  .badge.ok { background: var(--good-soft); color: var(--good); }
+  .badge.tool { background: var(--blue-soft); color: var(--blue); }
+  .task-card, .activity-row, .setting-card, .brain-card { border: 1px solid var(--line); border-radius: 14px; background: #fff; padding: 13px 14px; }
+  .task-card + .task-card, .activity-row + .activity-row { margin-top: 9px; }
+  .task-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+  .task-title { font-size: 13px; font-weight: 800; }
+  .task-desc { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .task-meta { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .activity-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+  .activity-time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .activity-main { font-size: 12.5px; }
+  .activity-main strong { font-size: 12.5px; }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .setting-card label { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 800; margin-bottom: 5px; }
+  .fake-input { border: 1px solid var(--line); background: var(--panel-2); border-radius: 9px; padding: 8px 10px; font-size: 12.5px; color: var(--ink); }
+  .scope-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .scope-row:last-child { border-bottom: 0; }
+  .switch { width: 36px; height: 21px; border-radius: 999px; background: #d8cdbd; position: relative; flex: 0 0 auto; }
+  .switch.on { background: var(--good); }
+  .switch::after { content: ""; position: absolute; width: 15px; height: 15px; border-radius: 50%; background: white; top: 3px; left: 3px; transition: .15s; }
+  .switch.on::after { left: 18px; }
+  .session-head { padding: 20px 24px 16px; border-bottom: 1px solid var(--line); }
+  .session-head h2 { margin: 0; font-size: 19px; }
+  .session-head p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .session-body { padding: 20px 24px; }
+  .brain-wrap { padding: 20px 24px 26px; }
+  .brain-wrap h2 { margin: 0 0 4px; font-size: 19px; }
+  .brain-wrap > p { margin: 0 0 16px; color: var(--muted); font-size: 12.5px; }
+  .brain-canvas { height: 300px; border: 1px solid var(--line); border-radius: 18px; background: radial-gradient(circle at 35% 35%, #fff, #f5eee2); position: relative; overflow: hidden; }
+  .node { position: absolute; transform: translate(-50%, -50%); text-align: center; font-size: 11px; font-weight: 800; }
+  .node .dot { width: 44px; height: 44px; margin: 0 auto 5px; border-radius: 50%; display: grid; place-items: center; color: #fff; box-shadow: 0 4px 12px rgba(58,44,26,.18); }
+  .node.fellow .dot { width: 56px; height: 56px; border-radius: 16px; background: linear-gradient(160deg, #3b8bd0, #1f548f); }
+  .node.session .dot { background: linear-gradient(160deg, #c98207, #a85a06); }
+  .node.tool .dot { width: 32px; height: 32px; background: linear-gradient(160deg, #6d6ae8, #4338b8); font-size: 12px; }
+  .node.brain .dot { background: linear-gradient(160deg, #f0a272, #a8512a); }
+  .line { position: absolute; height: 2px; background: #d7c8b2; transform-origin: 0 50%; opacity: .8; }
+  .flow { margin-top: 26px; background: var(--panel); border: 1px solid var(--line); border-radius: 24px; padding: 22px; box-shadow: 0 12px 32px rgba(58, 44, 26, .07); }
+  .flow h2 { margin: 0 0 4px; font-size: 19px; }
+  .flow > p { margin: 0 0 16px; color: var(--muted); font-size: 13px; }
+  .flow-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+  .step { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 11px; position: relative; }
+  .step:not(:last-child)::after { content: "→"; position: absolute; right: -10px; top: 50%; transform: translateY(-50%); color: var(--accent); font-weight: 900; z-index: 2; background: var(--panel); width: 16px; text-align: center; }
+  .step .num { width: 22px; height: 22px; border-radius: 7px; background: var(--ink); color: white; display: grid; place-items: center; font-size: 11px; font-weight: 800; margin-bottom: 8px; }
+  .step strong { display: block; font-size: 12px; line-height: 1.25; }
+  .step span { display: block; margin-top: 4px; font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+  .bottom-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 18px; margin-top: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; box-shadow: 0 10px 26px rgba(58, 44, 26, .06); }
+  .card h3 { margin: 0 0 5px; font-size: 15px; }
+  .card p { margin: 0 0 11px; color: var(--muted); font-size: 12.5px; }
+  .access-row { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+  .access-row:first-of-type { border-top: 0; }
+  .check { width: 19px; height: 19px; border-radius: 6px; background: var(--good-soft); color: var(--good); display: grid; place-items: center; font-size: 11px; font-weight: 900; flex: 0 0 auto; }
+  .check.optional { background: var(--blue-soft); color: var(--blue); }
+  .note { font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: 11.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+    .side-foot { margin-top: 0; }
+    .flow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .step:not(:last-child)::after { display: none; }
+    .bottom-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding: 20px 12px 40px; }
+    .fellow-head { flex-wrap: wrap; padding: 16px 16px 0; }
+    .tabs { padding: 12px 16px 0; overflow-x: auto; }
+    .panel, .brain-wrap, .session-body { padding: 16px; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .activity-row { grid-template-columns: 64px minmax(0, 1fr); }
+    .activity-row .pill { grid-column: 2; justify-self: start; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="eyebrow">TaraSpace · Fellows model</div>
+      <h1>Fellow is a channel, not a session.</h1>
+      <p class="sub">Same chat engine. Same Redis stream. Same worker, tools, billing and Brain. Only the surface and ownership are different.</p>
+    </div>
+    <div class="toggle" role="group" aria-label="Compare current and proposed">
+      <button type="button" id="btn-proposed" class="active" onclick="setMode('proposed')">Proposed</button>
+      <button type="button" id="btn-current" onclick="setMode('current')">Current (confusing)</button>
+    </div>
+  </header>
+
+  <div class="chips">
+    <span class="chip"><i></i> Reuses core.chat / core.turn</span>
+    <span class="chip"><i></i> No new Redis connection</span>
+    <span class="chip"><i></i> Tasks prompt into Fellow channel</span>
+    <span class="chip"><i></i> Brain reads it automatically</span>
+  </div>
+
+  <div class="app">
+    <aside class="sidebar">
+      <div class="side-head">
+        <div>
+          <div class="side-title">Fellows</div>
+          <div style="font-size:10.5px;color:var(--muted);font-weight:600">agents with their own channels</div>
+        </div>
+        <button class="new-btn" type="button" onclick="openTab('tasks')"><span class="plus">+</span> New</button>
+      </div>
+
+      <div class="list" aria-label="Fellows">
+        <button class="item active" type="button" onclick="openFellow()">
+          <span class="tile search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg></span>
+          <span class="item-copy"><span class="item-name">Researcher</span><span class="item-sub">Next Mon 9:00</span></span>
+          <span class="pill live">active</span>
+        </button>
+        <button class="item" type="button" onclick="openFellow()">
+          <span class="tile pen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+          <span class="item-copy"><span class="item-name">Writer</span><span class="item-sub">Paused by you</span></span>
+          <span class="pill paused">paused</span>
+        </button>
+        <button class="item" type="button" onclick="openFellow()">
+          <span class="tile sparkles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15v4M17 17h4"/></svg></span>
+          <span class="item-copy"><span class="item-name">Inbox</span><span class="item-sub">Next weekdays 8:00</span></span>
+          <span class="pill live">active</span>
+        </button>
+      </div>
+
+      <div class="section-label">Sessions <small>normal chats with Tara</small></div>
+      <div class="list" id="sessions-list" aria-label="Sessions"></div>
+
+      <div class="side-foot">
+        <button class="brain-link" type="button" onclick="openBrain()">
+          <span class="brain-dot"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.2"/><circle cx="5" cy="6" r="1.5"/><circle cx="19" cy="6" r="1.5"/><circle cx="6" cy="18" r="1.5"/><circle cx="18" cy="18" r="1.5"/><path d="m7 7 3.5 3.5M17 7l-3.5 3.5M7.2 17l3.3-3.3M16.8 17l-3.3-3.3"/></svg></span>
+          Brain <span style="margin-left:auto;font-size:10.5px;color:var(--muted);font-weight:600">sees both</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="banner" id="current-banner">
+        <span>⚠</span>
+        <div><strong>Current code:</strong> the same Fellow chat is also listed under Sessions. Renaming or deleting it there breaks the Fellow, and every scheduled run pushes it to the top of Sessions.</div>
+      </div>
+
+      <!-- Fellow channel workspace -->
+      <section class="view show" id="view-fellow">
+        <div class="fellow-head">
+          <span class="tile search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg></span>
+          <div class="fellow-title">
+            <h2>Researcher</h2>
+            <p>Channel · scheduled agent · next run Mon 9:00 · <span style="color:var(--good);font-weight:700">uses nexus-auto</span></p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" type="button" onclick="openTab('tasks')">Pause</button>
+            <button class="btn" type="button" onclick="openTab('settings')">Edit</button>
+            <button class="btn" type="button" onclick="alert('This is a prototype — Delete would archive this channel.')">Delete</button>
+          </div>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Fellow workspace">
+          <button class="tab active" type="button" data-tab="channel" onclick="openTab('channel')">Channel</button>
+          <button class="tab" type="button" data-tab="tasks" onclick="openTab('tasks')">Tasks</button>
+          <button class="tab" type="button" data-tab="activity" onclick="openTab('activity')">Activity</button>
+          <button class="tab" type="button" data-tab="settings" onclick="openTab('settings')">Settings</button>
+        </div>
+
+        <div class="panel show" id="panel-channel">
+          <div class="callout"><strong>This is the Fellow’s own channel.</strong> It is a real <code>core.chat</code> row with <code>kind = 'fellow'</code>. It is not listed in normal Sessions. Scheduled tasks post here as turns.</div>
+          <div class="chat">
+            <div class="msg user">
+              <div class="msg-body">Watch our competitors every weekday at 9:00 and send me a short brief in this channel.</div>
+            </div>
+            <div class="msg">
+              <span class="tile search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg></span>
+              <div class="msg-body">
+                <div class="msg-meta"><span class="badge sched">Scheduled run · Task 1</span> Mon 9:00</div>
+                I checked the connected sources and found two changes worth your attention. The full brief is below; I did not send anything externally.
+              </div>
+            </div>
+            <div class="msg system">
+              <span class="tile sparkles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg></span>
+              <div class="msg-body">
+                <div class="msg-meta">How it ran</div>
+                Task 1 → <span class="badge tool">web_search</span> <span class="badge tool">write_note</span> → reply posted here. Same worker, same tools, same credit as a normal chat.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="panel-tasks">
+          <div class="callout"><strong>Tasks belong to the Fellow.</strong> Each task has its own brief and schedule; each run becomes a turn in this channel.</div>
+          <div class="task-card">
+            <div class="task-top"><div><div class="task-title">Weekly competitor brief</div><div class="task-desc">Check the competitor pages, summarise changes, save a note, post the short version here.</div></div><span class="pill live">active</span></div>
+            <div class="task-meta"><span class="badge sched">Weekdays 9:00</span><span class="badge tool">last run Mon 9:00</span><span class="badge ok">12 runs</span></div>
+          </div>
+          <div class="task-card">
+            <div class="task-top"><div><div class="task-title">Monday inbox sweep</div><div class="task-desc">Look for unanswered questions from the week and draft replies for review.</div></div><span class="pill live">active</span></div>
+            <div class="task-meta"><span class="badge sched">Every Monday 8:30</span><span class="badge tool">next Mon 8:30</span></div>
+          </div>
+          <div style="margin-top:12px"><button class="btn accent" type="button" onclick="alert('Prototype: this would open the Add task dialog.')">+ Add task</button></div>
+        </div>
+
+        <div class="panel" id="panel-activity">
+          <div class="callout"><strong>Activity is the run log.</strong> A scheduled task creates a <code>fellow_run</code> linked to its chat turn, so the user can see what happened, which model was used, and what it cost.</div>
+          <div class="activity-row"><span class="activity-time">Mon 9:00</span><span class="activity-main"><strong>Weekly competitor brief</strong><br><span style="color:var(--muted)">scheduled · nexus-auto · 2 tools · 8 units</span></span><span class="pill live">done</span></div>
+          <div class="activity-row"><span class="activity-time">Mon 8:30</span><span class="activity-main"><strong>Monday inbox sweep</strong><br><span style="color:var(--muted)">scheduled · nexus-auto · 3 tools · 11 units</span></span><span class="pill live">done</span></div>
+          <div class="activity-row"><span class="activity-time">Sun 9:00</span><span class="activity-main"><strong>Weekly competitor brief</strong><br><span style="color:var(--muted)">skipped · daily cap reached</span></span><span class="pill paused">skipped</span></div>
+        </div>
+
+        <div class="panel" id="panel-settings">
+          <div class="settings-grid">
+            <div class="setting-card"><label>Name</label><div class="fake-input">Researcher</div></div>
+            <div class="setting-card"><label>Icon</label><div class="fake-input">🔎 Researcher</div></div>
+            <div class="setting-card" style="grid-column:1/-1"><label>Brief — who it is and how it works</label><div class="fake-input">You are a calm, concise research assistant. Always cite sources and save longer reports in Notes.</div></div>
+            <div class="setting-card"><label>Model</label><div class="fake-input">Auto · nexus-auto</div></div>
+            <div class="setting-card"><label>Runs a day</label><div class="fake-input">24</div></div>
+          </div>
+          <div class="setting-card" style="margin-top:10px">
+            <label style="display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:800;margin-bottom:6px">What this Fellow can read</label>
+            <div class="scope-row"><span><strong>Its own channel</strong><br><span style="color:var(--muted);font-size:11.5px">Always available</span></span><span class="switch on"></span></div>
+            <div class="scope-row"><span><strong>Its own memory / notes</strong><br><span style="color:var(--muted);font-size:11.5px">Facts, preferences and work log</span></span><span class="switch on"></span></div>
+            <div class="scope-row"><span><strong>My normal sessions</strong><br><span style="color:var(--muted);font-size:11.5px">Optional scope — off by default</span></span><span class="switch"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Normal session view -->
+      <section class="view" id="view-session">
+        <div class="session-head">
+          <h2>Today’s chat</h2>
+          <p>Normal session · <code>kind = 'session'</code> · this is what Sessions is for</p>
+        </div>
+        <div class="session-body">
+          <div class="chat">
+            <div class="msg user"><div class="msg-body">Help me think through this week’s launch plan.</div></div>
+            <div class="msg"><span class="tile sparkles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></svg></span><div class="msg-body">Here is a simple sequence: confirm the owner, cut anything that does not need to ship, then write the announcement. Want me to open a checklist?</div></div>
+          </div>
+          <div class="callout" style="margin-top:18px"><strong>Key difference:</strong> Sessions are conversations you start with Tara. Fellow channels are agents you created; their runs and tasks stay in the Fellow workspace, not here.</div>
+        </div>
+      </section>
+
+      <!-- Brain view -->
+      <section class="view" id="view-brain">
+        <div class="brain-wrap">
+          <h2>Brain sees both — automatically</h2>
+          <p>Brain reads <code>core.chat</code>, <code>core.turn</code>, <code>core.tool_run</code> and <code>core.chat_brain</code>. A Fellow channel is still a chat, so its work appears on the map with a Fellow badge.</p>
+          <div class="brain-canvas" aria-label="Brain map diagram">
+            <div class="line" style="left:42%;top:46%;width:22%;transform:rotate(8deg)"></div>
+            <div class="line" style="left:57%;top:36%;width:20%;transform:rotate(-28deg)"></div>
+            <div class="line" style="left:58%;top:58%;width:22%;transform:rotate(32deg)"></div>
+            <div class="line" style="left:20%;top:62%;width:20%;transform:rotate(-28deg)"></div>
+
+            <div class="node brain" style="left:50%;top:47%"><div class="dot"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.2"/><circle cx="5" cy="6" r="1.5"/><circle cx="19" cy="6" r="1.5"/><circle cx="6" cy="18" r="1.5"/><circle cx="18" cy="18" r="1.5"/><path d="m7 7 3.5 3.5M17 7l-3.5 3.5M7.2 17l3.3-3.3M16.8 17l-3.3-3.3"/></svg></div>Brain</div>
+            <div class="node fellow" style="left:18%;top:34%"><div class="dot"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg></div>Researcher<br><span style="font-weight:600;color:var(--muted)">Fellow channel</span></div>
+            <div class="node session" style="left:78%;top:26%"><div class="dot" style="width:38px;height:38px;border-radius:12px">💬</div>Today’s chat</div>
+            <div class="node session" style="left:82%;top:68%"><div class="dot" style="width:38px;height:38px;border-radius:12px">📝</div>Project notes</div>
+            <div class="node tool" style="left:45%;top:78%"><div class="dot">🔎</div>web_search</div>
+            <div class="node tool" style="left:22%;top:74%"><div class="dot">✎</div>write_note</div>
+          </div>
+          <div class="legend">
+            <span><i style="background:#2d6ea6"></i> Fellow channel</span>
+            <span><i style="background:#c98207"></i> Normal session</span>
+            <span><i style="background:#6d6ae8"></i> Tool</span>
+            <span><i style="background:#a8512a"></i> Brain</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <section class="flow">
+    <h2>What happens when the clock fires</h2>
+    <p>No new connection type. A Fellow run is a normal chat turn in the Fellow’s own chat.</p>
+    <div class="flow-grid">
+      <div class="step"><div class="num">1</div><strong>Task + schedule</strong><span>Researcher has “Weekdays 9:00”.</span></div>
+      <div class="step"><div class="num">2</div><strong>watch.rs claims it</strong><span>Same SKIP LOCKED watcher.</span></div>
+      <div class="step"><div class="num">3</div><strong>send_message</strong><span>Creates a turn in the Fellow chat (<code>kind = 'fellow'</code>).</span></div>
+      <div class="step"><div class="num">4</div><strong>Same worker</strong><span>Tools, skills, billing and context are the normal chat stack.</span></div>
+      <div class="step"><div class="num">5</div><strong>Redis live stream</strong><span>Same <code>tara:turn:{id}</code> and one tailer per core copy.</span></div>
+      <div class="step"><div class="num">6</div><strong>Fellow channel + Brain</strong><span>User sees it in Researcher; Brain maps it as a Fellow channel.</span></div>
+    </div>
+  </section>
+
+  <div class="bottom-grid">
+    <div class="card">
+      <h3>What the Fellow can access</h3>
+      <p>“Access to all” means all Tara chat capabilities — not all of the user’s private sessions.</p>
+      <div class="access-row"><span class="check">✓</span><div><strong>Own channel history</strong><br><span style="color:var(--muted);font-size:11.5px">Its own messages, scheduled runs, tool calls.</span></div></div>
+      <div class="access-row"><span class="check">✓</span><div><strong>All Tara tools the normal chat has</strong><br><span style="color:var(--muted);font-size:11.5px">Notes, Spaces, Skills, search, connectors, etc. according to permissions.</span></div></div>
+      <div class="access-row"><span class="check">✓</span><div><strong>Its own memory / notes</strong><br><span style="color:var(--muted);font-size:11.5px">Preferences, decisions, work log.</span></div></div>
+      <div class="access-row"><span class="check optional">+</span><div><strong>User sessions — optional scope</strong><br><span style="color:var(--muted);font-size:11.5px">Off by default. Later: selected sessions or all sessions.</span></div></div>
+      <div class="note">No silent blanket access to every private chat.</div>
+    </div>
+
+    <div class="card">
+      <h3>Why this avoids “multiple connections”</h3>
+      <p>Chat already uses one Redis stream per turn and one tailer per core copy.</p>
+      <div class="access-row"><span class="check">✓</span><div><strong>One chat engine</strong><br><span style="color:var(--muted);font-size:11.5px">Fellow channel = <code>core.chat</code> with <code>kind = 'fellow'</code>.</span></div></div>
+      <div class="access-row"><span class="check">✓</span><div><strong>No new Redis tailer</strong><br><span style="color:var(--muted);font-size:11.5px"><code>Live</code> fans out watched turns in memory.</span></div></div>
+      <div class="access-row"><span class="check">✓</span><div><strong>No second message store</strong><br><span style="color:var(--muted);font-size:11.5px">Turns, tools, billing and Brain all reuse existing tables.</span></div></div>
+      <div class="note">The only new part is visibility: Sessions hide <code>kind = 'fellow'</code>; Fellows opens it as a channel.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const state = { mode: 'proposed', view: 'fellow', tab: 'channel' };
+
+  function sessionsForMode() {
+    if (state.mode === 'current') {
+      return [
+        { name: 'Researcher', sub: 'Fellow chat — also in Sessions', badge: 'fellow' },
+        { name: 'Today’s chat', sub: 'Normal session', badge: '' },
+        { name: 'Project notes', sub: 'Normal session', badge: '' }
+      ];
+    }
+    return [
+      { name: 'Today’s chat', sub: 'Normal session', badge: '' },
+      { name: 'Project notes', sub: 'Normal session', badge: '' },
+      { name: 'Launch plan', sub: 'Normal session', badge: '' }
+    ];
+  }
+
+  function renderSessions() {
+    const el = document.getElementById('sessions-list');
+    el.innerHTML = sessionsForMode().map((s) => `
+      <button class="item" type="button" onclick="openSession()">
+        <span class="session-icon">${s.name === 'Researcher' ? '🔎' : '💬'}</span>
+        <span class="item-copy"><span class="item-name">${s.name}</span><span class="item-sub">${s.sub}</span></span>
+        ${s.badge ? `<span class="pill fellow">${s.badge}</span>` : ''}
+      </button>
+    `).join('');
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    document.getElementById('btn-proposed').classList.toggle('active', mode === 'proposed');
+    document.getElementById('btn-current').classList.toggle('active', mode === 'current');
+    document.getElementById('current-banner').classList.toggle('show', mode === 'current');
+    renderSessions();
+  }
+
+  function showView(view) {
+    state.view = view;
+    ['fellow', 'session', 'brain'].forEach((name) => {
+      document.getElementById('view-' + name).classList.toggle('show', name === view);
+    });
+    document.querySelectorAll('.sidebar .item, .brain-link').forEach((b) => b.classList.remove('active'));
+    if (view === 'fellow') document.querySelectorAll('.sidebar .item')[0]?.classList.add('active');
+    if (view === 'brain') document.querySelector('.brain-link')?.classList.add('active');
+  }
+
+  function openFellow() {
+    showView('fellow');
+    openTab(state.tab);
+  }
+
+  function openSession() {
+    showView('session');
+  }
+
+  function openBrain() {
+    showView('brain');
+  }
+
+  function openTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
+    document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('show', p.id === 'panel-' + tab));
+  }
+
+  renderSessions();
+</script>
+</body>
+</html>

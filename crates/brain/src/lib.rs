@@ -29,6 +29,10 @@ pub struct Brain {
 pub struct Session {
     pub id: Uuid,
     pub title: String,
+    /// `session` for a normal chat, `fellow` for a fellow's channel.
+    pub kind: String,
+    /// A retired fellow's channel stays on the map; its record is kept.
+    pub archived: bool,
     pub updated_at: String,
     pub turns: i64,
     pub calls: i64,
@@ -264,12 +268,12 @@ impl Brain {
     /// The person's latest chats and which tools each used.
     pub async fn graph(&self, account: Uuid) -> Result<Graph> {
         let sql = format!(
-            "SELECT c.id, c.title, to_char(c.updated_at AT TIME ZONE 'UTC', {TIME}) AS updated,
+            "SELECT c.id, c.title, c.kind, c.archived_at IS NOT NULL AS archived, to_char(c.updated_at AT TIME ZONE 'UTC', {TIME}) AS updated,
                     (SELECT count(*) FROM core.turn t WHERE t.chat_id = c.id) AS turns,
                     (SELECT count(*) FROM core.tool_run r JOIN core.turn t ON t.id = r.turn_id WHERE t.chat_id = c.id) AS calls,
                     coalesce(b.summary, '') AS summary, b.embedding
              FROM core.chat c LEFT JOIN core.chat_brain b ON b.chat_id = c.id AND cardinality(b.embedding) > 0
-             WHERE c.account_id = $1 AND c.archived_at IS NULL
+             WHERE c.account_id = $1 AND (c.archived_at IS NULL OR c.kind IN ('fellow', 'fellow_task'))
              ORDER BY c.updated_at DESC LIMIT {MAX_SESSIONS}"
         );
         let rows = sqlx::query(&sql).bind(account).fetch_all(&self.db).await?;
@@ -281,6 +285,8 @@ impl Brain {
             .map(|(row, &topic)| Session {
                 id: row.get("id"),
                 title: row.get("title"),
+                kind: row.get("kind"),
+                archived: row.get("archived"),
                 updated_at: row.get("updated"),
                 turns: row.get("turns"),
                 calls: row.get("calls"),
@@ -357,7 +363,7 @@ impl Brain {
     /// One chat's replies and tool calls in order of time.
     pub async fn session(&self, account: Uuid, id: Uuid) -> Result<Detail> {
         let sql = format!(
-            "SELECT c.id, c.title, to_char(c.updated_at AT TIME ZONE 'UTC', {TIME}) AS updated,
+            "SELECT c.id, c.title, c.kind, c.archived_at IS NOT NULL AS archived, to_char(c.updated_at AT TIME ZONE 'UTC', {TIME}) AS updated,
                     (SELECT count(*) FROM core.turn t WHERE t.chat_id = c.id) AS turns,
                     (SELECT count(*) FROM core.tool_run r JOIN core.turn t ON t.id = r.turn_id WHERE t.chat_id = c.id) AS calls
              FROM core.chat c WHERE c.id = $1 AND c.account_id = $2"
@@ -371,6 +377,8 @@ impl Brain {
         let session = Session {
             id: row.get("id"),
             title: row.get("title"),
+            kind: row.get("kind"),
+            archived: row.get("archived"),
             updated_at: row.get("updated"),
             turns: row.get("turns"),
             calls: row.get("calls"),

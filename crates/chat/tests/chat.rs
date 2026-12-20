@@ -91,6 +91,11 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
         deltas.push(json!({"content": format!("got {}", results.into_iter().rev().collect::<Vec<_>>().join("; "))}));
     } else if let Some(name) = said.strip_prefix("use ") {
         deltas.extend(call(0, name, &json!({"q": "x"})));
+    } else if let Some(query) = said.strip_prefix("find ") {
+        deltas.extend(call(0, "search_tools", &json!({"query": query})));
+    } else if let Some(names) = said.strip_prefix("load ") {
+        let names: Vec<&str> = names.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+        deltas.extend(call(0, "load_tools", &json!({"names": names})));
     } else if let Some(question) = said.strip_prefix("ask ") {
         deltas.extend(call(0, "ask_user", &json!({"question": question, "options": ["red", "blue"]})));
     } else if said.starts_with("think") {
@@ -134,6 +139,7 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
 #[derive(Default)]
 struct Fake {
     ran: Mutex<Vec<(String, String)>>,
+    pinned: Mutex<Option<Vec<String>>>,
 }
 
 impl Fake {
@@ -153,6 +159,10 @@ impl Tools for Fake {
         (name == "pay").then(|| json!({"app": "till", "id": arguments["q"]}))
     }
 
+    fn pinned(&self) -> Option<Vec<String>> {
+        self.pinned.lock().unwrap().clone()
+    }
+
     fn list(&self) -> Vec<ToolSpec> {
         ["look", "note", "slow_note", "pay"]
             .map(|name| ToolSpec {
@@ -161,6 +171,7 @@ impl Tools for Fake {
                 input_schema: json!({"type": "object"}),
                 repeatable: name == "look",
                 ask_first: name == "pay",
+                area: "test".into(),
             })
             .into()
     }
@@ -416,6 +427,41 @@ async fn tools_run_once_on_the_server_and_their_answers_reach_the_model() {
     send(&s, &token, chat, "use missing").await;
     let value = settled(&s, &token, chat).await;
     assert_eq!(*said(&value).last().unwrap(), "got There is no such tool.");
+}
+
+#[tokio::test]
+async fn progressive_loading_offers_pinned_tools_until_others_are_searched_and_loaded() {
+    let Some(s) = setup().await else { return };
+    *s.tools.pinned.lock().unwrap() = Some(vec!["look".into()]);
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    let _worker = s.worker();
+
+    // A catalog tool the model was not offered cannot run before it is loaded.
+    send(&s, &token, chat, "use note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("not loaded"), "{value}");
+    assert!(s.tools.ran("note").is_empty());
+
+    // Search returns a compact card, and loading adds the full tool to the next step.
+    send(&s, &token, chat, "find note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("\"name\":\"note\""), "{value}");
+    send(&s, &token, chat, "load note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("\"loaded\":[\"note\"]"), "{value}");
+    let offered = s.model.offered.lock().unwrap().clone();
+    assert!(offered.iter().any(|name| name == "look"), "{offered:?}");
+    assert!(offered.iter().any(|name| name == "note"), "{offered:?}");
+    assert!(offered.iter().any(|name| name == "search_tools"), "{offered:?}");
+    assert!(offered.iter().any(|name| name == "load_tools"), "{offered:?}");
+    assert!(!offered.iter().any(|name| name == "slow_note"), "{offered:?}");
+
+    // Loading lasts for one reply only: the next reply starts from the pinned set again.
+    send(&s, &token, chat, "hello").await;
+    let _ = settled(&s, &token, chat).await;
+    let offered = s.model.offered.lock().unwrap().clone();
+    assert!(!offered.iter().any(|name| name == "note"), "{offered:?}");
 }
 
 #[tokio::test]

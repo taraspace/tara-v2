@@ -200,7 +200,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Takes back what is left of promotion credit once its time ends.
     tokio::spawn(tara_promotions::watch(db.clone()));
     tokio::spawn(tara_chat::genius_watch(db.clone()));
-    tokio::spawn(tara_fellows::watch(db.clone()));
     // Without storage, Spaces work but take no files.
     let storage = Storage::read(storage_client, var);
     if matches!(storage, Storage::Off) {
@@ -235,7 +234,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let notes = Notes::new(db.clone());
-    let fellows = Fellows::new(db.clone(), std::env::var("FELLOWS_MODEL").unwrap_or_else(|_| "nexus-auto".into()));
+    let factory_core_url = var("FACTORY_CORE_URL").unwrap_or_else(|| format!("http://{}", var("CORE_BIND").unwrap_or_else(|| "127.0.0.1:4870".into())));
+    let factory = tara_factory::Factory::new(db.clone(), &app.api_key, factory_core_url);
+    tokio::spawn(factory.clone().watch());
+    let fellows = Fellows::new(db.clone(), std::env::var("FELLOWS_MODEL").unwrap_or_else(|_| "nexus-auto".into())).with_live(live_updates.clone());
+    tokio::spawn(tara_fellows::watch(db.clone(), live_updates.clone()));
     let skills = Skills::new(db.clone());
     let brain = tara_brain::Brain::new(db.clone());
     // The interpreter hears and translates through Tara Gateway on the member's credit; `INTERPRETER_MODEL` may name another route.
@@ -332,6 +335,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             markets: markets.clone(),
             projects: projects.clone(),
             notes: notes.clone(),
+            factory: factory.clone(),
+            fellows: fellows.clone(),
             skills: skills.clone(),
             design: design.clone(),
             interpreter: interpreter.clone(),
@@ -350,7 +355,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             auth: auth.clone(),
         }),
         limits,
-    );
+    )
+    .with_realtime(live_updates.clone());
     tokio::spawn(tara_chat::brain_watch(chat.clone()));
     let worker = tokio::spawn(tara_chat::work(chat.clone()));
 
@@ -380,6 +386,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 markets,
                 projects,
                 notes,
+                factory,
                 fellows,
                 skills,
                 brain,

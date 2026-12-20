@@ -3441,6 +3441,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tara-app-kit"
+version = "0.1.0"
+dependencies = [
+ "hmac 0.12.1",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
 name = "tara-argus"
 version = "0.1.0"
 dependencies = [
@@ -3573,6 +3584,7 @@ dependencies = [
  "tara-auth",
  "tara-db",
  "tara-gateway",
+ "tara-realtime",
  "tara-wallet",
  "tokio",
  "tower",
@@ -3655,6 +3667,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "tara-ads",
+ "tara-app-kit",
  "tara-argus",
  "tara-artifacts",
  "tara-attachments",
@@ -3672,6 +3685,7 @@ dependencies = [
  "tara-design",
  "tara-distributors",
  "tara-erp",
+ "tara-factory",
  "tara-fellows",
  "tara-gateway",
  "tara-gather",
@@ -3794,6 +3808,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tara-factory"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tara-app-kit",
+ "tara-db",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "tara-fellows"
 version = "0.1.0"
 dependencies = [
@@ -3805,6 +3833,7 @@ dependencies = [
  "sqlx",
  "tara-chat",
  "tara-db",
+ "tara-realtime",
  "tokio",
  "tracing",
  "uuid",

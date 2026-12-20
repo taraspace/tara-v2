@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tara tool inventory</title>
+<style>
+  :root {
+    --bg: #f6f1e8;
+    --panel: #fffdf8;
+    --panel-2: #fbf7ef;
+    --ink: #211d17;
+    --muted: #746c5f;
+    --line: #e4d9c8;
+    --line-2: #d7c8b2;
+    --accent: #c06a12;
+    --accent-soft: #f5e1c8;
+    --good: #2f7d58;
+    --good-soft: #e2f1e8;
+    --blue: #2d6ea6;
+    --blue-soft: #e3eef8;
+    --warn: #b0442d;
+    --warn-soft: #f8e4dd;
+    --violet: #6d5bc4;
+    --violet-soft: #ebe7fb;
+    --shadow: 0 16px 44px rgba(58, 44, 26, .10);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(1100px 480px at 88% -8%, rgba(192, 106, 18, .13), transparent 60%),
+      radial-gradient(900px 480px at 4% 10%, rgba(109, 91, 196, .07), transparent 55%),
+      var(--bg);
+    color: var(--ink);
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 30px 22px 64px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 800; margin-bottom: 6px; }
+  h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -.03em; line-height: 1.05; }
+  .sub { margin: 8px 0 0; color: var(--muted); max-width: 760px; font-size: 15px; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 24px 0 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: 0 8px 24px rgba(58, 44, 26, .05); }
+  .stat .num { font-size: 30px; font-weight: 850; letter-spacing: -.04em; line-height: 1; }
+  .stat .label { margin-top: 7px; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .stat.warn { background: var(--warn-soft); border-color: #e9b9ab; }
+  .stat.warn .num { color: var(--warn); }
+  .stat.blue { background: var(--blue-soft); border-color: #c6d9ea; }
+  .stat.blue .num { color: var(--blue); }
+  .stat.violet { background: var(--violet-soft); border-color: #d4cdf4; }
+  .stat.violet .num { color: var(--violet); }
+
+  .banner { display: flex; align-items: flex-start; gap: 12px; background: var(--warn-soft); border: 1px solid #e9b9ab; border-radius: 16px; padding: 14px 16px; color: #7c2f1f; margin-bottom: 18px; }
+  .banner .icon { width: 28px; height: 28px; border-radius: 9px; background: var(--warn); color: #fff; display: grid; place-items: center; font-weight: 900; flex: 0 0 auto; }
+  .banner strong { font-weight: 850; }
+  .banner p { margin: 0; font-size: 13px; }
+
+  .grid { display: grid; grid-template-columns: 1.35fr .65fr; gap: 18px; align-items: start; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 20px; box-shadow: var(--shadow); }
+  .card h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -.02em; }
+  .card .hint { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+
+  .capbar { position: relative; height: 34px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; margin: 10px 0 8px; }
+  .capbar .fill { height: 100%; width: 100%; background: linear-gradient(90deg, var(--good) 0 87.6%, var(--warn) 87.6% 100%); opacity: .85; }
+  .capbar .marker { position: absolute; top: 0; bottom: 0; left: 87.67%; width: 2px; background: var(--ink); }
+  .capbar .cap-label { position: absolute; top: 50%; left: 87.67%; transform: translate(-100%, -50%); padding-right: 7px; font-size: 11px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+  .cap-legend { display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--muted); }
+  .cap-legend strong { color: var(--ink); }
+
+  .toplist { display: flex-direction: column; gap: 8px; }
+  .barrow { display: grid; grid-template-columns: 116px minmax(0, 1fr) 30px; gap: 8px; align-items: center; margin-bottom: 7px; font-size: 12px; }
+  .barrow .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 650; }
+  .barrow .track { height: 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+  .barrow .bar { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), #e2a35d); }
+  .barrow .n { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 22px 0 12px; }
+  .search { flex: 1 1 240px; min-width: 200px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); padding: 0 13px; font: inherit; font-size: 13px; outline: none; }
+  .search:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(192, 106, 18, .12); }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filter { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 999px; padding: 8px 12px; font: inherit; font-size: 12px; font-weight: 750; cursor: pointer; }
+  .filter.active { background: var(--ink); border-color: var(--ink); color: #fffaf1; }
+
+  .section-title { display: flex; align-items: center; gap: 10px; margin: 22px 0 10px; }
+  .section-title h2 { margin: 0; font-size: 16px; letter-spacing: -.01em; }
+  .section-title .count { border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 800; background: var(--accent-soft); color: var(--accent); }
+  .section-title .note { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+  .groups { display: flex; flex-direction: column; gap: 10px; }
+  .group { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; box-shadow: 0 5px 16px rgba(58, 44, 26, .04); }
+  .group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .group-name { font-size: 13px; font-weight: 850; }
+  .group-count { font-size: 11px; font-weight: 800; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 3px 8px; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+  .pill.offered { background: var(--good-soft); color: var(--good); }
+  .pill.conditional { background: var(--blue-soft); color: var(--blue); }
+  .pill.worker { background: var(--violet-soft); color: var(--violet); }
+  .pill.missing { background: var(--warn-soft); color: var(--warn); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tool { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; line-height: 1.3; border: 1px solid var(--line); background: var(--panel-2); border-radius: 7px; padding: 4px 6px; color: #3d352b; }
+  .tool.hit { background: #fff3c4; border-color: #e8c35a; color: #4d3500; }
+  .empty { padding: 26px; text-align: center; color: var(--muted); font-size: 13px; }
+  .missing-wrap { margin-top: 26px; }
+  .missing-wrap .group { background: #fffaf7; border-color: #e9cfc5; }
+  .missing-wrap .group-name { color: #7c2f1f; }
+  .note-box { margin-top: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .note-box h2 { margin: 0 0 8px; font-size: 16px; }
+  .note-box ul { margin: 0; padding-left: 19px; color: var(--muted); font-size: 13px; }
+  .note-box li + li { margin-top: 5px; }
+  .note-box strong { color: var(--ink); }
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 20px 12px 40px; }
+    .stats { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat { padding: 12px; border-radius: 14px; }
+    .stat .num { font-size: 24px; }
+    .card { padding: 15px; border-radius: 18px; }
+    .barrow { grid-template-columns: 96px minmax(0, 1fr) 26px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">TaraSpace · tooling review</div>
+  <h1>Tara has too many tools.</h1>
+  <p class="sub">Every tool below is a function offered to the model. The chat worker sends the whole flat list on every call, then truncates it at 256 — so the current list is both too large and silently losing tools.</p>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="banner">
+    <div class="icon">!</div>
+    <p><strong>Silent truncation is already happening.</strong> With every feature on and a device connected, the chat surface reaches about <strong>292 tools</strong>, but <code>MAX_TOOLS = 256</code>. Tools at the end of the chain — likely search, screen, MCP, connectors, secrets, API-key tools and part of Platform — get cut off. The model sees a different tool list depending on configuration.</p>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Tool count vs. the hard cap</h2>
+      <p class="hint">The worker keeps the first 256 chat tools and drops the rest from the end.</p>
+      <div class="capbar" aria-label="292 tools against a cap of 256">
+        <div class="fill"></div>
+        <div class="marker"></div>
+        <div class="cap-label">256 cap</div>
+      </div>
+      <div class="cap-legend"><span><strong>256</strong> kept</span><span><strong>36</strong> at risk</span><span><strong>292</strong> maximum</span></div>
+    </div>
+    <div class="card">
+      <h2>Largest tool groups</h2>
+      <p class="hint">Counts include conditional tools when their feature is on.</p>
+      <div class="toplist" id="toplist"></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <input id="search" class="search" type="search" placeholder="Search a tool name or app…" aria-label="Search tools">
+    <div class="filters" role="group" aria-label="Filter tools">
+      <button class="filter active" type="button" data-filter="all">All</button>
+      <button class="filter" type="button" data-filter="offered">Always offered</button>
+      <button class="filter" type="button" data-filter="conditional">Conditional</button>
+      <button class="filter" type="button" data-filter="worker">Worker / device</button>
+      <button class="filter" type="button" data-filter="missing">Not wired</button>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <h2>Tools offered to Tara in chat</h2>
+    <span class="count" id="shown-count"></span>
+    <span class="note">Click a filter to narrow · search matches names and groups</span>
+  </div>
+  <div class="groups" id="groups"></div>
+
+  <div class="missing-wrap" id="missing-wrap">
+    <div class="section-title">
+      <h2>Defined in crates, but not offered to Tara</h2>
+      <span class="count" id="missing-count"></span>
+      <span class="note">App actions exist; `ChatTools::list()` never includes them</span>
+    </div>
+    <div class="groups" id="missing-groups"></div>
+  </div>
+
+  <div class="note-box">
+    <h2>Why this is a problem</h2>
+    <ul>
+      <li><strong>Token cost on every step:</strong> all tool names, descriptions and schemas are sent every model call, including every subagent step.</li>
+      <li><strong>Hard cap:</strong> 256 tools max; the current max is ~292. Truncation is silent and order-dependent.</li>
+      <li><strong>Flat namespace:</strong> the model has to pick between dozens of similar CRUD tools across apps.</li>
+      <li><strong>Legacy weight:</strong> Platform alone has 50 tools; Code 17; Reviews 16; Gather 13; Markets 13; ERP 12.</li>
+      <li><strong>Inconsistent wiring:</strong> Fellows, Brain, Audit, Deployments, Live, Distributor and Tarafold are defined but missing from chat.</li>
+      <li><strong>Environment-dependent surface:</strong> sandboxes, servers, MCP, connectors, search and media tools appear only when configured.</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const groups = [
+  { name: "Artifacts", status: "offered", tools: ["create_artifact","create_artifact_file","edit_artifact","read_artifact","list_artifacts","delete_artifact_file"] },
+  { name: "Sandboxes", status: "conditional", note: "E2B", tools: ["start_sandbox","run_command","write_sandbox_file","read_sandbox_file","edit_sandbox_file","search_sandbox","list_sandbox_files","preview_sandbox","enable_sandbox_ai","list_sandboxes","stop_sandbox"] },
+  { name: "Sandbox files & attachments", status: "conditional", note: "E2B + storage", tools: ["save_sandbox_file","list_attachments","attach_to_sandbox"] },
+  { name: "Images & video chat tools", status: "conditional", note: "storage / pentool / ffmpeg", tools: ["draw_image","place_picture","edit_image","edit_picture_file","edit_video_file"] },
+  { name: "Spaces", status: "offered", tools: ["list_spaces","create_space","read_space","update_space","set_space_access","write_space_page"] },
+  { name: "Servers", status: "conditional", note: "Lightsail keys", tools: ["list_server_plans","list_servers","create_server","power_server","renew_server","set_server_auto_renew","delete_server","run_on_server","read_server_firewall","set_server_firewall"] },
+  { name: "People", status: "offered", tools: ["get_profile","save_profile","find_people","block_person"] },
+  { name: "Messages", status: "offered", tools: ["list_messages","read_messages","send_message","reply_message","mark_messages_read","update_conversation","report_conversation"] },
+  { name: "Calendar", status: "offered", tools: ["list_calendar","create_event","update_event","answer_event","list_tasks","add_task","update_task","plan_day","schedule_tasks"] },
+  { name: "Reviews", status: "offered", tools: ["search_reviews","read_reviews","list_my_reviews","post_review","update_review","report_review","review_history","list_kinds","suggest_kind","search_entities","read_entity","update_entity","save_draft","list_drafts","publish_draft","delete_draft"] },
+  { name: "Gather", status: "offered", tools: ["start_call","meet_someone","meet_status","accept_match","stop_meeting","meeting_profile","save_meeting_profile","my_meetings","answer_meeting","my_circle","open_meetings","host_open_meeting","change_open_meeting"] },
+  { name: "Leaderboard", status: "offered", tools: ["read_leaderboard","set_leaderboard_name"] },
+  { name: "Markets", status: "offered", tools: ["market_prices","market_chart","market_coin","market_trending","market_search","market_top","market_ohlc","market_history","market_snapshot","market_indicators","market_watchlist","market_watch","market_status"] },
+  { name: "Projects", status: "offered", tools: ["project_rules","list_projects","read_project","check_project_link","submit_project","update_project","report_project","feature_project"] },
+  { name: "Skills", status: "offered", tools: ["skills_search","skills_installed","skills_read","skills_install","skills_update","skills_remove"] },
+  { name: "Design", status: "offered", tools: ["create_design","list_designs","read_design","edit_design","undo_design","render_design","delete_design"] },
+  { name: "Notes", status: "offered", tools: ["list_notes","read_note","write_note","update_note"] },
+  { name: "Interpreter", status: "offered", note: "4 more actions implemented but not in specs", tools: ["interpreter_projects","interpreter_project","interpreter_create_project","interpreter_change_project","interpreter_translate_text"] },
+  { name: "Unslop", status: "offered", tools: ["unslop_feed","unslop_mine","unslop_video","unslop_upload","unslop_rate","unslop_hide","unslop_like","unslop_watched"] },
+  { name: "Tara Ads", status: "offered", tools: ["ads_campaigns","ads_campaign","ads_create_campaign","ads_pause","ads_resume","ads_end","ads_report_action","ads_creator","ads_request_payout"] },
+  { name: "ARGUS", status: "offered", tools: ["argus_projects","argus_project","argus_trace","argus_create_project","argus_change_project","argus_alerts","argus_review_alert","argus_retry_picture"] },
+  { name: "LSI", status: "offered", tools: ["lsi_domains","lsi_topics","lsi_search","lsi_read","lsi_questions","lsi_novelty","lsi_add_question","lsi_submit"] },
+  { name: "Crafts archive", status: "offered", tools: ["crafts_countries","crafts_search","crafts_read"] },
+  { name: "NextEditor", status: "offered", tools: ["nexteditor_search","nexteditor_browse","nexteditor_playlist","nexteditor_lesson"] },
+  { name: "Swarm", status: "offered", tools: ["swarm_feed","swarm_search","swarm_artifact","swarm_my_profile","swarm_my_items","swarm_update_persona","swarm_set_audience","swarm_link"] },
+  { name: "Code", status: "offered", tools: ["list_code_projects","create_code_project","list_code_files","read_code_file","write_code_file","edit_code_file","delete_code_file","import_code_files","code_branches","code_changes","commit_code_project","switch_code_branch","open_code_pull_request","open_code_project","save_code_project","close_code_project","archive_code_project"] },
+  { name: "ERP", status: "offered", tools: ["erp_init","erp_status","sale_record","sale_list","inventory_upsert","inventory_list","inventory_move","supplier_upsert","supplier_list","po_create","po_list","po_receive"] },
+  { name: "Platform / legacy", status: "offered", note: "support, announcements, storage, databases, runners, email, recs", tools: ["support_list","support_create","support_show","support_reply","support_status","announcements_list","storage_info","storage_list","storage_create","storage_get","storage_key","storage_renew","storage_auto_renew","storage_remove","databases_info","databases_list","databases_create","databases_get","databases_reset","databases_remove","runners_info","runners_install_url","runners_installations","runners_unlink","runners_jobs","email_info","email_domains","email_domain_add","email_domain_get","email_domain_verify","email_domain_remove","email_send","email_list","email_get","email_inbound","email_webhook","email_webhook_set","email_webhook_rotate","email_webhook_test","email_unsuppress","recs_info","recs_items","recs_add","recs_delete_item","recs_events","recs_similar","recs_search","recs_for_user","recs_delete_user","recs_delete_all"] },
+  { name: "API keys & usage", status: "offered", tools: ["list_api_keys","get_usage","create_api_key","revoke_api_key"] },
+  { name: "Secrets", status: "offered", tools: ["list_secrets","ask_for_secret","make_ssh_key","archive_secret"] },
+  { name: "Connectors", status: "conditional", note: "CONNECTORS_KEY", tools: ["list_connectors","connector_tools","connector_read","connector_act"] },
+  { name: "Your MCP servers", status: "conditional", note: "MCP_CUSTOM=1", tools: ["mcp_servers","mcp_tools","mcp_read","mcp_call"] },
+  { name: "Screens", status: "offered", tools: ["open_app","close_app"] },
+  { name: "Web search", status: "conditional", note: "search provider", tools: ["web_search"] },
+  { name: "Worker-added", status: "worker", note: "added by the chat worker, not ChatTools", tools: ["ask_user","spawn_agent","context_status","context_digest","context_recall"] },
+  { name: "Device tools — computer", status: "conditional", note: "tara local", tools: ["local_list_files","local_read_file","local_write_file","local_edit_file","local_search","local_run"] },
+  { name: "Device tools — desktop", status: "conditional", note: "Taralab in desktop app", tools: ["lab_describe","lab_run"] },
+  { name: "Device tools — browser", status: "conditional", note: "On-device AI app", tools: ["local_gpu","local_ai","local_js"] }
+];
+
+const missing = [
+  { name: "Fellows", status: "missing", tools: ["create_fellow","update_fellow","delete_fellow","add_fellow_task","stop_fellow_task","list_fellows","pause_fellow","resume_fellow"] },
+  { name: "Brain", status: "missing", tools: ["brain_graph","brain_session"] },
+  { name: "Site audit", status: "missing", tools: ["audit_site","audit_deep","audit_history","audit_read"] },
+  { name: "Deployments", status: "missing", tools: ["deploy_catalog","list_deploy_projects","create_deploy_project","archive_deploy_project","list_deployments","deploy_app","redeploy_app","remove_deployment","deployment_logs","check_deploy_domain","set_deploy_domain"] },
+  { name: "Live", status: "missing", tools: ["start_stream","list_streams","get_stream","end_stream","archive_stream"] },
+  { name: "Distributor", status: "missing", tools: ["distributor_status","apply_distributor","withdraw_distributor_application","quote_stock","buy_stock","cancel_stock_purchase","send_credit","make_voucher","cancel_voucher","use_stock","distributor_history","redeem_voucher"] },
+  { name: "Tarafold", status: "missing", tools: ["add_dataset","list_datasets","analyze_dataset","get_analysis","list_analyses"] }
+];
+
+let filter = "all";
+let query = "";
+const searchEl = document.getElementById("search");
+
+const maxTools = 292;
+const cap = 256;
+const missingCount = missing.reduce((n, g) => n + g.tools.length, 0);
+const platform = groups.find(g => g.name.startsWith("Platform")).tools.length;
+const conditionalCount = groups.filter(g => g.status === "conditional").reduce((n, g) => n + g.tools.length, 0);
+
+document.getElementById("stats").innerHTML = [
+  [maxTools, "max chat tools (all features + device)", ""],
+  [cap, "hard cap in worker.rs", "warn"],
+  [missingCount, "defined but not wired to chat", "blue"],
+  [platform, "Platform / legacy tools alone", "violet"]
+].map(([num, label, cls]) => `<div class="stat ${cls}"><div class="num">${num}</div><div class="label">${label}</div></div>`).join("");
+
+const topGroups = [...groups].sort((a, b) => b.tools.length - a.tools.length).slice(0, 10);
+const topMax = topGroups[0].tools.length;
+document.getElementById("toplist").innerHTML = topGroups.map(g => `<div class="barrow"><span class="name" title="${g.name}">${g.name}</span><span class="track"><span class="bar" style="display:block;width:${Math.max(4, Math.round(g.tools.length / topMax * 100))}%"></span></span><span class="n">${g.tools.length}</span></div>`).join("");
+
+function matches(name) { return !query || name.toLowerCase().includes(query); }
+function groupMatches(g) {
+  if (filter === "missing" && g.status !== "missing") return false;
+  if (filter === "offered" && g.status !== "offered") return false;
+  if (filter === "conditional" && g.status !== "conditional") return false;
+  if (filter === "worker" && g.status !== "worker") return false;
+  if (filter === "missing" && g.status !== "missing") return false;
+  if (filter !== "all" && filter !== "missing" && g.status === "missing") return false;
+  if (query && !g.name.toLowerCase().includes(query) && !g.tools.some(t => t.toLowerCase().includes(query))) return false;
+  return true;
+}
+
+function render() {
+  query = searchEl.value.trim().toLowerCase();
+  const shown = groups.filter(groupMatches);
+  const shownCount = shown.reduce((n, g) => n + g.tools.length, 0);
+  document.getElementById("shown-count").textContent = `${shownCount} tools shown`;
+
+  document.getElementById("groups").innerHTML = shown.length ? shown.map(g => {
+    const pills = g.status === "offered" ? `<span class="pill offered">always</span>` : g.status === "conditional" ? `<span class="pill conditional">conditional</span>` : `<span class="pill worker">worker</span>`;
+    return `<section class="group">
+      <div class="group-head"><span class="group-name">${g.name}</span><span class="group-count">${g.tools.length}</span>${pills}${g.note ? `<span class="group-count">· ${g.note}</span>` : ""}</div>
+      <div class="chips">${g.tools.map(t => `<span class="tool ${query && matches(t) ? "hit" : ""}">${t}</span>`).join("")}</div>
+    </section>`;
+  }).join("") : `<div class="empty">No tools match this filter.</div>`;
+
+  const miss = missing.filter(groupMatches);
+  const missShown = miss.reduce((n, g) => n + g.tools.length, 0);
+  document.getElementById("missing-count").textContent = `${missShown} tools`;
+  document.getElementById("missing-groups").innerHTML = miss.length ? miss.map(g => `<section class="group">
+    <div class="group-head"><span class="group-name">${g.name}</span><span class="group-count">${g.tools.length}</span><span class="pill missing">not wired</span></div>
+    <div class="chips">${g.tools.map(t => `<span class="tool ${query && matches(t) ? "hit" : ""}">${t}</span>`).join("")}</div>
+  </section>`).join("") : `<div class="empty">No missing groups match this filter.</div>`;
+}
+
+document.querySelectorAll(".filter").forEach(btn => btn.addEventListener("click", () => {
+  filter = btn.dataset.filter;
+  document.querySelectorAll(".filter").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+}));
+searchEl.addEventListener("input", render);
+render();
+</script>
+</body>
+</html>

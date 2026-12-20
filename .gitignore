@@ -1,5 +1,6 @@
 node_modules/
 target/
+templates/orbit-app/Cargo.lock
 .next/
 *.tsbuildinfo
 .env

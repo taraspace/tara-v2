@@ -23,10 +23,15 @@ if $core_ci && touched '^(apps|packages|services/api)/|^package.json$|^bun.lock$
   bun install --frozen-lockfile
   bun run --filter '*' lint
   bun run --filter '*' typecheck
-  bun test packages services/api/test apps/cli/test apps/web/test apps/hq/test
+  bun test packages services/api/test apps/cli/test apps/web/test apps/hq/test scripts/app-lint.test.ts scripts/tara-lint.test.ts examples/tara-factory/astroguru.test.ts
   bun audit
   bun run --filter web build
   bun run --filter hq --filter '@tara/desktop' build
+fi
+
+if $core_ci && touched '^(crates|services/core|apps/web|scripts/app-lint|scripts/new-app|templates/orbit-app)/'; then
+  step "orbit app lint"
+  bun scripts/app-lint.ts
 fi
 
 if $core_ci && touched '^(crates|services/core)/|^Cargo\.(toml|lock)$|^rustfmt.toml$|^rust-toolchain.toml$|^\.github/workflows/ci.yml$'; then

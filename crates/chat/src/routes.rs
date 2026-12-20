@@ -240,6 +240,8 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
             .collect::<Vec<_>>(),
         device: device.as_ref(),
         genius: input.genius,
+        fellow_task: None,
+        fellow_session: None,
     };
     store::send(&chat.db, user.id, id, input.id, &sent).await?;
     chat.wake.notify_one();

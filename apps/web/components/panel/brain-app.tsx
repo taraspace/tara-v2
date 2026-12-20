@@ -1,5 +1,4 @@
 "use client";
-/* eslint-disable react-hooks/set-state-in-effect -- the map and the timeline load async into shown state */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquarePlus, RefreshCw } from "lucide-react";
@@ -29,6 +28,9 @@ const KINDS: Record<BrainKind, { label: string; color: string }> = {
 };
 /** Chats on one topic share a colour; a chat not yet embedded stays plain. */
 const topicColor = (topic: number) => (topic < 0 ? undefined : `hsl(${(topic * 67 + 20) % 360} 62% 64%)`);
+const fellowTag = (session: { kind: string; archived: boolean }) =>
+  session.kind === "fellow_task" ? (session.archived ? "Retired Fellow task" : "Fellow task")
+    : session.kind === "fellow" ? (session.archived ? "Retired Fellow" : "Fellow") : null;
 type Edge = { source: Node | string; target: Node | string; n: number; sim?: number };
 
 const ago = (iso: string) => {
@@ -80,7 +82,10 @@ function Constellation({ graph, onOpen }: { graph: BrainGraph; onOpen: (id: stri
   const world = useMemo(() => {
     const nodes = new Map<string, Node>();
     const edges: Edge[] = [];
-    for (const session of graph.sessions) nodes.set(session.id, { id: session.id, kind: "session", label: session.title, r: 6 + Math.min(10, Math.sqrt(session.calls)), calls: session.calls, color: topicColor(session.topic) });
+    for (const session of graph.sessions) {
+      const tag = fellowTag(session);
+      nodes.set(session.id, { id: session.id, kind: "session", label: tag ? `${tag} · ${session.title}` : session.title, r: 6 + Math.min(10, Math.sqrt(session.calls)), calls: session.calls, color: tag ? (session.archived ? "hsl(210 18% 52%)" : "hsl(210 62% 50%)") : topicColor(session.topic) });
+    }
     for (const link of graph.links) if (!nodes.has(`tool:${link.tool}`)) nodes.set(`tool:${link.tool}`, { id: `tool:${link.tool}`, kind: "tool", label: link.tool, r: 4, calls: 0, color: KINDS[link.kind]?.color });
     for (const helper of graph.helpers ?? []) {
       if (!nodes.has(helper.chatId)) continue;
@@ -251,7 +256,7 @@ function Constellation({ graph, onOpen }: { graph: BrainGraph; onOpen: (id: stri
       {(Object.keys(KINDS) as BrainKind[]).map((kind) => <span key={kind}><span style={{ color: KINDS[kind].color }}>■</span> {KINDS[kind].label}</span>)}
     </div>
     {session ? <div className="absolute bottom-3 right-3 flex max-w-[min(22rem,calc(100%-1.5rem))] items-center justify-between gap-3 rounded-lg border border-border bg-background/95 p-3 backdrop-blur">
-      <div className="min-w-0"><p className="truncate text-sm font-medium">{session.title}</p><p className="text-xs text-muted-foreground">{session.turns} replies · {session.calls} tool calls · {ago(session.updatedAt)}</p>{session.summary ? <p className="mt-1 line-clamp-3 text-xs">{session.summary}</p> : null}</div>
+      <div className="min-w-0"><p className="truncate text-sm font-medium">{session.title}{fellowTag(session) ? <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{session.kind === "fellow_task" ? (session.archived ? "Retired Fellow task" : "Fellow task") : (session.archived ? "Retired Fellow" : "Fellow channel")}</span> : null}</p><p className="text-xs text-muted-foreground">{session.turns} replies · {session.calls} tool calls · {ago(session.updatedAt)}</p>{session.summary ? <p className="mt-1 line-clamp-3 text-xs">{session.summary}</p> : null}</div>
       <Button size="sm" variant="secondary" onClick={() => onOpen(session.id)}>Open timeline</Button>
     </div> : null}
     {tool ? <div className="absolute bottom-3 right-3 rounded-lg border border-border bg-background/95 p-3 text-sm backdrop-blur"><p className="font-medium">{tool}{used[0] ? <span className="ml-2 text-xs font-normal text-muted-foreground">{KINDS[used[0].kind]?.label}</span> : null}</p><p className="text-xs text-muted-foreground">Used in {used.length} {used.length === 1 ? "session" : "sessions"}, {used.reduce((sum, link) => sum + link.count, 0)} times.</p></div> : null}
@@ -275,7 +280,7 @@ function Timeline({ id, onText }: { id: string; onText: (text: string) => void }
   const top = [...counts].sort((a, b) => b[1] - a[1]);
   return <>
     <div className="flex items-start justify-between gap-3">
-      <p className="text-sm text-muted-foreground">{detail.session.turns} replies · {detail.session.calls} tool calls · {ago(detail.session.updatedAt)}</p>
+      <p className="text-sm text-muted-foreground">{fellowTag(detail.session) ? `${detail.session.kind === "fellow_task" ? (detail.session.archived ? "Retired Fellow task" : "Fellow task") : (detail.session.archived ? "Retired Fellow" : "Fellow channel")} · ` : ""}{detail.session.turns} replies · {detail.session.calls} tool calls · {ago(detail.session.updatedAt)}</p>
       <Button size="sm" variant="secondary" onClick={() => onText(`Summarise what we did in my chat “${detail.session.title}” and what is still open.`)}><MessageSquarePlus aria-hidden="true" />Ask Tara</Button>
     </div>
     {top.length ? <div className="flex flex-wrap gap-1.5">{top.map(([name, n]) => <span key={name} className="rounded-full border border-border px-2 py-0.5 text-xs">{name} <span className="text-muted-foreground">×{n}</span></span>)}</div> : null}

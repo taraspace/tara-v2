@@ -120,6 +120,7 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         device: basis.device.clone(),
         genius: basis.genius,
         max_steps: basis.max_steps,
+        fellow_task_id: None,
         approval,
     };
     let saved_digest = store::chat_digest(&chat.db, chat_id).await?;
@@ -137,7 +138,9 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         parts.push(json!({"name": name, "tokens": context::tokens(std::slice::from_ref(&message))}));
         into.push(message);
     };
-    if let Some(brief) = chat.tools.brief() {
+    if worker::tool_scope(&chat.db, chat_id).await != worker::ToolScope::FellowChannel
+        && let Some(brief) = chat.tools.brief()
+    {
         add_instruction("Tools brief", brief, &mut instructions, &mut parts);
     }
     if claimed.genius {
@@ -220,7 +223,8 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         _ => json!({"tokens": 0, "steps": 0, "text": null}),
     };
 
-    let tools = worker::tools_offered(chat, &claimed);
+    let messages = if active.is_some() { claimed.messages(&chat.db).await? } else { Vec::new() };
+    let tools = worker::tools_offered(chat, &claimed, &messages).await;
     let tool_items: Vec<Value> = tools
         .iter()
         .map(|tool| {
