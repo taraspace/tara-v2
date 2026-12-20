@@ -1,19 +1,21 @@
-//! Fellows: agents that run on a schedule. This crate owns `core.fellow`.
-//! A run is an ordinary chat turn in the fellow's own chat (the chat has the fellow's id), made by the core on the
-//! owner's credit, so billing, queueing and limits are the chat's. Only the owner reads or changes a fellow.
+//! Fellows: agents that work on schedules. This crate owns `core.fellow` (who a fellow is) and `core.fellow_task`
+//! (what it does and when). A run is an ordinary chat turn in the fellow's own chat (the chat has the fellow's id),
+//! made by the core on the owner's credit, so billing, queueing and limits are the chat's. A fellow has any number
+//! of tasks, each on its own schedule, all in that one chat. Only the owner reads or changes a fellow.
 #![forbid(unsafe_code)]
 
 pub mod schedule;
+mod tasks;
 mod tools;
 mod watch;
 
 use chrono::{DateTime, Utc};
-use schedule::Schedule;
 use serde::Serialize;
 use sqlx::{PgPool, Row as _};
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
+pub use tasks::{MAX_TASKS, NewTask, Task};
 pub use tools::Spec;
 pub use watch::watch;
 
@@ -37,26 +39,28 @@ pub struct Fellows {
 pub struct Fellow {
     pub id: Uuid,
     pub name: String,
+    /// Who it is and how it works, for every task.
     pub brief: String,
     pub model: String,
-    pub schedule: serde_json::Value,
     pub enabled: bool,
     pub paused_reason: Option<String>,
+    /// The soonest of its tasks' next runs; none when paused or nothing is scheduled.
     pub next_run_at: Option<DateTime<Utc>>,
     pub runs: i32,
     pub max_per_day: i32,
     pub last_run_at: Option<DateTime<Utc>>,
+    pub tasks: Vec<Task>,
 }
 
 pub struct New<'a> {
     pub name: &'a str,
     pub brief: &'a str,
     pub model: Option<&'a str>,
-    pub schedule: Schedule,
+    pub tasks: Vec<NewTask<'a>>,
     pub max_per_day: Option<i32>,
 }
 
-fn missing() -> Error {
+pub(crate) fn missing() -> Error {
     Error(StatusCode::NOT_FOUND, "There is no such fellow".into())
 }
 
@@ -77,8 +81,10 @@ impl Fellows {
         if !(1..=MAX_PER_DAY).contains(&per_day) {
             return Err(bad("Runs a day is 1 to 500"));
         }
-        new.schedule.check(now)?;
-        let next = new.schedule.next(now, now);
+        if new.tasks.len() as i64 > MAX_TASKS {
+            return Err(bad("A fellow has 20 tasks at most"));
+        }
+        let checked = new.tasks.iter().map(|task| tasks::check(task, now)).collect::<Result<Vec<_>>>()?;
         let model = new.model.unwrap_or(&self.model);
         let mut tx = self.db.begin().await?;
         sqlx::query("SELECT 1 FROM core.account WHERE id = $1 FOR UPDATE")
@@ -93,21 +99,32 @@ impl Fellows {
             return Err(bad("You have 10 fellows already; pause none, they all count"));
         }
         let id = Uuid::new_v4();
+        // `schedule` is the old per-fellow clock: no longer read, kept (as JSON null) until a later release drops it.
         sqlx::query(
-            "INSERT INTO core.fellow (id, account_id, name, brief, model, schedule, next_run_at, anchor, max_per_day)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            "INSERT INTO core.fellow (id, account_id, name, brief, model, schedule, anchor, max_per_day)
+             VALUES ($1, $2, $3, $4, $5, 'null'::jsonb, $6, $7)",
         )
         .bind(id)
         .bind(account)
         .bind(name)
         .bind(brief)
         .bind(model)
-        .bind(serde_json::to_value(&new.schedule).map_err(|_| bad("That schedule could not be saved"))?)
-        .bind(next)
         .bind(now)
         .bind(per_day)
         .execute(&mut *tx)
         .await?;
+        for (task, (text, next)) in new.tasks.iter().zip(checked) {
+            sqlx::query("INSERT INTO core.fellow_task (id, fellow_id, account_id, brief, schedule, next_run_at, anchor) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+                .bind(Uuid::new_v4())
+                .bind(id)
+                .bind(account)
+                .bind(text)
+                .bind(serde_json::to_value(&task.schedule).map_err(|_| bad("That schedule could not be saved"))?)
+                .bind(next)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         self.read(account, id).await
     }
@@ -117,7 +134,19 @@ impl Fellows {
             .bind(account)
             .fetch_all(&self.db)
             .await?;
-        Ok(rows.iter().map(row).collect())
+        let mut tasks = sqlx::query(&format!("{} WHERE account_id = $1 ORDER BY created_at", tasks::SELECT))
+            .bind(account)
+            .fetch_all(&self.db)
+            .await?;
+        Ok(rows
+            .iter()
+            .map(|r| {
+                let id: Uuid = r.get("id");
+                let (mine, rest): (Vec<_>, Vec<_>) = tasks.drain(..).partition(|t| t.get::<Uuid, _>("fellow_id") == id);
+                tasks = rest;
+                row(r, mine.iter().map(tasks::row).collect())
+            })
+            .collect())
     }
 
     pub async fn read(&self, account: Uuid, id: Uuid) -> Result<Fellow> {
@@ -126,58 +155,68 @@ impl Fellows {
             .bind(id)
             .fetch_optional(&self.db)
             .await?;
-        found.as_ref().map(row).ok_or_else(missing)
+        let found = found.ok_or_else(missing)?;
+        let tasks = sqlx::query(&format!("{} WHERE fellow_id = $1 ORDER BY created_at", tasks::SELECT))
+            .bind(id)
+            .fetch_all(&self.db)
+            .await?;
+        Ok(row(&found, tasks.iter().map(tasks::row).collect()))
     }
 
-    /// Stops a fellow's runs until it is resumed.
+    /// Stops all of a fellow's runs until it is resumed.
     pub async fn pause(&self, account: Uuid, id: Uuid) -> Result<Fellow> {
-        let done = sqlx::query(
-            "UPDATE core.fellow SET enabled = false, paused_reason = 'Paused by you', next_run_at = NULL, updated_at = now()
-             WHERE account_id = $1 AND id = $2",
-        )
-        .bind(account)
-        .bind(id)
-        .execute(&self.db)
-        .await?;
+        let done = sqlx::query("UPDATE core.fellow SET enabled = false, paused_reason = 'Paused by you', updated_at = now() WHERE account_id = $1 AND id = $2")
+            .bind(account)
+            .bind(id)
+            .execute(&self.db)
+            .await?;
         if done.rows_affected() == 0 {
             return Err(missing());
         }
         self.read(account, id).await
     }
 
-    /// Starts a fellow again from now; its failures are forgotten and a finished schedule says so.
+    /// Starts a fellow again from now: its failures are forgotten and every task that is on takes its next time after now.
     pub async fn resume(&self, account: Uuid, id: Uuid, now: DateTime<Utc>) -> Result<Fellow> {
         let fellow = self.read(account, id).await?;
-        let schedule: Schedule = serde_json::from_value(fellow.schedule).map_err(|_| bad("This fellow's schedule cannot be read"))?;
-        let next = schedule.next(now, now).ok_or_else(|| bad("This schedule has finished; make a new fellow"))?;
-        sqlx::query(
-            "UPDATE core.fellow SET enabled = true, paused_reason = NULL, next_run_at = $3, anchor = $4, failures = 0, updated_at = now()
-             WHERE account_id = $1 AND id = $2",
-        )
-        .bind(account)
-        .bind(id)
-        .bind(next)
-        .bind(now)
-        .execute(&self.db)
-        .await?;
+        let mut tx = self.db.begin().await?;
+        sqlx::query("UPDATE core.fellow SET enabled = true, paused_reason = NULL, failures = 0, updated_at = now() WHERE id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        for task in fellow.tasks.iter().filter(|t| t.enabled) {
+            let schedule: schedule::Schedule = serde_json::from_value(task.schedule.clone()).map_err(|_| bad("A task's schedule cannot be read"))?;
+            let next = schedule.next(now, now);
+            sqlx::query("UPDATE core.fellow_task SET next_run_at = $2, anchor = $3, paused_reason = CASE WHEN $2 IS NULL THEN 'Finished its schedule' END, enabled = $2 IS NOT NULL WHERE id = $1")
+                .bind(task.id)
+                .bind(next)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
         self.read(account, id).await
     }
 }
 
-const SELECT: &str = "SELECT id, name, brief, model, schedule, enabled, paused_reason, next_run_at, runs, max_per_day, last_run_at FROM core.fellow";
+const SELECT: &str = "SELECT id, name, brief, model, enabled, paused_reason, runs, max_per_day, last_run_at FROM core.fellow";
 
-fn row(r: &sqlx::postgres::PgRow) -> Fellow {
+fn row(r: &sqlx::postgres::PgRow, tasks: Vec<Task>) -> Fellow {
+    let enabled: bool = r.get("enabled");
+    let next_run_at = enabled
+        .then(|| tasks.iter().filter(|t| t.enabled).filter_map(|t| t.next_run_at).min())
+        .flatten();
     Fellow {
         id: r.get("id"),
         name: r.get("name"),
         brief: r.get("brief"),
         model: r.get("model"),
-        schedule: r.get("schedule"),
-        enabled: r.get("enabled"),
+        enabled,
         paused_reason: r.get("paused_reason"),
-        next_run_at: r.get("next_run_at"),
+        next_run_at,
         runs: r.get("runs"),
         max_per_day: r.get("max_per_day"),
         last_run_at: r.get("last_run_at"),
+        tasks,
     }
 }

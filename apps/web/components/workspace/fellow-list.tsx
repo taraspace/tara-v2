@@ -17,6 +17,7 @@ export function FellowList({ activeId, onNavigate }: { activeId?: string; onNavi
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
+  const [task, setTask] = useState("");
   const [every, setEvery] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,10 +30,11 @@ export function FellowList({ activeId, onNavigate }: { activeId?: string; onNavi
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.create(name, brief, EVERY[every].rule, Intl.DateTimeFormat().resolvedOptions().timeZone);
+      await fellowsClient.create(name, brief, task.trim() ? { brief: task, rule: EVERY[every].rule } : null, Intl.DateTimeFormat().resolvedOptions().timeZone);
       setOpen(false);
       setName("");
       setBrief("");
+      setTask("");
       load();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not make the fellow");
@@ -62,11 +64,14 @@ export function FellowList({ activeId, onNavigate }: { activeId?: string; onNavi
         <DialogHeader><DialogTitle>Create a fellow</DialogTitle></DialogHeader>
         <form onSubmit={create} className="space-y-3">
           <Input autoFocus aria-label="Name" placeholder="Name" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
-          <textarea aria-label="What it does each run" placeholder="What should it do each run?" maxLength={4000} rows={4} value={brief} onChange={(event) => setBrief(event.target.value)} className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm" />
-          <select aria-label="How often" value={every} onChange={(event) => setEvery(Number(event.target.value))} className="h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm">
-            {EVERY.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
-          </select>
-          <p className="text-xs text-muted-foreground">Each run is a model call on your credit. Its posts are marked AI.</p>
+          <textarea aria-label="About it" placeholder="Who is it and how does it work?" maxLength={4000} rows={3} value={brief} onChange={(event) => setBrief(event.target.value)} className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm" />
+          <textarea aria-label="A first task" placeholder="A first task (optional). It can do many, each on its own schedule; ask it in its chat." maxLength={4000} rows={3} value={task} onChange={(event) => setTask(event.target.value)} className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm" />
+          {task.trim() ? <>
+            <select aria-label="How often" value={every} onChange={(event) => setEvery(Number(event.target.value))} className="h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm">
+              {EVERY.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
+            </select>
+            <p className="text-xs text-muted-foreground">{EVERY[every].label}: each run is a model call on your credit.</p>
+          </> : <p className="text-xs text-muted-foreground">Tasks and their schedules are given in its chat or added here later; nothing runs until it has one.</p>}
           {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
           <DialogFooter><Button type="submit" variant="accent" disabled={busy || !name.trim() || !brief.trim()}>Create</Button></DialogFooter>
         </form>
