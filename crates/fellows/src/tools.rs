@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
-use crate::{Fellows, MAX_BRIEF, MAX_NAME, MAX_PER_DAY, New, schedule::Schedule};
+use crate::{Fellows, MAX_BRIEF, MAX_NAME, MAX_PER_DAY, MAX_TASKS, New, NewTask, schedule::Schedule};
 
 pub struct Spec {
     pub name: &'static str,
@@ -30,6 +30,18 @@ const SCHEDULE: &str = "How often. {rule: {kind: 'every', seconds} | {kind: 'cro
 tz: IANA zone such as Asia/Bangkok, window?: {days: [1..7, Monday is 1], from: 'HH:MM', to: 'HH:MM'}, starts?, ends?, maxRuns?, catchUp?: 'skip' | 'one'}. \
 At most one run every 10 seconds. Runs are model calls on the person's credit.";
 
+fn task_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "What to do each run, written as instructions."},
+            "schedule": {"type": "object", "description": SCHEDULE}
+        },
+        "required": ["brief", "schedule"],
+        "additionalProperties": false
+    })
+}
+
 impl Fellows {
     pub fn specs(&self) -> Vec<Spec> {
         let id = json!({"type": "string", "format": "uuid"});
@@ -37,16 +49,32 @@ impl Fellows {
             spec(
                 "create_fellow",
                 "create",
-                "Make a fellow: an agent that runs the brief on a schedule, in its own chat, on the person's credit, with no one to ask questions. Each run is paid for.",
+                "Make a fellow: an agent with its own chat that does the tasks it is given, each on its own schedule, on the person's credit, with no one to ask questions. Each run is paid for. Tasks can be given now or added later.",
                 json!({
                     "name": {"type": "string", "maxLength": MAX_NAME},
-                    "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "What it does each run, written as instructions."},
-                    "schedule": {"type": "object", "description": SCHEDULE},
+                    "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "Who the fellow is and how it works, for every task."},
+                    "tasks": {"type": "array", "maxItems": MAX_TASKS, "items": task_schema()},
                     "model": {"type": "string"},
-                    "maxPerDay": {"type": "integer", "minimum": 1, "maximum": MAX_PER_DAY}
+                    "maxPerDay": {"type": "integer", "minimum": 1, "maximum": MAX_PER_DAY, "description": "Runs a day across all its tasks."}
                 }),
-                &["name", "brief", "schedule"],
+                &["name", "brief"],
                 true,
+            ),
+            spec(
+                "add_fellow_task",
+                "add_task",
+                "Give a fellow another task with its own schedule. Each run of it is paid for on the person's credit.",
+                json!({"fellowId": id, "task": task_schema()}),
+                &["fellowId", "task"],
+                true,
+            ),
+            spec(
+                "stop_fellow_task",
+                "stop_task",
+                "Stop one task of a fellow for good; the fellow and its other tasks go on.",
+                json!({"taskId": id}),
+                &["taskId"],
+                false,
             ),
             spec(
                 "list_fellows",
@@ -83,11 +111,27 @@ impl Fellows {
                     name: &input.name,
                     brief: &input.brief,
                     model: input.model.as_deref(),
-                    schedule: input.schedule,
+                    tasks: input
+                        .tasks
+                        .iter()
+                        .map(|t| NewTask {
+                            brief: &t.brief,
+                            schedule: t.schedule.clone(),
+                        })
+                        .collect(),
                     max_per_day: input.max_per_day,
                 };
                 json!(self.create(account, new, Utc::now()).await?)
             }
+            "add_fellow_task" => {
+                let input: Add = parse(arguments)?;
+                let task = NewTask {
+                    brief: &input.task.brief,
+                    schedule: input.task.schedule.clone(),
+                };
+                json!(self.add_task(account, input.fellow_id, task, Utc::now()).await?)
+            }
+            "stop_fellow_task" => json!(self.stop_task(account, parse::<StopTask>(arguments)?.task_id).await?),
             "list_fellows" => {
                 parse::<Empty>(arguments)?;
                 json!({"fellows": self.list(account).await?})
@@ -108,7 +152,8 @@ fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
 struct Create {
     name: String,
     brief: String,
-    schedule: Schedule,
+    #[serde(default)]
+    tasks: Vec<TaskInput>,
     model: Option<String>,
     max_per_day: Option<i32>,
 }
@@ -121,4 +166,24 @@ struct Empty {}
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Pick {
     fellow_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskInput {
+    brief: String,
+    schedule: Schedule,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Add {
+    fellow_id: Uuid,
+    task: TaskInput,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StopTask {
+    task_id: Uuid,
 }
