@@ -210,7 +210,7 @@
       "output_usd_per_million": "8.0000",
       "request_millicredits": null
     },
-    "gemini-interpreter": {
+    "gemini-2.5-flash": {
       "input_usd_per_million": "2.0000",
       "output_usd_per_million": "8.0000",
       "request_millicredits": null
@@ -223,7 +223,7 @@
   },
   "routes": [
     {
-      "alias": "gemini-interpreter",
+      "alias": "gemini-2.5-flash",
       "provider": "gemini",
       "upstream_model": "gemini-2.5-flash",
       "priority": 0,
