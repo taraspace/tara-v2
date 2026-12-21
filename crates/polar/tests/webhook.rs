@@ -134,3 +134,50 @@ async fn a_paid_order_credits_once_and_another_product_is_ignored() {
         .unwrap();
     assert_eq!(paid_other, 10_000);
 }
+
+#[tokio::test]
+async fn a_forged_webhook_credits_nothing() {
+    let Some(db) = tara_db::testing::pool().await else { return };
+    let account = Uuid::new_v4();
+    sqlx::query("INSERT INTO core.account (id) VALUES ($1)")
+        .bind(account)
+        .execute(&db)
+        .await
+        .unwrap();
+    let product = "11111111-1111-4111-8111-111111111111";
+    let secret = format!("whsec_{}", STANDARD.encode(b"0123456789abcdef0123456789abcdef"));
+    let order = Uuid::new_v4();
+    let event = paid_order(order, account, product);
+    let tampered = event.replace("\"units\":10", "\"units\":1000");
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        .to_string();
+    // The signature belongs to the untampered event; the body was changed after signing.
+    let signature = signed(&secret, "evt_1", &timestamp, &event);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1/payments/polar/webhook")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("webhook-id", "evt_1")
+        .header("webhook-timestamp", &timestamp)
+        .header("webhook-signature", &signature)
+        .header("webhook-api-version", "2026-10")
+        .body(Body::from(tampered))
+        .unwrap();
+    let status = router(polar(db.clone(), product, &secret)).oneshot(request).await.unwrap().status();
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let paid: Option<i64> = sqlx::query_scalar("SELECT paid FROM core.wallet WHERE account_id = $1")
+        .bind(account)
+        .fetch_optional(&db)
+        .await
+        .unwrap();
+    assert_eq!(paid, None);
+    let orders: i64 = sqlx::query_scalar("SELECT count(*) FROM core.polar_order WHERE order_id = $1")
+        .bind(order)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(orders, 0);
+}

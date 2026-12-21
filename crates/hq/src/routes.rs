@@ -27,6 +27,7 @@ mod distributors;
 mod gather;
 mod models;
 mod moderation;
+mod polar;
 mod promotions;
 mod traffic;
 mod usage;
@@ -92,6 +93,8 @@ pub const ROUTES: &[Access] = &[
     // Making credit for every member, so owners only; raising a budget is checked for an owner too.
     change("/hq/promotions", Permission::Owner),
     change("/hq/promotions/{id}", Permission::Promotions),
+    // Polar purchases: orders and granted credit, for staff who may read the money log.
+    see("/hq/polar", Permission::SeeMoneyLog),
     see("/hq/staff", Permission::ManageStaff),
     change("/hq/staff", Permission::ManageStaff),
     change("/hq/staff/remove", Permission::ManageStaff),
@@ -131,6 +134,7 @@ fn handler(access: &Access) -> MethodRouter<Hq> {
         ("GET", "/hq/promotions") => get(promotions::list),
         ("POST", "/hq/promotions") => post(promotions::create),
         ("POST", "/hq/promotions/{id}") => post(promotions::change),
+        ("GET", "/hq/polar") => get(polar::view),
         ("GET", "/hq/staff") => get(staff_list),
         ("POST", "/hq/staff") => post(staff_save),
         ("POST", "/hq/staff/remove") => post(staff_remove),

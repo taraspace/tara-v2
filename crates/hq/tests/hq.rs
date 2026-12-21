@@ -706,6 +706,83 @@ async fn staff_approve_distributors_and_their_stock_and_others_may_not() {
 }
 
 #[tokio::test]
+async fn polar_orders_are_visible_to_money_staff_and_name_members_only_when_allowed() {
+    let Some(t) = setup().await else { return };
+    let (member, email) = t.user().await;
+    sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
+        .bind(member)
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let order = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO core.polar_order
+            (order_id, account_id, product_id, units, tara_units, amount_cents, currency, status, checkout_id, paid_at)
+         VALUES ($1, $2, '11111111-1111-4111-8111-111111111111', 10, 10000, 1000, 'usd', 'paid', $3, now())",
+    )
+    .bind(order)
+    .bind(member)
+    .bind(Uuid::new_v4())
+    .execute(&t.db)
+    .await
+    .unwrap();
+    let owner = t.staff(true, &[]).await;
+    let finance = t.staff(false, &[t.role("Finance").await]).await;
+    let operations = t.staff(false, &[t.role("Operations").await]).await;
+    let money_role = Uuid::new_v4();
+    let money_name = format!("Money only {}", &money_role.simple().to_string()[..8]);
+    sqlx::query("INSERT INTO core.role (id, name, permissions) VALUES ($1, $2, $3)")
+        .bind(money_role)
+        .bind(money_name)
+        .bind(vec!["audit.money"])
+        .execute(&t.db)
+        .await
+        .unwrap();
+    let money_only = t.staff(false, &[money_role]).await;
+
+    let (status, _) = t.get(&operations, "/hq/polar").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let (status, seen) = t.get(&money_only, "/hq/polar").await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let row = seen["orders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["order_id"] == json!(order.to_string()))
+        .unwrap();
+    assert!(row.get("email").is_none() && row.get("name").is_none());
+
+    let (status, seen) = t.get(&owner, "/hq/polar").await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let row = seen["orders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["order_id"] == json!(order.to_string()))
+        .unwrap();
+    assert_eq!(row["account"], json!(member.to_string()));
+    assert_eq!(row["email"], json!(email));
+    assert_eq!(row["tara_units"], json!(10_000));
+    assert!(seen["totals"]["orders"].as_i64().unwrap() >= 1);
+
+    let (status, seen) = t.get(&finance, "/hq/polar").await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let row = seen["orders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["order_id"] == json!(order.to_string()))
+        .unwrap();
+    assert_eq!(row["email"], json!(email));
+    sqlx::query("DELETE FROM core.role WHERE id = $1")
+        .bind(money_role)
+        .execute(&t.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn cloud_counts_what_is_live_and_flags_what_has_gone_off() {
     let Some(t) = setup().await else { return };
     let (member, _) = t.user().await;

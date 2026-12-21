@@ -160,7 +160,18 @@ async fn checkout(State(p): State<Polar>, headers: HeaderMap, Json(input): Json<
         tracing::warn!(%error, "polar checkout answer was not readable");
         Error(StatusCode::BAD_GATEWAY, "Polar gave an unexpected answer".into())
     })?;
-    Ok(Json(json!({ "id": created.id, "url": created.url })))
+    let url = checkout_url(&created.url)?;
+    Ok(Json(json!({ "id": created.id, "url": url })))
+}
+
+/// The browser is sent to this address, so only an https link from Polar is accepted.
+fn checkout_url(url: &str) -> Result<String> {
+    if url.starts_with("https://") {
+        Ok(url.to_string())
+    } else {
+        tracing::warn!("polar checkout answer had an unexpected address");
+        Err(Error(StatusCode::BAD_GATEWAY, "Polar gave an unexpected checkout address".into()))
+    }
 }
 
 /// Public Polar webhook. Every delivery is verified by its signature before anything is read; a paid order credits
@@ -362,5 +373,13 @@ mod tests {
         let body = b"{}";
         let sig = sign(secret, "evt_1", "1000", body);
         assert!(verify_signature(secret, "evt_1", "1000", body, &sig, 1000));
+    }
+
+    #[test]
+    fn only_https_checkout_urls_are_sent_to_the_browser() {
+        assert!(checkout_url("https://polar.sh/checkout/abc").is_ok());
+        assert!(checkout_url("http://polar.sh/checkout/abc").is_err());
+        assert!(checkout_url("javascript:alert(1)").is_err());
+        assert!(checkout_url("").is_err());
     }
 }

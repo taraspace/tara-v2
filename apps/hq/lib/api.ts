@@ -150,6 +150,28 @@ export type Flagged = {
   reasons: string[];
 };
 
+export type PolarOrder = {
+  order_id: string;
+  account: string;
+  name?: string | null;
+  email?: string | null;
+  product_id: string;
+  units: number;
+  tara_units: number;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  checkout_id: string | null;
+  paid_at: string;
+  created_at: string;
+};
+
+export type PolarBoard = {
+  configured: { checkout: boolean; webhook: boolean; product_id: string | null };
+  totals: { orders: number; tara_units: number; usd_cents: number; orders_30d: number; tara_units_30d: number };
+  orders: PolarOrder[];
+};
+
 export type AdsBoard = {
   profiles: { account: string; email: string; method: string; holder: string; details: string; earned: number; paid: number; at: string }[];
   payouts: { id: string; account: string; email: string; amount: number; method: string; holder: string; details: string; status: string; reference: string; note: string; at: string }[];
