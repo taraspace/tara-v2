@@ -8,7 +8,7 @@ import { MarketingFooter } from "@/components/marketing/marketing-footer";
 import { MarketingNav } from "@/components/marketing/marketing-nav";
 import { FeatureVisual } from "@/components/marketing/landing/feature-visual";
 import { LandingInteractions } from "@/components/marketing/landing/landing-interactions";
-import { explore, orbitApps, partners, providers } from "@/components/marketing/landing/platform-data";
+import { explore, orbitApps, partners, providers, testimonials } from "@/components/marketing/landing/platform-data";
 import { AwsLogo, E2bLogo, NirvanaLogo, NvidiaLogo } from "@/components/marketing/landing/partner-logos";
 import { Button } from "@tara/ui/ui/button";
 import { cn } from "@/lib/utils";
@@ -70,6 +70,25 @@ export function PlatformLanding() {
           </div>
         </section>
 
+        <section id="testimonials" aria-labelledby="testimonials-heading" className="scroll-mt-20 border-t border-border">
+          <div className={cn(shell, "py-16 sm:py-20")}>
+            <div className="max-w-2xl">
+              <p className="text-xs font-medium uppercase tracking-[0.18em] text-accent">Testimonials</p>
+              <h2 id="testimonials-heading" className={cn(heading, "mt-3")}>Loved by <em>students.</em></h2>
+              <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">Students are already using TaraSpace to experiment with ideas, connect with people who share their curiosity, and turn questions into projects. They tell us it is fast, and that one account gives them everything they need.</p>
+            </div>
+            <ul className="mt-10 grid gap-4 md:grid-cols-3">
+              {testimonials.map((item) => (
+                <li key={item.key} className="flex flex-col rounded-2xl border border-border bg-card p-6">
+                  <span aria-hidden="true" className={cn(serif, "text-4xl leading-none text-accent")}>&ldquo;</span>
+                  <p className={cn(serif, "mt-3 text-xl leading-snug")}>{item.title}</p>
+                  <p className="mt-3 text-sm leading-7 text-muted-foreground">{item.body}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
         <section id="spaces" aria-labelledby="spaces-heading" className="scroll-mt-20">
           <div className={cn(shell, "pb-8 pt-16 sm:pb-10 sm:pt-20")}>
             <div className="grid gap-12 lg:grid-cols-3">
@@ -79,8 +98,8 @@ export function PlatformLanding() {
               <FeatureColumn kind="review" title="Review anything." href="/reviews" linkLabel="Read reviews">
                 <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">Tell Tara how a hotel, a meal or a product was, in your own words and with a photo. It becomes a review anyone can find.</p>
               </FeatureColumn>
-              <FeatureColumn kind="shop" title="Discover digital products." href="/bag/store" linkLabel="Browse Shop">
-                <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">Explore stores, discover what people create, and find digital products you can purchase through TaraSpace.</p>
+              <FeatureColumn kind="lsi" title="Discover LSI." href="/chat" linkLabel="Open LSI in workspace">
+                <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">Explore the public research library: findings that answer questions, and questions still waiting for answers.</p>
               </FeatureColumn>
             </div>
           </div>

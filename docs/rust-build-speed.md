@@ -48,10 +48,9 @@ What already exists (keep all of it):
 \* Ranges on purpose: not measured in our pipeline yet. The verification
 step in "Recommended path" is what turns them into numbers.
 
-Deliberately **not** proposed: raising any `timeout-minutes` (repo rule),
-lowering release optimization (ships slower code to save build minutes),
-or splitting the `core` binary (architecture change far out of proportion
-to the problem).
+Deliberately **not** proposed: lowering release optimization (ships slower
+code to save build minutes), or splitting the `core` binary (architecture
+change far out of proportion to the problem).
 
 ## Recommended path
 

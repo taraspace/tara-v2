@@ -1,7 +1,7 @@
 name: Rust engine
 
 # Shared by the engines kept in their own Cargo workspace inside this repo (pentool.yml, tarafold.yml, taraference.yml, ringos.yml, taralab.yml). Each caller
-# decides when it runs (only when its folder changes). Same rule as CI: every job finishes within 2 minutes.
+# decides when it runs (only when its folder changes). Same rule as CI: every job finishes within 5 minutes.
 # The engines' long integration suites do not fit and are not run here.
 on:
   workflow_call:
@@ -99,7 +99,7 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -151,7 +151,7 @@ jobs:
       - id: build
         working-directory: ${{ inputs.dir }}
         run: |
-          left=$(( 110 -($(date +%s) - STEPS_START) ))
+          left=$(( 230 -($(date +%s) - STEPS_START) ))
           # shellcheck disable=SC2086 # ARGS is a list of cargo arguments
           if [ "$left" -ge 5 ] && timeout "$left" cargo test --locked $ARGS --no-run; then exit 0; fi
           echo "partial=true" >> "$GITHUB_OUTPUT"

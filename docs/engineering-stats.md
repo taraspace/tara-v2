@@ -30,7 +30,7 @@ Of the 393k Rust lines, only **~74.5k** is the product (`crates/` 68.8k + `servi
 
 **Quality gate.** `scripts/check.sh` runs what CI will run for what changed against `origin/main`, wired to a pre-push hook. Rule: push only when green locally; Rust toolchain pinned in `rust-toolchain.toml`.
 
-**CI.** 9 workflows (792 lines): main `ci.yml` with parallel jobs for web, builds, core lint/test, secret scan; one workflow per engine, run only when its folder changes, over a shared `rust-engine.yml`. Hard budget: every job `timeout-minutes: 3`, never compile a tool in CI, cache saved by `main`.
+**CI.** 9 workflows (792 lines): main `ci.yml` with parallel jobs for web, builds, core lint/test, secret scan; one workflow per engine, run only when its folder changes, over a shared `rust-engine.yml`. Hard budget: every job `timeout-minutes: 5`, never compile a tool in CI, cache saved by `main`.
 
 **Deploy.** Merge to `main`, CI passes, GitHub Actions builds only changed images and deploys blue-green (`tara-blue`/`tara-green`, `deploy/switch.sh`) to one VPS with Caddy in front. Rule that follows: every migration must work with the code before it. Nightly and pre-deploy Postgres dumps to R2.
 

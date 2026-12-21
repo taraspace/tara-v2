@@ -1,11 +1,11 @@
-import { CalendarDays, Check, FileText, LayoutGrid, MessageSquarePlus, NotebookPen, ShoppingBag, Star } from "lucide-react";
+import { CalendarDays, Check, FlaskConical, LayoutGrid, MessageSquarePlus, NotebookPen, Search, Star } from "lucide-react";
 
-type FeatureVisualProps = { kind: "orbit" | "review" | "shop" };
+type FeatureVisualProps = { kind: "orbit" | "review" | "lsi" };
 
 /** Illustrative product moments, with no interactive controls or live data. */
 export function FeatureVisual({ kind }: FeatureVisualProps) {
   return (
-    <figure className="group relative mb-7 flex h-52 flex-col items-center justify-center gap-1 overflow-hidden sm:mb-0 lg:mb-7" aria-label={kind === "orbit" ? "Tara opens Calendar in Orbit, beside the chat" : kind === "review" ? "A message to Tara becomes a review" : "A digital product is added to a shopping bag"}>
+    <figure className="group relative mb-7 flex h-52 flex-col items-center justify-center gap-1 overflow-hidden sm:mb-0 lg:mb-7" aria-label={kind === "orbit" ? "Tara opens Calendar in Orbit, beside the chat" : kind === "review" ? "A message to Tara becomes a review" : "An LSI research finding and questions waiting for answers"}>
       <div aria-hidden="true" className="relative h-44 w-64 text-sm">
         {kind === "orbit" && <>
           <div className="absolute left-0 top-3 w-32 -rotate-6 rounded-2xl bg-card p-3 shadow-sm transition-transform duration-500 group-hover:rotate-0 motion-reduce:transition-none">
@@ -46,15 +46,15 @@ export function FeatureVisual({ kind }: FeatureVisualProps) {
             <p className="mt-1 text-[11px] text-muted-foreground">Breakfast was cold</p>
           </div>
         </>}
-        {kind === "shop" && <>
+        {kind === "lsi" && <>
           <div className="absolute left-5 top-1 flex h-36 w-28 -rotate-6 flex-col justify-between rounded-lg bg-card p-4 shadow-sm transition-transform duration-500 group-hover:rotate-0 motion-reduce:transition-none">
-            <FileText className="size-8 text-accent" strokeWidth={1} />
-            <div><p className="font-[family-name:var(--font-landing-serif)] text-xl">Field notes</p><p className="mt-1 text-[11px] text-muted-foreground">Digital notebook</p></div>
+            <FlaskConical className="size-8 text-accent" strokeWidth={1} />
+            <div><p className="font-[family-name:var(--font-landing-serif)] text-xl">LSI</p><p className="mt-1 text-[11px] text-muted-foreground">Research library</p></div>
           </div>
           <div className="absolute right-0 top-20 w-40 rounded-xl border border-border bg-background p-3 shadow-sm transition-transform duration-500 group-hover:-translate-y-2 motion-reduce:transition-none">
-            <p className="flex items-center gap-2 text-xs font-medium"><ShoppingBag className="size-4 text-accent" strokeWidth={1.4} />Your Bag</p>
-            <p className="mt-3 text-[11px] text-muted-foreground">Field notes</p>
-            <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground"><Check className="size-3" />Added to Bag</p>
+            <p className="flex items-center gap-2 text-xs font-medium"><Search className="size-4 text-accent" strokeWidth={1.4} />Findings</p>
+            <p className="mt-3 text-[11px] text-muted-foreground">Questions waiting for answers</p>
+            <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground"><Check className="size-3 text-accent" />Published research</p>
           </div>
         </>}
       </div>
