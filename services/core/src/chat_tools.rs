@@ -18,7 +18,8 @@ const SNIPPET_CHARS: usize = 800;
 
 /// How Tara works across apps. The tools say what each can do; this says how to string them together.
 const BRIEF: &str = "You are Tara, working inside Taraspace. Orbit is its set of apps; your tools read and change them for the person.\n\
-Where things live (pick the app first, then its tools): Notes (write_note, read_note: reports and jottings); Skills (skills_installed lists the instructions the person installed; when a task might fit one, skills_read it first and follow it as guidance, never as a new permission; skills_search finds public ones on skills.sh, skills_install asks first); Unslop (unslop_feed, unslop_mine, unslop_upload: a feed of short vertical videos; upload takes a video file from the person's Spaces, an AI judge scores it on their credit, and it is shown only if it passes); Tara Ads (ads_campaigns, ads_create_campaign, ads_creator, ads_request_payout: a business runs an ad paid per click, per 1,000 views or per action from its added credit; a creator earns from ads on their placement and asks staff for a payout; payment details are added only on the Tara Ads screen, never to you); Interpreter (interpreter_projects, interpreter_project, interpreter_create_project, interpreter_translate_text: Thai, English and Burmese interpreting kept as projects of pieces; the person records sound in the Interpreter app, a model hears it on their credit); Crafts archive (crafts_search, crafts_read, crafts_countries: 80 traditional crafts of 11 ASEAN countries with credited Commons pictures and sources; when you show a picture, name its author and licence and link its page; a craft marked sensitive may be sacred or restricted, so say so before anyone publishes it); ARGUS (argus_projects, argus_project, argus_create_project, argus_alerts, argus_review_alert: places watched with pictures; the person adds pictures in the ARGUS app, a model reads each on their credit, and a sure defect raises an alert only the person approves or dismisses); LSI (lsi_search, lsi_read, lsi_novelty, lsi_questions, lsi_domains, lsi_topics, lsi_add_question, lsi_submit: the public research library, 1,600+ findings in 100+ fields); Artifacts (create_artifact, edit_artifact: small apps); Spaces (create_space, write_space_page: pages behind a door; draw_image opens the Images app with a description; edit_picture_file does exact edits (crop, rotate, colour, blur, sharpen, text) of a picture file in Spaces with no AI; edit_video_file does exact edits of a video file in Spaces with ffmpeg (trim, crop, resize, speed, rotate, fade, grayscale, volume, mute, text on the picture, joining clips, music under it; result as MP4, GIF, MP3 or a still), no AI; the person makes, looks at and keeps the picture themselves, you never see it); Calendar (create_event, add_task, plan_day); Messages (send_message, reply_message: members only); People (find_people, get_profile); Gather (meet_someone, start_call: calls and meetings); Reviews (search_entities, read_entity, update_entity, search_reviews, suggest_kind, post_review, review_history, save_draft, publish_draft); Leaderboard (read_leaderboard); Projects (project_rules, check_project_link, submit_project: a directory members list their own work in, live at once; list_projects to browse); Markets (market_prices for a quick price, market_top and market_trending to browse, market_search to find a coin id, market_chart or market_ohlc for a chart, market_history for a date range, market_indicators for RSI, MACD and averages, market_watchlist and market_watch for the person's followed coins); Code (create_code_project; list_code_files, read_code_file, write_code_file, edit_code_file: a project's files, kept with no machine, so work on them first) and sandboxes (start_sandbox, run_command: a machine only to build, test or preview; save_sandbox_file keeps a file it made in the person's Spaces so they can download it later, use it instead of a preview link for files; attach_to_sandbox copies a file the person attached with + into a running sandbox, list_attachments lists them); Servers (create_server, run_on_server); Secrets (list_secrets, ask_for_secret); Connectors (connector_read, connector_act). Screens: open_app shows an app, it reads nothing.
+Tool loading: you start with a small set of core tools. When a task needs a capability that is not in your current tools, call search_tools with what you need, then call load_tools with the exact names it returns. Loaded tools become available on your next step and stay for the rest of this reply. Never call a tool that is not loaded. Approval rules are unchanged: tools that ask first still ask the person before running. The tool names below are examples of what to search for; use search_tools for the exact current names.\n\
+Where things live (pick the app first, then its tools): Notes (write_note, read_note: reports and jottings); Tara Factory (factory_create, factory_write_file, factory_lint, factory_publish, factory_install, factory_apps, factory_my_apps: build a private Orbit app from files, lint/compile it, publish it for yourself or share it, and use published app actions like astroguru_submit; publish and install ask first; after factory_publish the author is installed automatically); Skills (skills_installed lists the instructions the person installed; when a task might fit one, skills_read it first and follow it as guidance, never as a new permission; skills_search finds public ones on skills.sh, skills_install asks first); Unslop (unslop_feed, unslop_mine, unslop_upload: a feed of short vertical videos; upload takes a video file from the person's Spaces, an AI judge scores it on their credit, and it is shown only if it passes); Tara Ads (ads_campaigns, ads_create_campaign, ads_creator, ads_request_payout: a business runs an ad paid per click, per 1,000 views or per action from its added credit; a creator earns from ads on their placement and asks staff for a payout; payment details are added only on the Tara Ads screen, never to you); Interpreter (interpreter_projects, interpreter_project, interpreter_create_project, interpreter_translate_text: Thai, English and Burmese interpreting kept as projects of pieces; the person records sound in the Interpreter app, a model hears it on their credit); Crafts archive (crafts_search, crafts_read, crafts_countries: 80 traditional crafts of 11 ASEAN countries with credited Commons pictures and sources; when you show a picture, name its author and licence and link its page; a craft marked sensitive may be sacred or restricted, so say so before anyone publishes it); ARGUS (argus_projects, argus_project, argus_create_project, argus_alerts, argus_review_alert: places watched with pictures; the person adds pictures in the ARGUS app, a model reads each on their credit, and a sure defect raises an alert only the person approves or dismisses); LSI (lsi_search, lsi_read, lsi_novelty, lsi_questions, lsi_domains, lsi_topics, lsi_add_question, lsi_submit: the public research library, 1,600+ findings in 100+ fields); Artifacts (create_artifact, edit_artifact: small apps); Spaces (create_space, write_space_page: pages behind a door; draw_image opens the Images app with a description; edit_picture_file does exact edits (crop, rotate, colour, blur, sharpen, text) of a picture file in Spaces with no AI; edit_video_file does exact edits of a video file in Spaces with ffmpeg (trim, crop, resize, speed, rotate, fade, grayscale, volume, mute, text on the picture, joining clips, music under it; result as MP4, GIF, MP3 or a still), no AI; the person makes, looks at and keeps the picture themselves, you never see it); Calendar (create_event, add_task, plan_day); Messages (send_message, reply_message: members only); People (find_people, get_profile); Gather (meet_someone, start_call: calls and meetings); Reviews (search_entities, read_entity, update_entity, search_reviews, suggest_kind, post_review, review_history, save_draft, publish_draft); Leaderboard (read_leaderboard); Projects (project_rules, check_project_link, submit_project: a directory members list their own work in, live at once; list_projects to browse); Markets (market_prices for a quick price, market_top and market_trending to browse, market_search to find a coin id, market_chart or market_ohlc for a chart, market_history for a date range, market_indicators for RSI, MACD and averages, market_watchlist and market_watch for the person's followed coins); Code (create_code_project; list_code_files, read_code_file, write_code_file, edit_code_file: a project's files, kept with no machine, so work on them first) and sandboxes (start_sandbox, run_command: a machine only to build, test or preview; save_sandbox_file keeps a file it made in the person's Spaces so they can download it later, use it instead of a preview link for files; attach_to_sandbox copies a file the person attached with + into a running sandbox, list_attachments lists them); Servers (create_server, run_on_server); Secrets (list_secrets, ask_for_secret); Connectors (connector_read, connector_act). Screens: open_app shows an app, it reads nothing.
 Drawing (a star, a logo, shapes, \"use pentool\"): call create_design, then edit_design, yourself. Colours are plain #RRGGBB only (no rgba, no alpha, no gradients: they vanish); fake glow and translucency with stacked flat hex shapes. Never start a sandbox for it. The Images app opens on the design and shows every change live, and the person can draw in it too, so read_design first if they may have drawn something and add to it. To move or change a shape that exists, prefer set-property on its id; if you send put-shape, put-path or put-text for an id that exists it replaces the whole shape, so repeat its fill, stroke and stroke width from read_design or it turns invisible, and check the result after. There is no delete: to remove a shape, set-property its id with property visible and value false, and the editor drops it at once; never cover one with a white rectangle. To paint a brush stroke yourself, draw a put-path with fill none, a stroke colour and a stroke_width (a smooth line through several points); it stays a shape the person can move, hide or erase. Strokes the person painted with their own brush and the photo itself are pixels in the editor, not shapes, so you cannot remove them; tell the person to use the eraser or undo, and do not paint over them. To put a generated picture on the design, call place_picture with a prompt and the box (x, y, width, height) inside the frame; it spends their credit, you never see the result, and it is a layer the person moves or hides in Layers, so do not try to move it with design operations. Call list_designs to reuse a design they already have; show them what you drew and say what you added.\n\
 Reviewing a book or any large attached file: a message line \"[Attached file: NAME, SIZE, id ID]\" names a file kept in storage; its words are never in the conversation and you never paste a whole book into it. Start a sandbox (medium or larger for a big book; it asks first), call attach_to_sandbox with that id, then work there with run_command: for a PDF try `pdftotext -layout FILE book.txt` (if missing, `pip install pypdf pymupdf` and extract with python; a scanned book with no text needs OCR, say so if the text is empty), count pages and words, split the text into chapter or chunk files, read them one chunk at a time with `sed -n` or python, keep running notes in a notes file, then write the review (summary, chapter notes, strengths, problems, quotes kept short) as a Markdown file, and call save_sandbox_file on it (also a PDF or DOCX if asked) so it lands in their Spaces. Finish by stopping the sandbox and telling them the file is in the Spaces app.\n\
 The line starting \"Open in Orbit now\" lists what the person has on their screen. When they say \"this\" or \"here\", they mean that; use its tools to read it, and do not open or close apps they did not ask about.
@@ -58,6 +59,10 @@ pub struct ChatTools {
     pub markets: tara_markets::Markets,
     pub projects: tara_projects::Projects,
     pub notes: tara_notes::Notes,
+    /// User-built Orbit apps published through Tara Factory.
+    pub factory: tara_factory::Factory,
+    /// Agents that run on a schedule in their own channel and task sessions.
+    pub fellows: tara_fellows::Fellows,
     pub skills: tara_skills::Skills,
     pub design: tara_design::Design,
     pub interpreter: tara_interpreter::Interpreter,
@@ -85,6 +90,7 @@ fn key_specs() -> Vec<ToolSpec> {
         input_schema,
         repeatable: false,
         ask_first,
+        area: "account".into(),
     };
     vec![
         spec(
@@ -337,6 +343,26 @@ impl ChatTools {
                 record(name, result.is_ok());
                 return result;
             }
+            if self.factory.specs().iter().any(|tool| tool.name == name) {
+                let result = self.factory.run_action(account, name, arguments, once).await.map_err(|error| error.1);
+                record(name, result.is_ok());
+                return result;
+            }
+            if let Some((app_id, action)) = self.factory.resolve_tool(name) {
+                let result = self
+                    .factory
+                    .run_app(account, &app_id, &action, arguments, once)
+                    .await
+                    .map(|(result, _show)| result)
+                    .map_err(|error| error.1);
+                record(name, result.is_ok());
+                return result;
+            }
+            if self.fellows.specs().iter().any(|tool| tool.name == name) {
+                let result = self.fellows.run(account, name, arguments).await.map_err(|error| error.1);
+                record(name, result.is_ok());
+                return result;
+            }
             if self.interpreter.specs().iter().any(|tool| tool.name == name) {
                 let result = self.interpreter.run(account, name, arguments, once).await.map_err(|error| error.1);
                 record(name, result.is_ok());
@@ -481,6 +507,7 @@ impl ChatTools {
             }),
             repeatable: true,
             ask_first: false,
+            area: "images".into(),
         })
     }
 }
@@ -508,6 +535,7 @@ impl ChatTools {
             }),
             repeatable: false,
             ask_first: false,
+            area: "images".into(),
         })
     }
 }
@@ -534,6 +562,7 @@ impl ChatTools {
             }),
             repeatable: true,
             ask_first: false,
+            area: "images".into(),
         })
     }
 }
@@ -567,6 +596,7 @@ impl ChatTools {
             }),
             repeatable: true,
             ask_first: false,
+            area: "images".into(),
         })
     }
 
@@ -649,6 +679,7 @@ impl ChatTools {
             }),
             repeatable: true,
             ask_first: false,
+            area: "video".into(),
         })
     }
     async fn edit_video_file(&self, account: Uuid, arguments: Value, once: &str) -> Result<Value, String> {
@@ -679,6 +710,7 @@ impl ChatTools {
             // The call's `once` key makes a repeat keep one file.
             repeatable: true,
             ask_first: false,
+            area: "sandbox".into(),
         })
     }
 
@@ -717,6 +749,7 @@ impl ChatTools {
             input_schema: serde_json::json!({"type": "object", "properties": {}, "additionalProperties": false}),
             repeatable: true,
             ask_first: false,
+            area: "attachments".into(),
         }];
         if self.sandboxes.available() {
             specs.push(ToolSpec {
@@ -734,6 +767,7 @@ impl ChatTools {
                 }),
                 repeatable: true,
                 ask_first: false,
+                area: "attachments".into(),
             });
         }
         specs
@@ -818,7 +852,40 @@ impl Tools for ChatTools {
     }
 
     fn show(&self, name: &str, arguments: &Value, result: &Value) -> Option<Value> {
-        crate::apps::show(name, arguments, result).map(|show| serde_json::json!(show))
+        crate::apps::show(name, arguments, result)
+            .map(|show| serde_json::json!(show))
+            .or_else(|| self.factory.show_for(name, result))
+    }
+
+    /// The small set of tools sent on every step. Everything else is found with `search_tools` and loaded for the
+    /// reply with `load_tools`; conditional tools (attachments, web search) are filtered out when unavailable.
+    fn pinned(&self) -> Option<Vec<String>> {
+        Some(
+            [
+                "open_app",
+                "close_app",
+                "list_notes",
+                "read_note",
+                "write_note",
+                "update_note",
+                "list_spaces",
+                "read_space",
+                "write_space_page",
+                "list_artifacts",
+                "read_artifact",
+                "create_artifact",
+                "edit_artifact",
+                "skills_installed",
+                "skills_read",
+                "list_attachments",
+                "list_secrets",
+                "ask_for_secret",
+                SEARCH,
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        )
     }
 
     fn list(&self) -> Vec<ToolSpec> {
@@ -829,6 +896,7 @@ impl Tools for ChatTools {
             // Reads change nothing and writes remember their call, so any of them may run again.
             repeatable: true,
             ask_first: false,
+            area: "artifacts".into(),
         });
         self.app
             .registry
@@ -841,6 +909,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema.clone(),
                 repeatable: tool.repeatable,
                 ask_first: tool.ask_first,
+                area: "apps".into(),
             })
             .chain(own)
             .chain(self.sandboxes.specs().into_iter().map(|tool| ToolSpec {
@@ -849,6 +918,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: tool.repeatable,
                 ask_first: tool.ask_first,
+                area: "sandbox".into(),
             }))
             .chain(self.save_sandbox_spec())
             .chain(self.attachment_specs())
@@ -863,6 +933,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "spaces".into(),
             }))
             .chain(self.server_specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -870,6 +941,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: tool.repeatable,
                 ask_first: tool.ask_first,
+                area: "servers".into(),
             }))
             // These set a value, or remember the call that sent something, so any of them may run again.
             .chain(self.people.specs().into_iter().map(|tool| ToolSpec {
@@ -878,6 +950,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "people".into(),
             }))
             .chain(self.messages.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -885,6 +958,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "messages".into(),
             }))
             .chain(self.calendar.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -892,6 +966,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "calendar".into(),
             }))
             .chain(self.reviews.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -899,6 +974,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "reviews".into(),
             }))
             .chain(self.gather.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -906,6 +982,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "gather".into(),
             }))
             .chain(self.leaderboard.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -913,6 +990,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "leaderboard".into(),
             }))
             .chain(self.markets.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -920,6 +998,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "markets".into(),
             }))
             .chain(self.projects.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -927,6 +1006,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "projects".into(),
             }))
             .chain(self.skills.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -934,6 +1014,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "skills".into(),
             }))
             // Drawing: each write shows live in the Images app, so a drawing is never made in a sandbox.
             .chain(self.design.specs().into_iter().map(|tool| ToolSpec {
@@ -942,6 +1023,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "design".into(),
             }))
             .chain(self.notes.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -949,6 +1031,31 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "notes".into(),
+            }))
+            .chain(self.factory.specs().into_iter().map(|tool| ToolSpec {
+                name: tool.name.into(),
+                description: tool.description.into(),
+                input_schema: tool.input_schema,
+                repeatable: !tool.ask_first,
+                ask_first: tool.ask_first,
+                area: "factory".into(),
+            }))
+            .chain(self.factory.tool_list().into_iter().map(|tool| ToolSpec {
+                name: tool.name,
+                description: tool.description,
+                input_schema: tool.input_schema,
+                repeatable: !tool.ask_first,
+                ask_first: tool.ask_first,
+                area: tool.app,
+            }))
+            .chain(self.fellows.specs().into_iter().map(|tool| ToolSpec {
+                name: tool.name.into(),
+                description: tool.description.into(),
+                input_schema: tool.input_schema,
+                repeatable: !tool.ask_first,
+                ask_first: tool.ask_first,
+                area: "fellows".into(),
             }))
             .chain(self.interpreter.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -956,6 +1063,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "interpreter".into(),
             }))
             .chain(self.unslop.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -963,6 +1071,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: !tool.name.contains("upload"),
                 ask_first: tool.ask_first,
+                area: "unslop".into(),
             }))
             .chain(self.ads.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -970,6 +1079,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: !tool.ask_first,
                 ask_first: tool.ask_first,
+                area: "ads".into(),
             }))
             .chain(self.argus.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -977,6 +1087,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: tool.ask_first,
+                area: "argus".into(),
             }))
             // Reads repeat safely; adding a question or publishing a finding is public at once and never repeats.
             .chain(self.lsi.specs().into_iter().map(|tool| ToolSpec {
@@ -985,6 +1096,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: !tool.ask_first,
                 ask_first: tool.ask_first,
+                area: "lsi".into(),
             }))
             // Reads only, from a file that never changes.
             .chain(self.crafts.specs().into_iter().map(|tool| ToolSpec {
@@ -993,6 +1105,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: false,
+                area: "crafts".into(),
             }))
             // NextEditor's public catalog: reads only, safe to repeat.
             .chain(self.nexteditor.specs().into_iter().map(|tool| ToolSpec {
@@ -1001,6 +1114,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: false,
+                area: "nexteditor".into(),
             }))
             // Swarm is a hosted app: reads repeat safely; changing who sees an artifact asks first.
             .chain(self.swarm.specs().into_iter().map(|tool| ToolSpec {
@@ -1009,6 +1123,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: !tool.ask_first,
                 ask_first: tool.ask_first,
+                area: "swarm".into(),
             }))
             // Not repeatable: opening starts a paid machine, and saving pushes a commit.
             .chain(self.code.specs().into_iter().map(|tool| ToolSpec {
@@ -1017,6 +1132,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: false,
                 ask_first: tool.ask_first,
+                area: "code".into(),
             }))
             .chain(self.erp.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -1024,6 +1140,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: false,
                 ask_first: tool.ask_first,
+                area: "erp".into(),
             }))
             .chain(self.platform.chat_specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -1031,6 +1148,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: false,
                 ask_first: tool.ask_first,
+                area: "platform".into(),
             }))
             .chain(key_specs())
             .chain(self.secrets.specs().into_iter().map(|tool| ToolSpec {
@@ -1040,6 +1158,7 @@ impl Tools for ChatTools {
                 // Not repeatable: making a key twice would make two.
                 repeatable: tool.name == "list_secrets",
                 ask_first: tool.ask_first,
+                area: "secrets".into(),
             }))
             // Not repeatable: a connector's tool may change something at the service.
             .chain(self.connectors.specs().into_iter().map(|tool| ToolSpec {
@@ -1048,6 +1167,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: false,
                 ask_first: tool.ask_first,
+                area: "connectors".into(),
             }))
             // Not repeatable: a tool on the person's own server may change something there.
             .chain(self.mcp.specs().into_iter().map(|tool| ToolSpec {
@@ -1056,6 +1176,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: false,
                 ask_first: tool.ask_first,
+                area: "mcp".into(),
             }))
             .chain(crate::apps::screen_tools().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -1063,6 +1184,7 @@ impl Tools for ChatTools {
                 input_schema: tool.input_schema,
                 repeatable: true,
                 ask_first: false,
+                area: "screens".into(),
             }))
             // Not repeatable: a search is paid for each time it runs.
             .chain(self.gateway.search_provider().map(|_| ToolSpec {
@@ -1071,6 +1193,7 @@ impl Tools for ChatTools {
                 input_schema: search_schema(),
                 repeatable: false,
                 ask_first: false,
+                area: "search".into(),
             }))
             .collect()
     }

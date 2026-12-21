@@ -1,0 +1,46 @@
+name: Orbit app proposal
+description: Propose a new built-in Orbit app before building it
+title: "Orbit app: "
+labels: ["orbit-app"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [docs/building-an-orbit-app.md](https://github.com/taraspace/tara-v2/blob/main/docs/building-an-orbit-app.md) first.
+        A maintainer replies before you spend days on a new app.
+  - type: input
+    id: app-id
+    attributes:
+      label: App id
+      description: Lowercase kebab-case, e.g. `bookmarks`
+      placeholder: bookmarks
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What does it do, and who is it for?
+      description: One or two sentences a person would recognise.
+    validations:
+      required: true
+  - type: textarea
+    id: actions
+    attributes:
+      label: Actions and data
+      description: What actions will it have, which ones change data (ask_first), and what does it store? Does it need a model call through Tara Gateway or credit?
+    validations:
+      required: true
+  - type: textarea
+    id: screen
+    attributes:
+      label: Orbit screen
+      description: What does the screen show? Does it work signed out? Any pictures or media?
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Rules
+      options:
+        - label: I have read AGENTS.md and docs/building-an-orbit-app.md
+          required: true
+        - label: I understand new tables need RLS and new routes need a refusal test
+          required: true

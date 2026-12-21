@@ -59,6 +59,13 @@ pub(crate) fn preview(text: &str) -> (&str, bool) {
     }
 }
 
+/// A Fellow task run's fresh session, created with the turn if it does not exist yet.
+#[derive(Clone, Copy)]
+pub struct FellowSession<'a> {
+    pub task: Uuid,
+    pub title: &'a str,
+}
+
 /// A message as it arrives from an app.
 #[derive(Clone, Copy)]
 pub struct Sent<'a> {
@@ -74,6 +81,10 @@ pub struct Sent<'a> {
     pub device: Option<&'a Value>,
     /// Genius Mode: opt in per message.
     pub genius: bool,
+    /// Set when the clock sent this turn for one Fellow task.
+    pub fellow_task: Option<Uuid>,
+    /// Set when this turn starts a Fellow task's own session (a new one, or an empty placeholder).
+    pub fellow_session: Option<FellowSession<'a>>,
 }
 
 /// One attached image: where it is stored, and what the model is shown.
@@ -111,6 +122,8 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
         images,
         device,
         genius,
+        fellow_task,
+        fellow_session,
     } = *message;
     if effort.is_some_and(|effort| !EFFORTS.contains(&effort)) {
         return Err(bad("No such effort"));
@@ -139,12 +152,29 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
         .bind(account)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO core.chat (id, account_id, title) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING")
+    let default_title = title(text);
+    let (chat_title, kind) = match fellow_session {
+        Some(session) => (session.title, "fellow_task"),
+        None => (default_title.as_str(), "session"),
+    };
+    sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING")
         .bind(chat)
         .bind(account)
-        .bind(title(text))
+        .bind(chat_title)
+        .bind(kind)
+        .bind(fellow_session.map(|session| session.task))
         .execute(&mut *tx)
         .await?;
+    if let Some(session) = fellow_session {
+        // A task's empty placeholder session becomes the first run's session and takes its run title.
+        sqlx::query("UPDATE core.chat SET title = $4 WHERE id = $1 AND account_id = $2 AND kind = 'fellow_task' AND fellow_task_id = $3")
+            .bind(chat)
+            .bind(account)
+            .bind(session.task)
+            .bind(session.title)
+            .execute(&mut *tx)
+            .await?;
+    }
     owned(&mut tx, account, chat).await?;
     let existing = sqlx::query("SELECT chat_id, account_id FROM core.turn WHERE id = $1")
         .bind(turn)
@@ -168,17 +198,20 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
     if waiting.get::<i64, _>("chat") >= MAX_WAITING_PER_CHAT || waiting.get::<i64, _>("account") >= MAX_WAITING_PER_ACCOUNT {
         return Err(Error(StatusCode::TOO_MANY_REQUESTS, "Too many messages are waiting for a reply".into()));
     }
-    sqlx::query("INSERT INTO core.turn (id, chat_id, account_id, model, can_ask, effort, device, genius) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
-        .bind(turn)
-        .bind(chat)
-        .bind(account)
-        .bind(model)
-        .bind(can_ask)
-        .bind(effort)
-        .bind(device)
-        .bind(genius)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "INSERT INTO core.turn (id, chat_id, account_id, model, can_ask, effort, device, genius, fellow_task_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(turn)
+    .bind(chat)
+    .bind(account)
+    .bind(model)
+    .bind(can_ask)
+    .bind(effort)
+    .bind(device)
+    .bind(genius)
+    .bind(fellow_task)
+    .execute(&mut *tx)
+    .await?;
     add(&mut tx, turn, &user_message(text, images)).await?;
     sqlx::query("UPDATE core.chat SET updated_at = now() WHERE id = $1")
         .bind(chat)
@@ -191,6 +224,84 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
 /// A user message as the model reads it. Images travel as content parts, like the
 /// gateway accepts; their storage keys ride alongside under `tara_attachments` so the
 /// app can serve them back, and `history` strips that field before the gateway sees it.
+/// How much of a task run's final reply is copied into the Fellow channel as its small update.
+const MAX_FELLOW_UPDATE_CHARS: usize = 2_000;
+
+/// Posts one small update to the Fellow channel after a task run finishes well. Idempotent per run turn, so a retry
+/// never posts twice. Returns the update turn when one was made.
+pub async fn post_fellow_update(db: &PgPool, account: Uuid, run_turn: Uuid) -> Result<Option<Uuid>> {
+    let mut tx = db.begin().await?;
+    let row = sqlx::query(
+        "SELECT t.fellow_task_id, t.chat_id AS session_id, t.model, ft.fellow_id, ft.brief, ft.runs, f.id AS channel_id
+         FROM core.turn t
+         JOIN core.fellow_task ft ON ft.id = t.fellow_task_id
+         JOIN core.fellow f ON f.id = ft.fellow_id
+         JOIN core.chat c ON c.id = f.id AND c.kind = 'fellow' AND c.archived_at IS NULL
+         WHERE t.id = $1 AND t.account_id = $2 AND t.fellow_task_id IS NOT NULL AND t.parent_id IS NULL",
+    )
+    .bind(run_turn)
+    .bind(account)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let answer: Option<String> =
+        sqlx::query_scalar("SELECT body->>'content' FROM core.message WHERE turn_id = $1 AND body->>'role' = 'assistant' ORDER BY id DESC LIMIT 1")
+            .bind(run_turn)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    let Some(answer) = answer.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()) else {
+        return Ok(None);
+    };
+    let summary: String = answer.chars().take(MAX_FELLOW_UPDATE_CHARS).collect();
+    let task_id: Uuid = row.get("fellow_task_id");
+    let session: Uuid = row.get("session_id");
+    let channel: Uuid = row.get("channel_id");
+    let brief: String = row.get("brief");
+    let short_task: String = brief.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
+    let update_turn = Uuid::new_v4();
+    let inserted = sqlx::query(
+        "INSERT INTO core.turn (id, chat_id, account_id, model, status, finished_at, fellow_update_for)
+         VALUES ($1, $2, $3, $4, 'done', now(), $5)
+         ON CONFLICT DO NOTHING
+         RETURNING id",
+    )
+    .bind(update_turn)
+    .bind(channel)
+    .bind(account)
+    .bind(row.get::<String, _>("model"))
+    .bind(run_turn)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if inserted.is_some() {
+        let run: i32 = row.get("runs");
+        let note = json!({
+            "role": "user",
+            "content": format!("[Fellow task update: \"{short_task}\" (run {run}). This note was posted by the core, not by the person.]"),
+            "tara_fellow_update_note": true,
+        });
+        add(&mut tx, update_turn, &note).await?;
+        let body = json!({
+            "role": "assistant",
+            "content": summary,
+            "tara_fellow_update": {
+                "taskId": task_id,
+                "task": short_task,
+                "run": run,
+                "sessionId": session,
+                "turnId": run_turn,
+            }
+        });
+        add(&mut tx, update_turn, &body).await?;
+        sqlx::query("UPDATE core.chat SET updated_at = now() WHERE id = $1")
+            .bind(channel)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(inserted.map(|_| update_turn))
+}
+
 fn user_message(text: &str, images: &[Image<'_>]) -> Value {
     if images.is_empty() {
         return json!({"role": "user", "content": text});
@@ -300,6 +411,8 @@ pub struct Claimed {
     pub genius: bool,
     /// A Genius helper's step limit.
     pub max_steps: Option<i32>,
+    /// The Fellow task this turn is a run of, when the clock sent it.
+    pub fellow_task_id: Option<Uuid>,
     /// How much Tara asks this account before acting. Read once, when the turn is claimed.
     pub approval: Approval,
 }
@@ -388,7 +501,7 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
              lease_until = now() + make_interval(secs => $2)
          FROM next WHERE t.id = next.id
          RETURNING t.id, t.chat_id, t.account_id, t.seq, t.model, t.epoch, t.attempts, t.parent_id, t.stop_requested,
-             t.can_ask, t.effort, t.device, t.genius, t.max_steps, extract(epoch FROM now() - greatest(t.created_at,
+             t.can_ask, t.effort, t.device, t.genius, t.max_steps, t.fellow_task_id, extract(epoch FROM now() - greatest(t.created_at,
                  (SELECT max(a.answered_at) FROM core.ask a WHERE a.turn_id = t.id)))::float8 AS age",
     )
     .bind(per_account)
@@ -417,6 +530,7 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
         device: row.get("device"),
         genius: row.get("genius"),
         max_steps: row.get("max_steps"),
+        fellow_task_id: row.get("fellow_task_id"),
         approval,
     }))
 }
@@ -1169,7 +1283,7 @@ pub async fn list(db: &PgPool, account: Uuid, search: &str) -> Result<Vec<Summar
                 EXISTS (SELECT 1 FROM core.turn t JOIN core.ask a ON a.turn_id = t.id WHERE t.chat_id = c.id AND t.status = 'waiting'
                         AND a.answered_at IS NULL AND a.closed_at IS NULL AND a.expires_at > now()) AS asking
          FROM core.chat c
-         WHERE c.account_id = $1 AND c.archived_at IS NULL
+         WHERE c.account_id = $1 AND c.archived_at IS NULL AND c.kind = 'session'
            AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS word
                            WHERE c.title NOT ILIKE word AND NOT EXISTS (
                                SELECT 1 FROM core.turn t JOIN core.message m ON m.turn_id = t.id
@@ -1288,7 +1402,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
             let body: Value = row.get("body");
             let turn: Uuid = row.get("turn_id");
             let role = body["role"].as_str()?;
-            if role == "tool" {
+            if role == "tool" || (role == "user" && body["tara_fellow_update_note"].as_bool() == Some(true)) {
                 return None;
             }
             // Text is a string on plain messages and text parts on ones with images.
@@ -1305,6 +1419,9 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
                 "tools": tools, "at": row.get::<String, _>("at")});
             if role == "assistant" {
                 message["model"] = json!(row.get::<String, _>("model"));
+                if let Some(update) = body["tara_fellow_update"].as_object() {
+                    message["fellowUpdate"] = Value::Object(update.clone());
+                }
                 if let Some(reasoning) = body["tara_reasoning"].as_str() {
                     message["reasoning"] = json!(reasoning);
                 }
@@ -1422,7 +1539,7 @@ pub async fn rename(db: &PgPool, account: Uuid, chat: Uuid, name: &str) -> Resul
     if name.is_empty() || name.chars().count() > 160 || name.contains('\0') {
         return Err(bad("A title has 1 to 160 characters"));
     }
-    let done = sqlx::query("UPDATE core.chat SET title = $3 WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
+    let done = sqlx::query("UPDATE core.chat SET title = $3 WHERE id = $1 AND account_id = $2 AND archived_at IS NULL AND kind = 'session'")
         .bind(chat)
         .bind(account)
         .bind(name)
@@ -1470,7 +1587,14 @@ pub async fn save_orbit(db: &PgPool, account: Uuid, chat: Uuid, view: &Value) ->
 /// Takes a chat off the person's list and stops its replies. Nothing is deleted.
 pub async fn archive(db: &PgPool, account: Uuid, chat: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
-    owned(&mut tx, account, chat).await?;
+    let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
+        .bind(chat)
+        .bind(account)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if kind.as_deref() != Some("session") {
+        return Err(missing());
+    }
     sqlx::query("UPDATE core.chat SET archived_at = now() WHERE id = $1")
         .bind(chat)
         .execute(&mut *tx)
@@ -1671,5 +1795,74 @@ mod tests {
         assert_eq!(title("  why is the sky blue??  "), "Why is the sky blue");
         assert_eq!(title("???"), "New session");
         assert!(title(&"word ".repeat(40)).chars().count() <= 61);
+    }
+
+    #[tokio::test]
+    async fn a_finished_task_run_posts_one_channel_update() {
+        let Some(db) = tara_db::testing::fresh_pool().await else { return };
+        let account = Uuid::new_v4();
+        let fellow = Uuid::new_v4();
+        let task = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        sqlx::query("INSERT INTO core.account (id) VALUES ($1)")
+            .bind(account)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.fellow (id, account_id, name, brief, model, schedule) VALUES ($1, $2, 'Tara', 'Brief', 'test', 'null'::jsonb)")
+            .bind(fellow)
+            .bind(account)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.chat (id, account_id, title, kind) VALUES ($1, $2, 'Tara', 'fellow')")
+            .bind(fellow)
+            .bind(account)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id) VALUES ($1, $2, 'Task', 'fellow_task', $3)")
+            .bind(session)
+            .bind(account)
+            .bind(task)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.fellow_task (id, fellow_id, account_id, chat_id, brief, schedule, runs) VALUES ($1, $2, $3, $4, 'Check the news', '{\"rule\":{\"kind\":\"every\",\"seconds\":300}}'::jsonb, 3)")
+            .bind(task)
+            .bind(fellow)
+            .bind(account)
+            .bind(session)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.turn (id, chat_id, account_id, model, status, fellow_task_id) VALUES ($1, $2, $3, 'test', 'done', $4)")
+            .bind(run)
+            .bind(session)
+            .bind(account)
+            .bind(task)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.message (turn_id, body) VALUES ($1, $2)")
+            .bind(run)
+            .bind(json!({"role": "assistant", "content": "Run 3: one short update."}))
+            .execute(&db)
+            .await
+            .unwrap();
+
+        let first = post_fellow_update(&db, account, run).await.unwrap();
+        assert!(first.is_some());
+        let second = post_fellow_update(&db, account, run).await.unwrap();
+        assert!(second.is_none(), "a retry does not post the same run twice");
+
+        let view = read(&db, account, fellow).await.unwrap();
+        let messages = view["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["text"], "Run 3: one short update.");
+        assert_eq!(messages[0]["fellowUpdate"]["taskId"], task.to_string());
+        assert_eq!(messages[0]["fellowUpdate"]["run"], 3);
+        assert_eq!(messages[0]["fellowUpdate"]["sessionId"], session.to_string());
     }
 }

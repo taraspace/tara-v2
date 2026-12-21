@@ -79,7 +79,8 @@ async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
         .tools
         .brief()
         .map_or(0, |brief| context::tokens(&[json!({"role": "system", "content": brief})]));
-    let offered = worker::tools_offered(chat, claimed);
+    let messages = claimed.messages(&chat.db).await?;
+    let offered = worker::tools_offered(chat, claimed, &messages).await;
     let (earlier, current, tools) = (context::tokens(&found.earlier), context::tokens(&found.current), context::tokens(&offered));
     let total_turns = claimed.turns_upto(&chat.db, i64::MAX).await?;
     let out_of_context = match found.left_out {
@@ -109,7 +110,8 @@ async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
             "olderStepsSummarisedUpTo": turn_digest.map(|(upto, _)| upto),
         },
         "notes": "Sizes are estimated from bytes (about 3 per token), not counted by the model's provider. Tool definitions \
-                  are sent on every step on top of the history. Turns not sent whole are still saved: read them with context_recall.",
+                  are sent on every step on top of the history; only the core tools and those loaded for this reply are \
+                  counted, while search_tools can find more. Turns not sent whole are still saved: read them with context_recall.",
     }))
 }
 

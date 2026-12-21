@@ -39,7 +39,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
   }, [refresh]);
 
   const onNewScreen = pathname === "/chat";
-  const activeId = /^\/chat\/([^/]+)/.exec(pathname)?.[1] ?? (onNewScreen ? startedChatId ?? undefined : undefined);
+  const activeId = /^\/(?:chat|fellows)\/([^/]+)/.exec(pathname)?.[1] ?? (onNewScreen ? startedChatId ?? undefined : undefined);
   useEffect(() => {
     if (!onNewScreen && startedChatId) setStartedChat(null);
   }, [onNewScreen, startedChatId, setStartedChat]);
@@ -48,8 +48,6 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.code !== "KeyB") return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest("input, textarea, [contenteditable=true]")) return;
       event.preventDefault();
       const now = getAppearanceSnapshot();
       const at = BACKDROP_OPTIONS.findIndex((option) => option.id === now.backdrop);
@@ -75,7 +73,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
 
   return <SidebarProvider open={!guest && sidebarOpen} onOpenChange={setSidebarOpen} className="h-dvh min-h-0 overflow-hidden bg-background text-foreground">
     {/* A column of its own, like shadcn: opening it moves the chat and Orbit over, nothing is covered. */}
-    {guest ? null : <Sidebar variant="sidebar" collapsible="offcanvas" className="border-sidebar-border bg-sidebar">
+    {guest ? null : <Sidebar variant="sidebar" collapsible="offcanvas" className="border-sidebar-border">
       <WorkspaceSidebar
         activeId={activeId}
         showNewChat={!onNewScreen || Boolean(startedChatId)}

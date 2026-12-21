@@ -75,7 +75,7 @@ jobs:
           printf '%s\n' "$files"
           hit() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
           # Each image and what it is built from (its Dockerfile copies these).
-          core='^(Cargo\.(toml|lock)|rustfmt\.toml|crates/|services/core/|services/api/drizzle/|config/|packages/sdk/src/thread-style\.json|deploy/core\.Dockerfile)'
+          core='^(Cargo\.(toml|lock)|rustfmt\.toml|crates/|services/core/|services/api/drizzle/|config/|packages/sdk/src/thread-style\.json|deploy/core\.Dockerfile|pentool/)'
           api='^(services/api/|packages/|package\.json|bun\.lock|deploy/api\.Dockerfile)'
           web='^(apps/web/|packages/|package\.json|bun\.lock|deploy/web\.Dockerfile)'
           hq='^(apps/hq/|packages/|package\.json|bun\.lock|deploy/web\.Dockerfile)'
@@ -226,3 +226,6 @@ jobs:
             sleep 5
           done
           echo "the site did not answer (core: $core)" && exit 1
+      - name: Check pentool in the live core container
+        run: |
+          ssh -i ~/.ssh/deploy "$TARGET" 'cd /opt/tara && docker compose -p tara-$(cat live) -f app.yml --env-file .env exec -T core sh -c "pentool --version && pentool new /tmp/tara-pentool-check.pen --width 16 --height 16 && pentool export /tmp/tara-pentool-check.pen /tmp/tara-pentool-check.png && rm -f /tmp/tara-pentool-check.pen /tmp/tara-pentool-check.png"'

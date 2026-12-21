@@ -42,7 +42,7 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
     <SidebarContent className="gap-0 px-3 py-1">
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
         <ScrollArea className="-mr-3 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>
-          {signedIn ? <FellowList activeId={activeId} onNavigate={navigate} /> : null}
+          {signedIn ? <FellowList activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
           {signedIn ? <SessionList activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
         </ScrollArea>
       </nav>

@@ -5,7 +5,7 @@
  *
  * Never hidden by any style: the words, pictures, artifacts, questions and approvals, and errors.
  */
-import type { ChatMessage, ChatToolCall, ChatView } from "./chat";
+import type { ChatAsk, ChatMessage, ChatToolCall, ChatTurn, ChatView } from "./chat";
 import spec from "./thread-style.json";
 
 export type ThreadStyle = {
@@ -111,6 +111,20 @@ export function replyParts(view: Pick<ChatView, "messages" | "turns">, at: numbe
     }
   }
   return parts;
+}
+
+/**
+ * The questions, approvals and device calls that belong to one assistant message. They stay at the step whose tool
+ * call asked for them, instead of being pulled to the last message of the turn as later thinking steps arrive.
+ * An ask with no matching call (an older reply) still falls back to the turn's last assistant message so it is never lost.
+ */
+export function asksForMessage(message: ChatMessage, messages: ChatMessage[], turn: ChatTurn | undefined): ChatAsk[] {
+  if (!turn || message.role !== "assistant") return [];
+  const replies = messages.filter((other) => other.turn === message.turn && other.role === "assistant");
+  const own = new Set((message.calls ?? []).map((call) => call.id));
+  const placed = new Set(replies.flatMap((other) => (other.calls ?? []).map((call) => call.id)));
+  const last = replies.at(-1) === message;
+  return (turn.asks ?? []).filter((ask) => own.has(ask.call) || (last && !placed.has(ask.call)));
 }
 
 /** A reply while it is being made, as the stream has delivered it so far. */

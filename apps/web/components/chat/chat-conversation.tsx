@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, FileText, Orbit, Play, Square, X } from "lucide-react";
-import { isOpen, liveParts, replyParts, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, isOpen, liveParts, parseScheduledRun, replyParts, type ThreadStyle } from "@tara/sdk";
 
 import { GoogleButton } from "@/components/account/google-button";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@tara/ui/chat/conversation";
@@ -17,6 +17,8 @@ import { ChatHeaderActions } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
 import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
+import { FellowUpdateCard } from "@/components/chat/fellow-update";
+import { ScheduledRunCard } from "@/components/chat/scheduled-run";
 import { ModelPicker } from "@/components/chat/model-picker";
 import { SignInCard } from "@/components/chat/sign-in-card";
 import { Bubble, LiveReply, THREAD_CONTINUES, THREAD_SPACING, THREAD_WIDTH, ThreadMessage } from "@tara/ui/chat/thread-message";
@@ -69,7 +71,7 @@ export function ConversationSkeleton() {
 }
 
 /** One conversation. Without a `sessionId` it is the new-chat screen, and the first message makes the session. */
-export function ChatConversation({ sessionId, initialPrompt = "" }: { sessionId?: string; initialPrompt?: string }) {
+export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = false, placeholder, refreshKey = 0, onOpenSession }: { sessionId?: string; initialPrompt?: string; hideHeader?: boolean; placeholder?: string; refreshKey?: number; onOpenSession?: (sessionId: string, title: string) => void }) {
   const sidebar = useSidebar();
   const look = useChatStyle();
   const viewer = useWorkspaceStore((state) => state.viewer);
@@ -86,7 +88,7 @@ export function ChatConversation({ sessionId, initialPrompt = "" }: { sessionId?
   const guest = viewer.status === "guest";
   useEffect(() => {
     if (id && signedIn) return open(id);
-  }, [id, signedIn, open]);
+  }, [id, signedIn, open, refreshKey]);
   const [unsent, setUnsent] = useState<string>();
   const error = useWorkspaceStore((state) => (id ? state.errors[id] : undefined));
   const [input, setInput] = useState(initialPrompt);
@@ -306,7 +308,7 @@ ${said.text}` : said.text));
           submit();
         }}
         aria-label="Message"
-        placeholder="What are you exploring?"
+        placeholder={placeholder ?? "What are you exploring?"}
         enterKeyHint="enter"
         autoComplete="off"
         rows={1}
@@ -365,12 +367,16 @@ ${said.text}` : said.text));
             {chat?.messages.map((message, at) => {
               const turn = chat.turns.find((other) => other.id === message.turn);
               const parts = replyParts(chat, at, look);
-              // What a reply asked sits after what it has said so far.
-              const asks = chat.messages[at + 1]?.turn === message.turn ? [] : turn?.asks ?? [];
+              // A question or approval stays at the step that asked it, not at the end of the turn.
+              const asks = asksForMessage(message, chat.messages, turn);
+              const scheduled = message.role === "user" ? parseScheduledRun(message.text) : null;
+              const fellowUpdate = message.role === "assistant" ? message.fellowUpdate : undefined;
               // The words just sent are shown before the server has numbered them, so they are known by their turn.
               // That keeps the bubble in place when the server's copy arrives.
               return <Fragment key={message.role === "user" ? message.turn : message.id}>
-                <ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={message.role === "assistant" && chat.messages[at - 1]?.role === "assistant" && chat.messages[at - 1].turn === message.turn}>
+                {fellowUpdate
+                  ? <FellowUpdateCard update={fellowUpdate} at={message.at} text={message.text} showTime={look.time} onOpen={onOpenSession} />
+                  : scheduled ? <ScheduledRunCard run={scheduled} at={message.at} showTime={look.time} /> : <ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={message.role === "assistant" && chat.messages[at - 1]?.role === "assistant" && chat.messages[at - 1].turn === message.turn}>
                 {message.role === "assistant" && message.artifacts?.map((artifact) => <button
                   key={artifact.id}
                   type="button"
@@ -387,7 +393,7 @@ ${said.text}` : said.text));
                   ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
                 {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}
                 {asks.map((ask) => <AskCard key={ask.call} ask={ask} onReply={(reply) => answer(chat.id, message.turn, ask.call, reply)} />)}
-                </ThreadMessage>
+                </ThreadMessage>}
               </Fragment>;
             })}
             <div className={`flex flex-col gap-2 empty:hidden ${chat?.messages.at(-1)?.role === "assistant" && working ? THREAD_CONTINUES[look.spacing] : ""}`}>
@@ -405,7 +411,7 @@ ${said.text}` : said.text));
   }
 
   return <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-    {header}
+    {hideHeader ? null : header}
     {main}
     {login}
   </div>;

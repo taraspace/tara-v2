@@ -416,6 +416,9 @@ html[data-chat-backdrop="dawn"][data-chat-surface="glass"] [data-slot="sidebar-w
 html[data-chat-backdrop="ocean"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="ocean"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #0b3a66, #0f7a8f 60%, #22b8b0); }
 html[data-chat-backdrop="forest"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="forest"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #0f3d2a, #2d7a3d 60%, #7aa63d); }
 html[data-chat-backdrop="dusk"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="dusk"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background-image: linear-gradient(135deg, #2a1650, #6a2f8f 60%, #c2478f); }
+html[data-chat-surface="glass"] [data-slot="sidebar-container"], html[data-chat-surface="clear"] [data-slot="sidebar-container"] {
+  background-color: transparent !important;
+}
 html[data-chat-surface="glass"] [data-slot="sidebar-inner"], html[data-chat-surface="clear"] [data-slot="sidebar-inner"],
 html[data-chat-surface="glass"] [data-slot="sidebar-inset"], html[data-chat-surface="clear"] [data-slot="sidebar-inset"] {
   background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent);
@@ -443,7 +446,7 @@ aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="o
 aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="frosted"] [data-slot="orbit-bar"] { background-color: color-mix(in oklab, var(--background) 40%, transparent) !important; }
 aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="orbit-bar"] { background-color: color-mix(in oklab, var(--background) 0%, transparent) !important; border-color: color-mix(in oklab, var(--foreground) 14%, transparent) !important; box-shadow: none !important; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 /* With a glass or clear chat surface, Orbit (home and open apps) shares the chat's backdrop instead of painting its own solid colour. */
-html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] { background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent) !important; -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] { background-color: transparent !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html[data-chat-surface="glass"] aside[aria-label="Orbit"] [class*="orbit-wallpaper-"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] [class*="orbit-wallpaper-"] { opacity: 0.35; }
 /* Message box (Settings → Appearance → Message box) */
 html[data-composer-style="solid"] [data-composer] { background-color: var(--card) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -470,4 +473,4 @@ html[data-chat-backdrop="ember"][data-chat-surface="glass"] [data-slot="sidebar-
 html[data-chat-backdrop="mesh"][data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html[data-chat-backdrop="mesh"][data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { background: radial-gradient(at 15% 20%,#5b3df5,transparent 50%),radial-gradient(at 85% 25%,#f5538d,transparent 50%),radial-gradient(at 50% 90%,#19c2b4,transparent 50%),#0b0a1a; background-attachment: fixed; }
 /* Hidden Orbit (the narrow rail): one card, not a card with a second outlined bar inside it, and the same glass as the rest. */
 html[data-chat-layout="floating"] aside[aria-label="Orbit rail"] [data-slot="orbit-bar"] { border: 0 !important; background: transparent !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-html[data-chat-surface="glass"] aside[aria-label="Orbit rail"], html[data-chat-surface="clear"] aside[aria-label="Orbit rail"] { background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent) !important; -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); }
+html[data-chat-surface="glass"] aside[aria-label="Orbit rail"], html[data-chat-surface="clear"] aside[aria-label="Orbit rail"] { background-color: transparent !important; -webkit-backdrop-filter: none; backdrop-filter: none; }

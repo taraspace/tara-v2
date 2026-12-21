@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_THREAD_STYLE, THREAD_STYLE_FIELDS, THREAD_STYLE_PRESETS, liveParts, presetOf, replyParts, threadStyle, type ChatView, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, DEFAULT_THREAD_STYLE, THREAD_STYLE_FIELDS, THREAD_STYLE_PRESETS, liveParts, presetOf, replyParts, threadStyle, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { createChatStyleStore } from "@/stores/chat-style-store";
 
@@ -44,6 +44,27 @@ describe("the shared chat style", () => {
     const quiet = style({ reasoning: "off", tools: "off", agents: false, copy: false, speak: false });
     for (let at = 0; at < view.messages.length; at += 1) expect(replyParts(view, at, quiet)).toEqual({ agents: false, meta: [], copy: false, speak: false });
     expect(replyParts(view, 0, style({ time: true })).meta).toHaveLength(1);
+  });
+
+  test("questions and approvals stay at the message whose call asked for them", () => {
+    const withAsks: Pick<ChatView, "messages" | "turns"> = {
+      messages: [
+        { id: "u", turn: "t", role: "user", text: "do it", tools: [], at: "" },
+        { id: "a", turn: "t", role: "assistant", text: "", tools: ["add_fellow_task"], at: "", calls: [{ id: "c1", name: "add_fellow_task", arguments: "{}" }] },
+        { id: "b", turn: "t", role: "assistant", text: "Done", tools: [], at: "", calls: [] },
+      ],
+      turns: [{
+        id: "t", status: "done", error: null, agents: [], model: "m", effort: null, created_at: "", finished_at: null,
+        asks: [
+          { call: "c1", state: "allowed", kind: "approval", tool: "add_fellow_task", arguments: {} },
+          { call: "legacy", state: "answered", kind: "question", question: "Old ask?", options: [] },
+        ],
+      }],
+    };
+    expect(asksForMessage(withAsks.messages[0], withAsks.messages, withAsks.turns[0])).toEqual([]);
+    expect(asksForMessage(withAsks.messages[1], withAsks.messages, withAsks.turns[0]).map((ask) => ask.call)).toEqual(["c1"]);
+    // An ask with no matching call stays on the last assistant message rather than disappearing.
+    expect(asksForMessage(withAsks.messages[2], withAsks.messages, withAsks.turns[0]).map((ask) => ask.call)).toEqual(["legacy"]);
   });
 
   test("a change shows at once, is saved in order, and a slow read does not undo it", async () => {

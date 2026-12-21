@@ -9,6 +9,9 @@ Thanks for wanting to help. Tara is source-available under the [Elastic License 
 - **Anything bigger** (a new feature, a new crate, a change to money, keys or the model gateway): open an issue first and wait for a
   reply, so you do not spend days on something we cannot take.
 - **Security problems:** do not open an issue. Follow [SECURITY.md](SECURITY.md).
+- **Building an Orbit app:** read [docs/building-an-orbit-app.md](docs/building-an-orbit-app.md) for the
+  scaffold, checks and review rules, and [docs/orbit-app-contributions.md](docs/orbit-app-contributions.md)
+  for the platform direction.
 - The public docs under `apps/web/content/docs/` are drafts and may be wrong. The code is the truth.
 
 ## The CLA

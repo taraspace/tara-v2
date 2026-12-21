@@ -32,6 +32,8 @@ export type ChatUsage = {
   total_tokens?: number;
   prompt_tokens_details?: { cached_tokens?: number };
 };
+/** The small note a finished Fellow task run posts to the Fellow channel. */
+export type FellowTaskUpdate = { taskId: string; task: string; run: number; sessionId: string; turnId: string };
 export type ChatMessage = {
   id: string;
   turn: string;
@@ -40,6 +42,8 @@ export type ChatMessage = {
   tools: string[];
   images?: string[];
   artifacts?: ChatArtifact[];
+  /** Set on an assistant message the core posted in a Fellow channel after a task run finished. */
+  fellowUpdate?: FellowTaskUpdate;
   /** ISO time it was saved. */
   at: string;
   // The rest is on replies only, and absent where the model or an older reply did not give it.
@@ -94,6 +98,16 @@ export type ChatTurn = {
   finished_at: string | null;
 };
 export type ChatView = { id: string; title: string; messages: ChatMessage[]; turns: ChatTurn[] };
+/** A message the Fellow clock sent, not a person. */
+export type ScheduledRun = { fellow: string; run: number; task: string };
+const SCHEDULED_RUN = /^\[Scheduled run of your fellow "(.*?)", started by the clock, not by a person\. Anything you post is from an AI\. Nobody can answer questions in this run\. Task run number (\d+)\.\]\r?\n\r?\n([\s\S]*)$/;
+/** Reads the clock's opening line so a screen can show a task card instead of the raw prompt. */
+export function parseScheduledRun(text: string): ScheduledRun | null {
+  const match = SCHEDULED_RUN.exec(text);
+  if (!match) return null;
+  const run = Number(match[2]);
+  return Number.isSafeInteger(run) ? { fellow: match[1], run, task: match[3] } : null;
+}
 export type ChatEvent =
   | { type: "reasoning"; text: string }
   | { type: "text"; text: string }

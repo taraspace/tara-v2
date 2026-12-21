@@ -105,6 +105,7 @@ impl Tools for Look {
             input_schema: json!({"type": "object"}),
             repeatable: true,
             ask_first: false,
+            area: "test".into(),
         }]
     }
     fn call<'a>(&'a self, _account: Uuid, _name: &'a str, arguments: Value, _once: &'a str) -> ToolFuture<'a> {

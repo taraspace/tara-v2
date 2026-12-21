@@ -17,6 +17,7 @@ mod routes;
 mod selfview;
 mod store;
 mod style;
+mod tool_catalog;
 mod upstream;
 mod worker;
 
@@ -47,7 +48,7 @@ pub use brainnote::{note as brain_note, watch as brain_watch};
 pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
-pub use store::{Sent, send as send_message, set_pinned};
+pub use store::{FellowSession, Sent, send as send_message, set_pinned};
 pub use worker::work;
 
 /// A tool the model may call.
@@ -60,6 +61,8 @@ pub struct ToolSpec {
     pub repeatable: bool,
     /// The person must say yes to each call before it runs.
     pub ask_first: bool,
+    /// The app or area this tool belongs to, used for grouping and searching the catalog (for example `calendar`).
+    pub area: String,
 }
 
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
@@ -67,6 +70,11 @@ pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + S
 /// Where tool calls go. `once` is the same for every try of the same call, so a tool can ignore a repeat.
 pub trait Tools: Send + Sync {
     fn list(&self) -> Vec<ToolSpec>;
+    /// Names always offered before searching. `None` offers every listed tool, as before; `Some` turns on
+    /// progressive tool loading: only these tools are sent at first, plus `search_tools` and `load_tools`.
+    fn pinned(&self) -> Option<Vec<String>> {
+        None
+    }
     fn call<'a>(&'a self, account: Uuid, name: &'a str, arguments: Value, once: &'a str) -> ToolFuture<'a>;
     /// What the model is told before a chat's messages: how to work with these tools.
     fn brief(&self) -> Option<String> {
@@ -115,6 +123,8 @@ pub struct Chat {
     pub auth: Auth,
     pub gateway: Arc<Gateway>,
     pub live: Live,
+    /// Live pings for open screens, such as a Fellow channel after a task run posts an update.
+    pub realtime: tara_realtime::Realtime,
     pub tools: Arc<dyn Tools>,
     pub limits: Limits,
     /// Where Tara Gateway answers; `None` reads `GATEWAY_URL` (else this core). Tests set their own.
@@ -131,6 +141,7 @@ impl Chat {
             auth,
             gateway,
             live,
+            realtime: tara_realtime::Realtime::off(),
             tools,
             limits,
             gateway_url: None,
@@ -142,6 +153,12 @@ impl Chat {
     /// Sends model calls to this Tara Gateway instead of `GATEWAY_URL`.
     pub fn with_gateway_url(mut self, url: impl Into<String>) -> Self {
         self.gateway_url = Some(url.into().trim_end_matches('/').to_owned());
+        self
+    }
+
+    /// Lets workers ping open screens through Redis when a background task posts an update.
+    pub fn with_realtime(mut self, realtime: tara_realtime::Realtime) -> Self {
+        self.realtime = realtime;
         self
     }
 

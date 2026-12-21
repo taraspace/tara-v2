@@ -25,6 +25,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 tracing = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 
+tara-app-kit = { path = "crates/app-kit" }
 tara-argus = { path = "crates/argus" }
 tara-artifacts = { path = "crates/artifacts" }
 tara-auth = { path = "crates/auth" }
@@ -38,6 +39,7 @@ tara-crafts = { path = "crates/crafts" }
 tara-nexteditor = { path = "crates/nexteditor" }
 tara-swarm = { path = "crates/swarm" }
 tara-brain = { path = "crates/brain" }
+tara-factory = { path = "crates/factory" }
 tara-fellows = { path = "crates/fellows" }
 tara-notes = { path = "crates/notes" }
 tara-skills = { path = "crates/skills" }
