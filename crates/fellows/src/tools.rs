@@ -226,7 +226,7 @@ struct Pick {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TaskInput {
     brief: String,
     schedule: Schedule,
@@ -245,4 +245,26 @@ struct Add {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StopTask {
     task_id: Uuid,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_input_accepts_the_documented_camel_case_session_mode() {
+        let input: TaskInput = serde_json::from_value(json!({
+            "brief": "Check the news",
+            "schedule": {"rule": {"kind": "every", "seconds": 300}},
+            "sessionMode": "continuous"
+        }))
+        .unwrap();
+        assert_eq!(input.session_mode, SessionMode::Continuous);
+        let input: TaskInput = serde_json::from_value(json!({
+            "brief": "Check the news",
+            "schedule": {"rule": {"kind": "every", "seconds": 300}}
+        }))
+        .unwrap();
+        assert_eq!(input.session_mode, SessionMode::Fresh);
+    }
 }
