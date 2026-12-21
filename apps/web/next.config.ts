@@ -68,7 +68,11 @@ const nextConfig: NextConfig = {
       { source: "/.well-known/openid-configuration/api/auth", destination: `${api}/.well-known/openid-configuration/api/auth` },
       { source: "/v1/:path(models|wallet|keys|chat/completions|embeddings|rerank|images|attachments|audio/speech|search)", destination: `${core}/v1/:path` },
       { source: "/gateway/v1/:path*", destination: `${core}/gateway/v1/:path*` },
-      { source: "/v1/attachments/:path*", destination: `${core}/v1/attachments/:path*` },
+      // Big files: only the core's own /v1/attachments routes go to the core. Chat pictures live at
+      // /v1/attachments/chat/{account}/{id} and belong to the API (the catch-all at the bottom).
+      { source: "/v1/attachments", destination: `${core}/v1/attachments` },
+      { source: "/v1/attachments/:id/done", destination: `${core}/v1/attachments/:id/done` },
+      { source: "/v1/attachments/:id/data", destination: `${core}/v1/attachments/:id/data` },
       { source: "/v1/keys/:id", destination: `${core}/v1/keys/:id` },
       { source: "/v1/chats", destination: `${core}/v1/chats` },
       { source: "/v1/chat-style", destination: `${core}/v1/chat-style` },

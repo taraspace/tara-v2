@@ -27,7 +27,7 @@ use tara_spaces::Spaces;
 use uuid::Uuid;
 
 /// The model a picture is made with; its price is in `config/routes.json`.
-pub const MODEL: &str = "gemini-3.1-flash-lite-image";
+pub const MODEL: &str = "gemini-flash-lite-image";
 pub const ASPECTS: [&str; 7] = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"];
 const MAX_PICTURE: usize = 8 * 1024 * 1024;
 
@@ -220,7 +220,7 @@ fn plan(edit: &Edit) -> Result<(&'static str, Value, String)> {
     Ok(match edit.tool.as_str() {
         "prompt" => {
             let prompt = text(&edit.prompt, "The change", 3, 2000)?;
-            ("gemini-3.1-flash-lite-image", json!({"prompt": prompt, "image": image}), prompt)
+            ("gemini-flash-lite-image", json!({"prompt": prompt, "image": image}), prompt)
         }
         "inpaint" => {
             let prompt = text(&edit.prompt, "The change", 3, 2000)?;
