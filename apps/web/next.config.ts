@@ -82,6 +82,11 @@ const nextConfig: NextConfig = {
       { source: "/v1/turns/:path*", destination: `${core}/v1/turns/:path*` },
       { source: "/v1/artifacts", destination: `${core}/v1/artifacts` },
       { source: "/v1/artifacts/:path*", destination: `${core}/v1/artifacts/:path*` },
+      { source: "/v1/promotions", destination: `${core}/v1/promotions` },
+      { source: "/v1/promotions/:path*", destination: `${core}/v1/promotions/:path*` },
+      // Buying credit with Polar: config and checkout (signed in) and the public webhook.
+      { source: "/v1/payments/polar", destination: `${core}/v1/payments/polar` },
+      { source: "/v1/payments/polar/:path*", destination: `${core}/v1/payments/polar/:path*` },
       { source: "/v1/sandboxes", destination: `${core}/v1/sandboxes` },
       { source: "/v1/sandboxes/:path*", destination: `${core}/v1/sandboxes/:path*` },
       { source: "/v1/live", destination: `${core}/v1/live` },
