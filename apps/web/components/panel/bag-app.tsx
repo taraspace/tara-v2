@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { SignedIn } from "@/components/account/signed-in";
+import { BuyCredit } from "@/components/buy-credit";
 import { Button } from "@tara/ui/ui/button";
-import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { artifactsClient } from "@/lib/artifacts/client";
-import { coreApi, dollars, type Balance, type PolarConfig, type Promotion } from "@/lib/core";
+import { coreApi, dollars, type Balance, type Promotion } from "@/lib/core";
 import { usePanelStore } from "@/stores/panel-store";
 
 const days = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -28,9 +28,6 @@ function Contents() {
   const [balance, setBalance] = useState<Balance>();
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>();
   const [promotions, setPromotions] = useState<Promotion[]>([]);
-  const [polar, setPolar] = useState<PolarConfig>();
-  const [units, setUnits] = useState("10");
-  const [buying, setBuying] = useState(false);
   const [claiming, setClaiming] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const looking = active === "bag";
@@ -39,8 +36,8 @@ function Contents() {
   useEffect(() => {
     if (!looking) return;
     let stale = false;
-    Promise.all([coreApi().wallet(), artifactsClient.list(), coreApi().promotions().catch(() => []), coreApi().polarConfig().catch(() => undefined)]).then(
-      ([wallet, list, offers, polarConfig]) => { if (!stale) { setBalance(wallet); setArtifacts(list); setPromotions(offers); setPolar(polarConfig); setProblem(null); } },
+    Promise.all([coreApi().wallet(), artifactsClient.list(), coreApi().promotions().catch(() => [])]).then(
+      ([wallet, list, offers]) => { if (!stale) { setBalance(wallet); setArtifacts(list); setPromotions(offers); setProblem(null); } },
       (failure) => { if (!stale) setProblem(errorText(failure)); },
     );
     return () => { stale = true; };
@@ -59,40 +56,7 @@ function Contents() {
         </dl>
         <Button variant="link" size="xs" className="px-0" nativeButton={false} render={<Link href="/settings/usage" />}>Usage in Settings</Button>
       </section>
-      {polar?.enabled ? <section aria-label="Buy credit" className="space-y-2">
-        <h2 className="text-sm font-medium">Buy credit</h2>
-        <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-          <label className="block space-y-1 text-xs text-muted-foreground" htmlFor="buy-credit-units">
-            Amount in dollars (${polar.min_units} to ${polar.max_units})
-            <Input
-              id="buy-credit-units"
-              type="number"
-              min={polar.min_units}
-              max={polar.max_units}
-              step="1"
-              value={units}
-              onChange={(event) => setUnits(event.target.value)}
-              className="mt-1"
-            />
-          </label>
-          <p className="text-xs text-muted-foreground">$1 buys $1 of Tara credit, paid securely through Polar.</p>
-          <Button variant="accent" size="sm" className="min-h-10" disabled={buying} onClick={async () => {
-            const amount = Number(units);
-            if (!Number.isInteger(amount) || amount < polar.min_units || amount > polar.max_units) {
-              setProblem(`Choose a whole dollar amount from $${polar.min_units} to $${polar.max_units}.`);
-              return;
-            }
-            setBuying(true);
-            try {
-              const checkout = await coreApi().buyCredit(amount);
-              window.location.assign(checkout.url);
-            } catch (failure) {
-              setProblem(errorText(failure));
-              setBuying(false);
-            }
-          }}>{buying ? "Opening checkout…" : `Buy ${dollars((Number.isInteger(Number(units)) ? Number(units) : 0) * polar.tara_units_per_unit)} credit`}</Button>
-        </div>
-      </section> : null}
+      <BuyCredit />
       {promotions.length ? <section aria-label="Offers" className="space-y-2">
         <h2 className="text-sm font-medium">Offers</h2>
         <ul className="space-y-2">

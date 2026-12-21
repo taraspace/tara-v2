@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { BuyCredit } from "@/components/buy-credit";
 import { SectionHeading } from "@/components/settings/section-heading";
 import { errorText } from "@/lib/api";
 import { coreApi, dollars, type Balance } from "@/lib/core";
@@ -47,6 +48,7 @@ export function UsageSection() {
         <span className="text-sm font-medium whitespace-nowrap tabular-nums">{row.value ?? "-"}</span>
       </li>)}
     </ul>
+    <BuyCredit />
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </section>;
 }
