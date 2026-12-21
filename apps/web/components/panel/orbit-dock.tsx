@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowLeftRight, ChevronDown, Ellipsis, House, LayoutGrid, MessageSquare, Orbit, PanelLeftClose, PanelRightClose, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, ChevronDown, Ellipsis, House, MessageSquare, Orbit, PanelLeftClose, PanelRightClose, Plus, X } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
@@ -133,7 +133,6 @@ type TabsProps = DockProps & {
   chat?: ChatToggle;
   /** A new tab: the home screen (search first when that layout is chosen). */
   onNewTab: () => void;
-  onBrowse: () => void;
   /** Where an app at its root puts its own menu when its header row is hidden in tabs layout. */
   setTopSlot: (slot: HTMLDivElement | null) => void;
   /** Across the top or along the bottom of Orbit. */
@@ -141,25 +140,28 @@ type TabsProps = DockProps & {
 };
 
 /** Wide screens, tabs layout: Orbit home, the open apps as horizontal tabs, adding another, and the options. */
-export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onCloseAll, onNewTab, onBrowse, setTopSlot, position, side, onSwap, onHide, chat }: TabsProps) {
+export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onCloseAll, onNewTab, setTopSlot, position, side, onSwap, onHide, chat }: TabsProps) {
   const Hide = side === "right" ? PanelRightClose : PanelLeftClose;
   const prefs = useOrbitPrefs();
   const bar = barLook(prefs.corners, !active && prefs.wallpaper !== "none");
   const quiet = "grid size-8 shrink-0 place-items-center rounded-lg bg-transparent text-foreground/75 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
-  return <nav data-slot="orbit-bar" aria-label="Orbit tabs" style={bar.style} className={`hidden h-10 shrink-0 items-center gap-1 ${bar.glass ? "bg-background/40 backdrop-blur-md" : "bg-background"} px-1.5 lg:flex ${bar.floating ? "m-1.5 border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
+  const shownTab = useRef<HTMLDivElement>(null);
+  useEffect(() => { shownTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, tabs.length]);
+  return <div className={`@container hidden shrink-0 lg:block ${bar.floating ? "m-1.5" : ""}`}>
+  <nav data-slot="orbit-bar" aria-label="Orbit tabs" style={bar.style} className={`flex h-10 w-full items-center gap-1 ${bar.glass ? "bg-background/40 backdrop-blur-md" : "bg-background"} px-1.5 ${bar.floating ? "border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
     {chat ? <ChatButton chat={chat} className={`${quiet} bg-transparent`} icon="size-4" /> : null}
     <button type="button" aria-label="Orbit home" title="Orbit home" aria-current={!active ? "page" : undefined} onClick={onHome} className={`${quiet} ${!active ? "text-foreground" : ""}`}>
       <House className="size-4" aria-hidden="true" />
     </button>
-    <div role="tablist" aria-label="Open apps" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+    <div role="tablist" aria-label="Open apps" className="orbit-tabs-list flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
       {tabs.map((app) => {
         const { name, icon: Icon } = ORBIT_APPS[app];
         const fresh = app === "artifacts" && unseen;
         const shown = active === app;
-        return <div key={app} role="presentation" className={`group flex h-8 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground/80"}`}>
+        return <div key={app} ref={shown ? shownTab : undefined} role="presentation" className={`group flex h-8 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground/80"}`}>
           <button type="button" role="tab" aria-selected={shown} aria-label={fresh ? `${name}, something new` : name} title={name} onClick={() => onLaunch(app)} className="flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <span className={`orbit-icon orbit-icon-${app} grid size-4 shrink-0 place-items-center transition-opacity ${shown ? "" : "opacity-65 group-hover:opacity-100"}`}><Icon className="size-3.5" strokeWidth={1.75} aria-hidden="true" /></span>
-            <span className="truncate text-xs">{name}</span>
+            <span className="orbit-tab-label truncate text-xs">{name}</span>
             {fresh ? <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" /> : null}
           </button>
           <button type="button" aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(app)} className={`grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
@@ -170,9 +172,6 @@ export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onC
     </div>
     <button type="button" aria-label="New tab" title="New tab" onClick={onNewTab} className={quiet}>
       <Plus className="size-4" aria-hidden="true" />
-    </button>
-    <button type="button" aria-label="All apps" title="All apps" onClick={onBrowse} className={quiet}>
-      <LayoutGrid className="size-4" aria-hidden="true" />
     </button>
     <div ref={setTopSlot} className="flex shrink-0 items-center gap-1" />
     <DropdownMenu>
@@ -188,7 +187,8 @@ export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onC
         </> : null}
       </DropdownMenuContent>
     </DropdownMenu>
-  </nav>;
+  </nav>
+  </div>;
 }
 
 /** Small screens: the top bar shows the app's icon and name, and tapping it opens the switcher. */

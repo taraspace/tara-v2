@@ -244,7 +244,7 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
       <span className={`absolute inset-y-0 w-0.5 transition-colors group-hover:bg-ring group-focus-visible:bg-ring ${dragging ? "bg-ring" : "bg-transparent"} ${layout.side === "right" ? "left-0" : "right-0"}`} />
     </div>
     {dragging ? <div className="fixed inset-0 z-[60] cursor-col-resize" aria-hidden="true" /> : null}
-    {prefs.railLayout === "tabs" && prefs.tabPosition !== "bottom" ? <OrbitTabs {...dock} chat={chatToggle} position="top" side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} onNewTab={toHome} onBrowse={browse} setTopSlot={setTopSlot} /> : null}
+    {prefs.railLayout === "tabs" && prefs.tabPosition !== "bottom" ? <OrbitTabs {...dock} chat={chatToggle} position="top" side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} onNewTab={toHome} setTopSlot={setTopSlot} /> : null}
     <div className="flex min-h-0 flex-1">
       {prefs.railLayout === "rail" ? <OrbitRail {...dock} chat={chatToggle} side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} expanded onToggle={() => setOpen(false, true)} /> : null}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -319,7 +319,7 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
         </div>
       </div>
     </div>
-    {prefs.railLayout === "tabs" && prefs.tabPosition === "bottom" ? <OrbitTabs {...dock} chat={chatToggle} position="bottom" side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} onNewTab={toHome} onBrowse={browse} setTopSlot={setTopSlot} /> : null}
+    {prefs.railLayout === "tabs" && prefs.tabPosition === "bottom" ? <OrbitTabs {...dock} chat={chatToggle} position="bottom" side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} onNewTab={toHome} setTopSlot={setTopSlot} /> : null}
   </aside>
   </OrbitMenu.Provider>;
 }
