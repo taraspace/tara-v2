@@ -1,18 +1,59 @@
-import { DEFAULT_THREAD_STYLE, isOpen, TaraError, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type ThreadStyle, type User } from "@tara/sdk";
+import { DEFAULT_THREAD_STYLE, isOpen, TaraError, type ChatAsk, type ChatComputer, type ChatDevice, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type ThreadStyle, type User } from "@tara/sdk";
 import { create } from "zustand";
 
 import { api, chat, errorText, setSession } from "./host";
-import { keychain, lab, notifyReady } from "./native";
+import { chooseFolder, keychain, lab, notifyReady, performLocal } from "./native";
 
 export type Viewer = { status: "loading" } | { status: "guest" } | { status: "user"; user: User } | { status: "error"; message: string };
+export type LocalMode = "ask" | "edits" | "yolo";
+export type LocalWorkspace = { root: string; folder: string; os: ChatComputer["os"]; shell: ChatComputer["shell"] };
 
 const MODEL_KEY = "tara:desktop:model";
+const WORKSPACE_KEY = "tara:desktop:workspace";
+const LOCAL_MODE_KEY = "tara:desktop:local-mode";
 const empty: LiveReply = { text: "", reasoning: "", steps: [] };
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const LAB_TOOLS = ["lab_describe", "lab_run"];
-/** Lab calls already taken, so a call is run once even if the chat is read again before the answer lands. */
-const labTaken = new Set<string>();
+const READS = new Set(["local_list_files", "local_read_file", "local_search"]);
+const EDITS = new Set(["local_write_file", "local_edit_file"]);
+/** Device calls already taken, so a call is run once even if the chat is read again before the answer lands. */
+const deviceTaken = new Set<string>();
+
+export function localNeedsYes(mode: LocalMode, tool: string) {
+  if (mode === "yolo") return false;
+  if (mode === "edits") return !READS.has(tool) && !EDITS.has(tool);
+  return true;
+}
+
+function basename(path: string) {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+function detectSystem(): Pick<LocalWorkspace, "os" | "shell"> {
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  if (/Windows/i.test(agent)) return { os: "windows", shell: "powershell" };
+  if (/Mac/i.test(agent)) return { os: "macos", shell: "zsh" };
+  return { os: "linux", shell: "bash" };
+}
+
+function savedWorkspace(): LocalWorkspace | null {
+  try {
+    const root = localStorage.getItem(WORKSPACE_KEY);
+    return root ? { root, folder: basename(root), ...detectSystem() } : null;
+  } catch {
+    return null;
+  }
+}
+
+function savedMode(): LocalMode {
+  try {
+    const mode = localStorage.getItem(LOCAL_MODE_KEY);
+    return mode === "edits" || mode === "yolo" ? mode : "ask";
+  } catch {
+    return "ask";
+  }
+}
 
 function labInput(value: unknown) {
   const input = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -40,6 +81,13 @@ type State = {
   models: string[];
   model: string | undefined;
   style: ThreadStyle;
+  /** The folder on this computer Tara may work in, or null for chat only. */
+  workspace: LocalWorkspace | null;
+  localMode: LocalMode;
+  chooseWorkspace(): Promise<void>;
+  clearWorkspace(): void;
+  setLocalMode(mode: LocalMode): void;
+  decideLocal(id: string, turn: string, ask: Extract<ChatAsk, { kind: "device" }>, allow: boolean): Promise<void>;
   boot(): Promise<void>;
   /** After sign-in: the token goes to the system's store. */
   signedIn(token: string): Promise<void>;
@@ -75,23 +123,38 @@ export const useStore = create<State>()((set, get) => {
     }
     set({ chats: { ...get().chats, [id]: view }, ...(clear ? { live: { ...get().live, [id]: empty } } : {}) });
     patch(id, { title: view.title, working: isWorking(view), asking: view.turns.some(isAsking) });
-    answerLab(id, view);
+    answerDevice(id, view);
     return view;
   }
 
-  /** Tara's calls to Taralab, which runs inside this app: run each waiting one here and answer it. */
-  function answerLab(id: string, view: ChatView) {
+  /** Tara's calls on this computer: Taralab always runs here; local file/shell tools run under the person's mode. */
+  function answerDevice(id: string, view: ChatView) {
     for (const turn of view.turns) {
       if (turn.status !== "waiting") continue;
       for (const ask of turn.asks) {
-        if (ask.kind !== "device" || ask.state !== "open" || !LAB_TOOLS.includes(ask.tool)) continue;
+        if (ask.kind !== "device" || ask.state !== "open") continue;
         const key = `${turn.id}:${ask.call}`;
-        if (labTaken.has(key)) continue;
-        labTaken.add(key);
-        const run = ask.tool === "lab_describe" ? lab.describe() : lab.run(labInput(ask.arguments));
-        void run
-          .then((result) => ({ ok: true, result }))
-          .catch((problem) => ({ ok: false, result: typeof problem === "string" ? problem : problem instanceof Error ? problem.message : "The lab failed." }))
+        if (deviceTaken.has(key)) continue;
+        if (LAB_TOOLS.includes(ask.tool)) {
+          deviceTaken.add(key);
+          const run = ask.tool === "lab_describe" ? lab.describe() : lab.run(labInput(ask.arguments));
+          void run
+            .then((result) => ({ ok: true, result }))
+            .catch((problem) => ({ ok: false, result: typeof problem === "string" ? problem : problem instanceof Error ? problem.message : "The lab failed." }))
+            .then((reply) => get().answer(id, turn.id, ask.call, reply));
+          continue;
+        }
+        if (!ask.tool.startsWith("local_")) continue;
+        const workspace = get().workspace;
+        if (!workspace) {
+          deviceTaken.add(key);
+          void get().answer(id, turn.id, ask.call, { ok: false, result: "No project folder is selected in Tara desktop." });
+          continue;
+        }
+        if (localNeedsYes(get().localMode, ask.tool)) continue; // the card in the chat asks the person
+        deviceTaken.add(key);
+        void performLocal(workspace.root, workspace.os, workspace.shell, ask.tool, ask.arguments)
+          .catch((problem) => ({ ok: false, result: typeof problem === "string" ? problem : problem instanceof Error ? problem.message : "The local tool failed." }))
           .then((reply) => get().answer(id, turn.id, ask.call, reply));
       }
     }
@@ -196,6 +259,54 @@ export const useStore = create<State>()((set, get) => {
     models: [],
     model: undefined,
     style: DEFAULT_THREAD_STYLE,
+    workspace: savedWorkspace(),
+    localMode: savedMode(),
+
+    chooseWorkspace: async () => {
+      const root = await chooseFolder().catch(() => null);
+      if (!root) return;
+      const workspace = { root, folder: basename(root), ...detectSystem() };
+      try {
+        localStorage.setItem(WORKSPACE_KEY, root);
+      } catch {
+        /* the choice lasts for this run only */
+      }
+      set({ workspace });
+    },
+    clearWorkspace: () => {
+      try {
+        localStorage.removeItem(WORKSPACE_KEY);
+      } catch {
+        /* ignore */
+      }
+      set({ workspace: null });
+    },
+    setLocalMode: (mode) => {
+      try {
+        localStorage.setItem(LOCAL_MODE_KEY, mode);
+      } catch {
+        /* ignore */
+      }
+      set({ localMode: mode });
+    },
+    decideLocal: async (id, turn, ask, allow) => {
+      const key = `${turn}:${ask.call}`;
+      if (deviceTaken.has(key)) return;
+      deviceTaken.add(key);
+      if (!allow) {
+        await get().answer(id, turn, ask.call, { ok: false, result: "The person did not allow this. Ask them what to do instead, or try another way." });
+        return;
+      }
+      const workspace = get().workspace;
+      if (!workspace) {
+        await get().answer(id, turn, ask.call, { ok: false, result: "No project folder is selected in Tara desktop." });
+        return;
+      }
+      const reply = await performLocal(workspace.root, workspace.os, workspace.shell, ask.tool, ask.arguments).catch(
+        (problem) => ({ ok: false, result: typeof problem === "string" ? problem : problem instanceof Error ? problem.message : "The local tool failed." }),
+      );
+      await get().answer(id, turn, ask.call, reply);
+    },
 
     boot: async () => {
       try {
@@ -279,8 +390,12 @@ export const useStore = create<State>()((set, get) => {
         set({ errors: { ...get().errors, [id]: "No model is available. Try again in a moment." } });
         return id;
       }
-      // `ask`: this app shows Tara's questions and approvals.
-      const sent = chat.send(id, { id: messageId, text, model, ask: true, device: { kind: "desktop" } }).then(() => null, (problem) => errorText(problem));
+      // `ask`: this app shows Tara's questions and approvals. With a project folder chosen, Tara gets local file/shell tools too.
+      const workspace = get().workspace;
+      const device: ChatDevice = workspace
+        ? { kind: "desktop", folder: workspace.folder, os: workspace.os, shell: workspace.shell }
+        : { kind: "desktop" };
+      const sent = chat.send(id, { id: messageId, text, model, ask: true, device }).then(() => null, (problem) => errorText(problem));
       sending.set(id, sent);
       void sent.then((problem) => {
         sending.delete(id);

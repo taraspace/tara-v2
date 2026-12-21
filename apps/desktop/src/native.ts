@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { fetch as shellFetch } from "@tauri-apps/plugin-http";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 /** The sign-in token, kept in the system's own store (Credential Manager, Keychain, Secret Service), never in the page. */
 export const keychain = {
@@ -41,3 +42,14 @@ export const lab = {
   describe: () => invoke<string>("lab_describe"),
   run: (input: { script: string; ticks?: number; seed?: number; expect?: string[] }) => invoke<string>("lab_run", input),
 };
+
+/** The native folder picker. Returns the chosen folder path, or null when cancelled. */
+export async function chooseFolder(): Promise<string | null> {
+  const chosen = await openDialog({ directory: true, multiple: false, title: "Choose a project folder" });
+  return typeof chosen === "string" ? chosen : null;
+}
+
+/** Runs one `local_` file or shell tool inside the chosen folder (Rust, `src-tauri/src/local.rs`). */
+export function performLocal(root: string, os: string, shell: string, tool: string, input: unknown) {
+  return invoke<{ ok: boolean; result: string }>("local_perform", { root, os, shell, tool, input });
+}

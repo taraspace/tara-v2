@@ -8,6 +8,7 @@ import { useWorkspaceStore } from "@/stores/workspace-store";
 import { EFFORTS, effortFor } from "@/lib/chat/efforts";
 import type { ChatEffort } from "@tara/sdk";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
+import { useSidebar } from "@tara/ui/ui/sidebar";
 
 /** Models matching the search, in maker-then-id order; flat keeps keyboard order. */
 function filtered(models: readonly Model[], query: string) {
@@ -32,6 +33,8 @@ const remember = (id: string) => {
  * until the list loads, so a failed load never blocks chatting.
  */
 export function ModelPicker({ disabled, className }: { disabled?: boolean; className?: string }) {
+  const sidebar = useSidebar();
+  const compact = !sidebar.isMobile && sidebar.state === "expanded";
   const signedIn = useWorkspaceStore((state) => state.viewer.status === "user");
   const model = useWorkspaceStore((state) => state.model);
   const setModel = useWorkspaceStore((state) => state.setModel);
@@ -136,8 +139,8 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
     else if (levels.length && active === featured.length) { setView("effort"); setActive(0); }
     else { setView("more"); setQuery(""); setActive(0); }
   };
-  const row = (on: boolean) => `flex min-h-10 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm outline-none ${on ? "bg-accent/15 text-foreground" : ""}`;
-  const back = (label: string) => <button type="button" onClick={() => { setView("main"); setActive(0); }} className="flex h-9 w-full shrink-0 items-center gap-1.5 border-b border-border px-2.5 text-xs text-muted-foreground hover:text-foreground">
+  const row = (on: boolean) => `flex w-full cursor-pointer items-center rounded-lg text-left outline-none ${compact ? "min-h-8 gap-1.5 px-2 py-1 text-xs" : "min-h-10 gap-2 px-3 py-2 text-sm"} ${on ? "bg-accent/15 text-foreground" : ""}`;
+  const back = (label: string) => <button type="button" onClick={() => { setView("main"); setActive(0); }} className={`flex w-full shrink-0 items-center gap-1.5 border-b border-border text-muted-foreground hover:text-foreground ${compact ? "h-8 px-2 text-[11px]" : "h-9 px-2.5 text-xs"}`}>
     <ChevronLeft className="size-3.5" aria-hidden="true" />{label}
   </button>;
 
@@ -157,8 +160,8 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       {current?.owned_by ? <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground @lg:inline">· {current.owned_by}</span> : null}
       <ChevronDown className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className="absolute right-0 bottom-full z-50 mb-1.5 flex max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150">
-      {view === "main" ? <div role="menu" aria-label="Model" className="p-1.5">
+    {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className={`absolute right-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150 ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
+      {view === "main" ? <div role="menu" aria-label="Model" className={compact ? "p-1" : "p-1.5"}>
         {featured.map((option, index) => <button
           key={option.id}
           type="button"
@@ -186,7 +189,7 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       </div> : null}
       {view === "effort" ? <>
         {back(`Effort · ${current?.id ?? ""}`)}
-        <div role="menu" aria-label="Effort" className="p-1.5">
+        <div role="menu" aria-label="Effort" className={compact ? "p-1" : "p-1.5"}>
           {levels.map((choice, index) => <button
             key={choice.label}
             type="button"
@@ -205,7 +208,7 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       </> : null}
       {view === "more" ? <>
         {back("All models")}
-        {searchable ? <label className="flex shrink-0 items-center gap-2 border-b border-border px-3">
+        {searchable ? <label className={`flex shrink-0 items-center gap-2 border-b border-border ${compact ? "px-2" : "px-3"}`}>
           <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="sr-only">Search models</span>
           <input
@@ -217,11 +220,11 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
             aria-expanded="true"
             aria-controls={listId}
             aria-activedescendant={flat[active] ? `${listId}-${flat[active].id}` : undefined}
-            className="h-9 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+            className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground ${compact ? "h-8 text-xs" : "h-9 text-base sm:text-sm"}`}
           />
         </label> : null}
         <ScrollArea className="flex-1" viewportProps={{ id: listId, role: "listbox", "aria-label": "Models", tabIndex: searchable ? -1 : 0, className: "p-1" }}>
-          {flat.length === 0 ? <p className="px-3 py-5 text-center text-sm text-muted-foreground">No model matches.</p> : null}
+          {flat.length === 0 ? <p className={`text-center text-muted-foreground ${compact ? "px-2 py-4 text-xs" : "px-3 py-5 text-sm"}`}>No model matches.</p> : null}
           {flat.map((option, index) => <div
             key={option.id}
             id={`${listId}-${option.id}`}
@@ -230,7 +233,7 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
             ref={(node) => { if (node && index === active) node.scrollIntoView({ block: "nearest" }); }}
             onPointerMove={() => { if (index !== active) setActive(index); }}
             onClick={() => choose(option.id)}
-            className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] leading-tight ${index === active ? "bg-muted text-foreground" : ""}`}
+            className={`flex cursor-pointer items-center rounded-lg leading-tight ${compact ? "min-h-8 gap-1.5 px-2 py-1 text-xs" : "min-h-10 gap-2 px-2 py-1.5 text-[13px]"} ${index === active ? "bg-muted text-foreground" : ""}`}
           >
             <span className="min-w-0 flex-1 truncate font-medium">{option.id}</span>
             <span className="max-w-[42%] shrink-0 truncate text-[11px] text-muted-foreground">{option.owned_by}</span>

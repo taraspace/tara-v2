@@ -10,6 +10,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+mod local;
+
 const SERVICE: &str = "space.taraspace.desktop";
 const ACCOUNT: &str = "session";
 
@@ -88,7 +90,9 @@ async fn lab_run(script: String, ticks: Option<u64>, seed: Option<u64>, expect: 
                 Ok(short.to_string())
             }
         }
-        Err(_) => Err(format!("Stopped waiting after {LAB_SECONDS} seconds; the run is still finishing in the background. Use fewer ticks.")),
+        Err(_) => Err(format!(
+            "Stopped waiting after {LAB_SECONDS} seconds; the run is still finishing in the background. Use fewer ticks."
+        )),
     }
 }
 
@@ -128,6 +132,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         // The page artifacts run in is served by the app itself, so it opens at once, offline, and without the
         // app's own page rules (which forbid the inline scripts artifacts need). The frame is sandboxed with
         // allow-scripts only, so its code never reaches the app or the sign-in.
@@ -139,7 +144,14 @@ fn main() {
                 .body(include_bytes!("../runner-host.html").to_vec())
                 .unwrap()
         })
-        .invoke_handler(tauri::generate_handler![token_get, token_set, token_clear, lab_describe, lab_run])
+        .invoke_handler(tauri::generate_handler![
+            token_get,
+            token_set,
+            token_clear,
+            lab_describe,
+            lab_run,
+            local::local_perform
+        ])
         .setup(move |app| {
             let open = MenuItem::with_id(app, "open", "Open Tara", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Tara", true, None::<&str>)?;
@@ -154,7 +166,12 @@ fn main() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
                         toggle(tray.app_handle());
                     }
                 });

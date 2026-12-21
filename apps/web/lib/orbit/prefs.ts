@@ -52,7 +52,7 @@ export type OrbitPrefs = {
   dock: AppId[];
 };
 
-export const DEFAULT_PREFS: OrbitPrefs = { wallpaper: "none", icons: "colour", shape: "squircle", corners: "soft", iconSize: "medium", textSize: "medium", accent: "tara", names: "shown", spacing: "normal", rail: "normal", railLayout: "rail", tabPosition: "top", homeLayout: "search", dim: "medium", glass: "frosted", photo: null, credit: null, dock: [...DEFAULT_DOCK] };
+export const DEFAULT_PREFS: OrbitPrefs = { wallpaper: "none", icons: "colour", shape: "squircle", corners: "soft", iconSize: "medium", textSize: "medium", accent: "tara", names: "shown", spacing: "normal", rail: "normal", railLayout: "tabs", tabPosition: "bottom", homeLayout: "search", dim: "medium", glass: "frosted", photo: null, credit: null, dock: [...DEFAULT_DOCK] };
 
 const KEY = "tara:v2:orbit-prefs";
 

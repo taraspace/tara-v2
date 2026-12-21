@@ -264,15 +264,11 @@ function FellowWorkspaceInner({ id }: { id: string }) {
         <div className="space-y-2">
           <h3 className="text-sm font-medium">By task</h3>
           {fellow.tasks.length ? <ul className="space-y-2">{fellow.tasks.map((task) => <li key={task.id} className="rounded-xl border border-border bg-card p-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{task.brief}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {task.sessionCount ?? task.sessions?.length ?? 0} {task.sessionCount === 1 ? "session" : "sessions"} · last {when(task.lastRunAt)}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => openTask(task)} className="h-8 text-xs">Open latest</Button> : null}
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${task.enabled ? "bg-accent/15 text-accent" : "bg-muted text-muted-foreground"}`}>{task.enabled ? (task.nextRunAt ? `Next ${when(task.nextRunAt)}` : "Active") : (task.pausedReason ?? "Stopped")}</span>
-              </div>
+            <p className="whitespace-pre-wrap break-words text-sm font-medium">{task.brief}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {task.sessionCount ?? task.sessions?.length ?? 0} {task.sessionCount === 1 ? "session" : "sessions"} · last {when(task.lastRunAt)}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => openTask(task)} className="h-8 text-xs">Open latest</Button> : null}
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${task.enabled ? "bg-accent/15 text-accent" : "bg-muted text-muted-foreground"}`}>{task.enabled ? (task.nextRunAt ? `Next ${when(task.nextRunAt)}` : "Active") : (task.pausedReason ?? "Stopped")}</span>
             </div>
           </li>)}</ul> : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No tasks yet.</p>}
         </div>
@@ -373,11 +369,9 @@ function TaskRow({ task, busy, onStop, onOpen }: { task: FellowTask; busy: boole
   const sessions = task.sessions ?? [];
   const total = task.sessionCount ?? sessions.length;
   return <li className="rounded-xl border border-border bg-card p-3">
-    <div className="flex flex-wrap items-start gap-2">
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium">{task.brief}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {total} {total === 1 ? "session" : "sessions"}{task.enabled && task.nextRunAt ? ` · next ${when(task.nextRunAt)}` : ""}</p>
-      </div>
+    <p className="whitespace-pre-wrap break-words text-sm font-medium">{task.brief}</p>
+    <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {total} {total === 1 ? "session" : "sessions"}{task.enabled && task.nextRunAt ? ` · next ${when(task.nextRunAt)}` : ""}</p>
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
       {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => onOpen()} className="h-8 text-xs">Open latest</Button> : null}
       {total > 1 ? <Button type="button" variant="ghost" size="sm" onClick={() => setShowSessions((open) => !open)} className="h-8 text-xs">{showSessions ? "Hide sessions" : `Sessions (${total})`}</Button> : null}
       {task.enabled ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onStop} className="h-8 text-xs">Stop</Button>

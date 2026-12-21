@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve, sep } from "node:path";
 
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
@@ -39,6 +41,31 @@ export function imageType(bytes: Uint8Array): UploadType | null {
   if (starts(bytes, "RIFF") && starts(bytes, "WEBP", 8)) return "image/webp";
   if (starts(bytes, "GIF87a") || starts(bytes, "GIF89a")) return "image/gif";
   return null;
+}
+
+const TYPES: Record<string, UploadType> = { jpeg: "image/jpeg", jpg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" };
+
+/** Local development storage: files under a folder, no bucket. */
+export function folderStorage(folder: string): Storage {
+  const root = resolve(folder);
+  const pathFor = (key: string) => {
+    const full = resolve(root, key);
+    if (full !== root && !full.startsWith(root + sep)) throw new Error("key outside the uploads folder");
+    return full;
+  };
+  return {
+    async put(key, bytes) {
+      const full = pathFor(key);
+      await mkdir(dirname(full), { recursive: true });
+      await writeFile(full, bytes);
+    },
+    async getObject(key) {
+      const full = pathFor(key);
+      const bytes = await readFile(full);
+      const contentType = TYPES[full.slice(full.lastIndexOf(".") + 1).toLowerCase()] ?? null;
+      return { body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }), contentType };
+    },
+  };
 }
 
 export function r2Storage(config: UploadConfig): Storage {

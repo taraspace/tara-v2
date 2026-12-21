@@ -23,10 +23,10 @@ describe("Orbit looks", () => {
     expect(parsePrefs(JSON.stringify({ wallpaper: "photo", photo: "data:image/jpeg;base64,AA==" })).wallpaper).toBe("photo");
   });
 
-  test("the rail can be vertical or horizontal tabs, and unknown values fall back to vertical", () => {
-    expect(DEFAULT_PREFS.railLayout).toBe("rail");
-    expect(parsePrefs(JSON.stringify({ railLayout: "tabs" })).railLayout).toBe("tabs");
-    expect(parsePrefs(JSON.stringify({ railLayout: "grid" })).railLayout).toBe("rail");
+  test("the rail defaults to horizontal tabs, and unknown values fall back to tabs", () => {
+    expect(DEFAULT_PREFS.railLayout).toBe("tabs");
+    expect(parsePrefs(JSON.stringify({ railLayout: "rail" })).railLayout).toBe("rail");
+    expect(parsePrefs(JSON.stringify({ railLayout: "grid" })).railLayout).toBe("tabs");
   });
 
   test("home starts search-first, and the For you layout stays available", () => {
@@ -35,10 +35,10 @@ describe("Orbit looks", () => {
     expect(parsePrefs(JSON.stringify({ homeLayout: "wall" })).homeLayout).toBe("search");
   });
 
-  test("tabs can sit at the top or the bottom, defaulting to top", () => {
-    expect(DEFAULT_PREFS.tabPosition).toBe("top");
-    expect(parsePrefs(JSON.stringify({ tabPosition: "bottom" })).tabPosition).toBe("bottom");
-    expect(parsePrefs(JSON.stringify({ tabPosition: "side" })).tabPosition).toBe("top");
+  test("tabs default to the bottom, and unknown values fall back to bottom", () => {
+    expect(DEFAULT_PREFS.tabPosition).toBe("bottom");
+    expect(parsePrefs(JSON.stringify({ tabPosition: "top" })).tabPosition).toBe("top");
+    expect(parsePrefs(JSON.stringify({ tabPosition: "side" })).tabPosition).toBe("bottom");
   });
 
   test("the fun icon styles and accents are kept", () => {

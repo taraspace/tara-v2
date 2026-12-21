@@ -22,7 +22,7 @@ pub use tools::Spec;
 
 const STAMP: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
 /// The gateway name of the model that hears and translates (`config/routes.json`).
-const DEFAULT_MODEL: &str = "gemini-interpreter";
+const DEFAULT_MODEL: &str = "gemini-2.5-flash";
 
 #[derive(Clone)]
 pub struct Interpreter {

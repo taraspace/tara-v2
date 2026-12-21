@@ -78,11 +78,12 @@ export type ChatAsk = { call: string; state: "open" | "answered" | "allowed" | "
 );
 /** What the app says about the computer it runs `local_` tools on. Only the folder's name, never its path. */
 export type ChatComputer = { folder: string; os: "windows" | "macos" | "linux"; shell: "bash" | "zsh" | "sh" | "powershell" | "cmd" };
+/** The Tara desktop app: Taralab always, plus local file/shell tools when a project folder is chosen. */
+export type ChatDesktop = { kind: "desktop"; folder?: string; os?: ChatComputer["os"]; shell?: ChatComputer["shell"] };
 export type ChatDevice = ChatComputer
   /** The browser tab sending the message (the web, when the person lets Tara use it): its `local_gpu`, `local_ai` and `local_js`. */
   | { kind: "browser" }
-  /** The Tara desktop app, which has Taralab inside it: `lab_describe` and `lab_run`. */
-  | { kind: "desktop" };
+  | ChatDesktop;
 export type ChatReply = { text: string } | { allow: boolean } | { ok: boolean; result: string };
 export type ChatTurn = {
   id: string;

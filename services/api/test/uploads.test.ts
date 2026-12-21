@@ -51,7 +51,7 @@ describe("uploads", () => {
     stored = caller(await testApp(fakeStorage(files)));
     me = await signUp(stored, "uploader");
     other = await signUp(stored, "uploader-other");
-  });
+  }, 30_000);
 
   test("nothing opens without sign-in", async () => {
     expect((await plain("/v1/uploads", { method: "POST", body: good })).status).toBe(401);

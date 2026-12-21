@@ -447,6 +447,20 @@ aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="frosted"] [data-slot=
 aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="orbit-bar"] { background-color: color-mix(in oklab, var(--background) 0%, transparent) !important; border-color: color-mix(in oklab, var(--foreground) 14%, transparent) !important; box-shadow: none !important; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 /* With a glass or clear chat surface, Orbit (home and open apps) shares the chat's backdrop instead of painting its own solid colour. */
 html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] { background-color: transparent !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* On phones Orbit sits over the chat: sharing that backdrop would show chat text through the sheet, so frost it instead. */
+@media (max-width: 1023px) {
+  html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] {
+    background-color: color-mix(in oklab, var(--background) 94%, transparent) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.2);
+    backdrop-filter: blur(20px) saturate(1.2);
+  }
+}
+/* Orbit's tab strip in a narrow panel: no visible horizontal scrollbar, and tabs become icons so the active one never clips. */
+[data-slot="orbit-bar"] .orbit-tabs-list { scrollbar-width: none; -ms-overflow-style: none; }
+[data-slot="orbit-bar"] .orbit-tabs-list::-webkit-scrollbar { display: none; }
+@container (max-width: 300px) {
+  .orbit-tab-label { display: none; }
+}
 html[data-chat-surface="glass"] aside[aria-label="Orbit"] [class*="orbit-wallpaper-"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] [class*="orbit-wallpaper-"] { opacity: 0.35; }
 /* Message box (Settings → Appearance → Message box) */
 html[data-composer-style="solid"] [data-composer] { background-color: var(--card) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
