@@ -157,7 +157,9 @@ An **artifact** is a small React project (`App.jsx` plus files) with a version p
 be saved (`crates/artifacts/src/rules.rs`); the web only runs it, in a frame with `allow-scripts` and never
 `allow-same-origin` (`apps/web/lib/artifacts/runner.ts`). Never loosen that frame or its CSP. Artifacts are archived,
 never deleted. Tara's tools for them are in `crates/artifacts/src/tools.rs`; routes are `/v1/artifacts`, signed-in
-session only. The client is `createTaraArtifacts` in `packages/sdk`.
+session only. The client is `createTaraArtifacts` in `packages/sdk`. Artifacts can import `@builderstack/react` (free
+icons and flags, animated press moves and sounds; the prebuilt bundle and its licence are in
+`apps/web/public/runner/`, with its sound kit embedded and no network, and the runner loads it only when imported).
 
 - Every app follows "Screens on every size" in `docs/orbit.md`: its header is an `AppBar` (path, views, a few
   buttons, ⋯), Orbit adds closing to ⋯ on small screens, layout follows the panel's size (container queries), and
@@ -419,6 +421,22 @@ when `credit_ends_at` passes, with `tara_wallet::take_back_in`: spending after t
 promotion first, so a member's own credit is never taken. Gaps: CLI and desktop have no screen (the SDK has
 `promotions` and `claim`); no web banner outside the Bag; nothing stops one person claiming from many accounts
 beyond sign-in; the DB tests for claiming and taking back are not written (only who is refused and the rules).
+
+## Polar payments
+
+`/v1/payments/polar` (`crates/polar`, `0077_polar_orders.sql`); signed-in session only (API keys refused), never an
+app action or tool. A member buys Tara credit with Polar: `GET /v1/payments/polar` gives the range (5 to 1,000
+units; 1 unit = $1 = 1,000 Tara credit units), and `POST /v1/payments/polar/checkout` `{units}` starts a Polar
+checkout for the configured product (`POLAR_PRODUCT_ID`, `POLAR_ACCESS_TOKEN`) and returns its `url`; the Bag app
+has the buy form and redirects there, with `/settings/usage` as the return page. Polar calls the public
+`POST /v1/payments/polar/webhook`: every delivery is verified with `POLAR_WEBHOOK_SECRET` (Standard Webhooks,
+with Polar's older HMAC scheme tried too), and an `order.paid` for the configured product records the order in
+`core.polar_order` and adds paid credit with `tara_wallet::grant_in` (key `polar:{order_id}`) in one transaction,
+so retries count once. Off without the token and product (checkout) or webhook secret and product (webhook). The
+product is Polar's "Taraspace credit": one-time, unit-based, $1 per unit, 5 to 1,000 units. Gaps: refunds and
+disputes are ignored (no automatic take-back; staff handle them), no CLI or desktop buy screen, no order history
+screen, no test for creating a checkout against Polar (only the route refusals and the webhook's credit and retry
+are tested).
 
 ## API keys
 

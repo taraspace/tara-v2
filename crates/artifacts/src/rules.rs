@@ -76,7 +76,7 @@ fn check_imports(files: &Files) -> Result<(), String> {
                 }
             } else if !allowed(&name) {
                 return Err(format!(
-                    "Cannot import \"{name}\" in {path}. Only react, react-dom, recharts, tone, tara/beat, tara/mic, three, three/addons/..., @dimforge/rapier3d-compat, @dimforge/rapier2d-compat and cannon-es are available."
+                    "Cannot import \"{name}\" in {path}. Only react, react-dom, recharts, tone, tara/beat, tara/mic, @builderstack/react, three, three/addons/..., @dimforge/rapier3d-compat, @dimforge/rapier2d-compat and cannon-es are available."
                 ));
             }
         }
@@ -94,6 +94,7 @@ fn allowed(name: &str) -> bool {
             | "tone"
             | "tara/beat"
             | "tara/mic"
+            | "@builderstack/react"
             | "three"
             | "@dimforge/rapier3d-compat"
             | "@dimforge/rapier2d-compat"
@@ -240,7 +241,7 @@ mod tests {
             (
                 "App.jsx",
                 "import { useState } from 'react';\nimport Board from './components/Board';\nimport * as THREE from \"three\";\n\
-                 import { startMic } from 'tara/mic';\n                 import RAPIER from '@dimforge/rapier3d-compat';\n                 import * as CANNON from 'cannon-es';
+                 import { startMic } from 'tara/mic';\n                 import { Bell, IconProvider, IconDefs } from '@builderstack/react';\n                 import RAPIER from '@dimforge/rapier3d-compat';\n                 import * as CANNON from 'cannon-es';
 \n                 import { LineChart, ResponsiveContainer } from \"recharts\";\n\
                  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';\n// import x from 'lodash'\n\
                  export default function App() { return <p>Don't import from 'here'?</p>; }",

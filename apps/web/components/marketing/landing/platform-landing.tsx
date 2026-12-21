@@ -9,7 +9,7 @@ import { MarketingNav } from "@/components/marketing/marketing-nav";
 import { FeatureVisual } from "@/components/marketing/landing/feature-visual";
 import { LandingInteractions } from "@/components/marketing/landing/landing-interactions";
 import { explore, orbitApps, partners, providers, testimonials } from "@/components/marketing/landing/platform-data";
-import { AwsLogo, E2bLogo, NirvanaLogo, NvidiaLogo } from "@/components/marketing/landing/partner-logos";
+import { AwsLogo, BuilderstackLogo, E2bLogo, NirvanaLogo, NvidiaLogo, PolarLogo } from "@/components/marketing/landing/partner-logos";
 import { Button } from "@tara/ui/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,14 @@ const newsreader = Newsreader({ subsets: ["latin"], style: ["normal", "italic"],
 const serif = "font-[family-name:var(--font-landing-serif)]";
 const shell = "mx-auto max-w-6xl px-5 sm:px-8";
 const heading = cn(serif, "text-balance text-4xl leading-[1.05] tracking-[-0.025em] sm:text-5xl");
+const partnerLogos = {
+  nvidia: NvidiaLogo,
+  aws: AwsLogo,
+  nirvana: NirvanaLogo,
+  e2b: E2bLogo,
+  polar: PolarLogo,
+  builderstack: BuilderstackLogo,
+};
 
 const textLink = "inline-flex min-h-11 items-center gap-1 rounded-sm text-sm text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const isExternal = (href: string) => href.startsWith("http");
@@ -200,7 +208,7 @@ export function PlatformLanding() {
             <h2 id="partners-heading" className={cn(heading, "max-w-2xl")}>Powered <em>by.</em></h2>
             <ul className="mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
               {partners.map((partner) => {
-                const Logo = partner.logo === "nvidia" ? NvidiaLogo : partner.logo === "aws" ? AwsLogo : partner.logo === "e2b" ? E2bLogo : NirvanaLogo;
+                const Logo = partnerLogos[partner.logo];
                 return (
                   <li key={partner.key} className="flex flex-col">
                     <a href={partner.href} {...externalProps(partner.href)} aria-label={partner.name} className="self-start rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">

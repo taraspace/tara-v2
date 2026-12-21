@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { changesArtifacts } from "@/lib/artifacts/client";
 import { parseView } from "@/lib/orbit/apps";
 import { createOrbitSync } from "@/lib/orbit/sync";
-import { PROP_TYPES, RECHARTS, SRI, buildRunnerHtml } from "@/lib/artifacts/runner";
+import { BUILDERSTACK_PATH, PROP_TYPES, RECHARTS, SRI, buildRunnerHtml } from "@/lib/artifacts/runner";
 import { MAX_PICTURES, pictureBudget, sizeWithin } from "@/lib/pictures";
 import { createPanelStore } from "@/stores/panel-store";
 
@@ -200,6 +200,14 @@ describe("Orbit", () => {
     store.getState().setPreview(null);
     store.getState().reveal({ app: "code", id: "preview:0b1c:99999" }, true);
     expect(store.getState().preview).toBeNull();
+  });
+
+  test("builderstack icons load from our site only when imported", () => {
+    const plain = buildRunnerHtml({ "App.jsx": "export default () => null" }, "https://taraspace.space");
+    expect(plain).not.toContain(BUILDERSTACK_PATH);
+    const html = buildRunnerHtml({ "App.jsx": 'import { Bell, IconProvider, IconDefs } from "@builderstack/react"; export default () => null' }, "https://taraspace.space");
+    expect(html).toContain(`https://taraspace.space${BUILDERSTACK_PATH}`);
+    expect(html).toContain("Only react, react-dom, recharts, tone, tara/beat, tara/mic, @builderstack/react");
   });
 
   test("Recharts loads from the same host as React, and only when imported", () => {

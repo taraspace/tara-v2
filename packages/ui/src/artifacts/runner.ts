@@ -50,6 +50,13 @@ export const THREE_ROOT = "https://cdn.jsdelivr.net/npm/three@0.170.0/";
 /** Recharts for charts (needs prop-types first), loaded only when the code imports it. Same host as React above. */
 export const PROP_TYPES = "https://cdnjs.cloudflare.com/ajax/libs/prop-types/15.8.1/prop-types.min.js";
 export const RECHARTS = "https://cdnjs.cloudflare.com/ajax/libs/recharts/2.15.0/Recharts.min.js";
+/**
+ * builderstack animated icons and sounds: a prebuilt local bundle of `@builderstack/react` 1.0.0 (free icons and
+ * flags, with its sound kit embedded and no worker or network), loaded only when an artifact imports it. The licence
+ * is beside it in `public/runner/builderstack-LICENSE.md`.
+ */
+export const BUILDERSTACK_MODULE = "@builderstack/react";
+export const BUILDERSTACK_PATH = "/runner/builderstack-1.0.0.js";
 /** Microphone samples from the parent page: the frame itself has no origin and cannot ask for a device. */
 export const MIC_MODULE = "tara/mic";
 export const MIC_SOURCE = String.raw`
@@ -114,8 +121,9 @@ function tailwindTag(own: string): string {
  * `allow-same-origin`, so the code gets an opaque origin: it cannot read Tara's cookies or call its APIs.
  * The CSP also blocks every network request except the pinned scripts above, so an artifact cannot send data out.
  * Relative imports resolve between project files (with per-file error messages); every `*.css` file is loaded
- * as a global stylesheet. Imports of `three` resolve through the import map, `tone` and `recharts` load as scripts and
- * `tara/beat` (the Beat Studio, built on Tone) is inlined, all before the code runs; nothing else can be imported.
+ * as a global stylesheet. Imports of `three` resolve through the import map, `tone`, `recharts` and
+ * `@builderstack/react` load as scripts and `tara/beat` (the Beat Studio, built on Tone) is inlined, all before the
+ * code runs; nothing else can be imported.
  */
 export function buildRunnerHtml(files: ArtifactFiles, siteOrigin = ""): string {
   // Only a plain origin is trusted into the page and its CSP; anything else falls back to the CDN alone.
@@ -129,6 +137,8 @@ export function buildRunnerHtml(files: ArtifactFiles, siteOrigin = ""): string {
   const beatSource = usesBeat ? BEAT_STUDIO_SOURCE : "";
   const usesMic = paths.some((path) => !path.endsWith(".css") && files[path].includes(MIC_MODULE));
   const micSource = usesMic ? MIC_SOURCE : "";
+  const usesBuilderstack = paths.some((path) => !path.endsWith(".css") && files[path].includes(BUILDERSTACK_MODULE));
+  const builderstackSrc = usesBuilderstack ? `${own}${BUILDERSTACK_PATH}` : "";
   // The Tailwind Play CDN is the heaviest script in the frame; artifacts that style themselves
   // (own CSS, inline styles) never need it, so it is only sent where a class is actually written.
   // The Beat Studio is styled with Tailwind classes itself, so importing it needs Tailwind too.
@@ -165,11 +175,13 @@ ${usesTailwind ? tailwindTag(own) : ""}${styles}
   }
   var BEAT = ${scriptJson(BEAT_MODULE)};
   var MIC = ${scriptJson(MIC_MODULE)};
+  var BUILDERSTACK = ${scriptJson(BUILDERSTACK_MODULE)};
   var ENTRY = ${scriptJson(ENTRY_FILE)};
   var SOURCES = ${scriptJson(sources)};
   var tonePromise = null;
   var chartsPromise = null;
-  var ONLY = "Only react, react-dom, recharts, tone, tara/beat, tara/mic, three, three/addons/..., @dimforge/rapier3d-compat, @dimforge/rapier2d-compat and cannon-es are available.";
+  var builderstackPromise = null;
+  var ONLY = "Only react, react-dom, recharts, tone, tara/beat, tara/mic, @builderstack/react, three, three/addons/..., @dimforge/rapier3d-compat, @dimforge/rapier2d-compat and cannon-es are available.";
   function childDir(path) { var i = path.lastIndexOf("/"); return i < 0 ? "" : path.slice(0, i); }
   function resolveLocal(from, name) {
     if (name.slice(0, 2) !== "./" && name.slice(0, 3) !== "../") return null;
@@ -222,7 +234,7 @@ ${usesTailwind ? tailwindTag(own) : ""}${styles}
       var list = wantedByFile[f];
       for (var i = 0; i < list.length; i++) {
         var name = list[i];
-        if (name === "tone" || name === "recharts" || name === BEAT || name === MIC || isThree(name)) continue;
+        if (name === "tone" || name === "recharts" || name === BEAT || name === MIC || name === BUILDERSTACK || isThree(name)) continue;
         if (isRelative(name) ? !resolveLocal(f, name) : true) { if (bad.indexOf(name) < 0) bad.push(name); }
       }
     }
@@ -245,6 +257,7 @@ ${usesTailwind ? tailwindTag(own) : ""}${styles}
     if (usesBeat && wanted.indexOf("tone") < 0) wanted.push("tone");
     Promise.all(wanted.map(function (name) {
       if (name === MIC) { modules[MIC] = loadMic(); return null; }
+      if (name === BUILDERSTACK) return loadBuilderstack().then(function (m) { modules[BUILDERSTACK] = m; });
       if (name === "recharts") return loadCharts().then(function (m) { modules.recharts = m; });
       if (name === "tone" || name === BEAT) return loadTone().then(function (m) { modules.tone = m; if (name === BEAT) modules[BEAT] = loadBeat(); });
       // Project files load on require; only bare packages go through a dynamic import.
@@ -281,6 +294,15 @@ ${usesTailwind ? tailwindTag(own) : ""}${styles}
       tag.crossOrigin = "anonymous";
       tag.onload = function () { window.Tone ? resolve(window.Tone) : reject(new Error("Tone.js did not start.")); };
       tag.onerror = function () { reject(new Error("Tone.js did not load.")); };
+      document.head.appendChild(tag);
+    }));
+  }
+  function loadBuilderstack() {
+    return builderstackPromise || (builderstackPromise = new Promise(function (resolve, reject) {
+      var tag = document.createElement("script");
+      tag.src = ${scriptJson(builderstackSrc)};
+      tag.onload = function () { window.BuilderStack ? resolve(window.BuilderStack) : reject(new Error("builderstack did not start.")); };
+      tag.onerror = function () { reject(new Error("builderstack did not load.")); };
       document.head.appendChild(tag);
     }));
   }

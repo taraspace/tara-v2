@@ -23,6 +23,10 @@ export type Promotion = {
   open: boolean;
 };
 
+/** Buying credit with Polar. `units` are dollars; 1 unit adds 1,000 Tara credit units. */
+export type PolarConfig = { enabled: boolean; min_units: number; max_units: number; tara_units_per_unit: number };
+export type PolarCheckout = { id: string; url: string };
+
 export type TaraAccountOptions = {
   baseUrl: string;
   token: () => Promise<string>;
@@ -31,8 +35,10 @@ export type TaraAccountOptions = {
 
 export function createTaraAccount({ baseUrl, token, fetch: send = (input, init) => fetch(input, init) }: TaraAccountOptions) {
   const base = baseUrl.replace(/\/+$/, "");
-  async function get<T>(path: string, method = "GET"): Promise<T> {
-    const response = await send(`${base}${path}`, { method, headers: { authorization: `Bearer ${await token()}` } });
+  async function get<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
+    if (body !== undefined) headers["content-type"] = "application/json";
+    const response = await send(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     if (!response.ok) {
       const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
       const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
@@ -48,6 +54,10 @@ export function createTaraAccount({ baseUrl, token, fetch: send = (input, init) 
     promotions: async () => (await get<{ promotions: Promotion[] }>("/v1/promotions")).promotions,
     /** Claims once; a second claim adds nothing (`claimed: false`). */
     claim: (id: string) => get<{ claimed: boolean; amount: number }>(`/v1/promotions/${encodeURIComponent(id)}/claim`, "POST"),
+    /** Whether buying credit with Polar is on, and its unit range. Signed-in session only. */
+    polar: () => get<PolarConfig>("/v1/payments/polar"),
+    /** Starts a Polar checkout for `units` dollars of credit and returns the address to open. */
+    buyCredit: (units: number) => get<PolarCheckout>("/v1/payments/polar/checkout", "POST", { units }),
   };
 }
 

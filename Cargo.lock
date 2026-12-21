@@ -3701,6 +3701,7 @@ dependencies = [
  "tara-orbit",
  "tara-people",
  "tara-platform",
+ "tara-polar",
  "tara-projects",
  "tara-promotions",
  "tara-realtime",
@@ -4091,6 +4092,28 @@ dependencies = [
  "tara-gateway",
  "tara-wallet",
  "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "tara-polar"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "hmac 0.12.1",
+ "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tara-auth",
+ "tara-db",
+ "tara-wallet",
+ "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
