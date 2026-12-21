@@ -19,7 +19,7 @@ pub fn is_device(name: &str) -> bool {
 /// Whether the device a reply was sent from has this tool: a browser never gets a computer's, nor the reverse.
 pub fn offers(device: &Value, name: &str) -> bool {
     if is_desktop(device) {
-        LAB.contains(&name)
+        LAB.contains(&name) || (device["folder"].is_string() && NAMES.contains(&name))
     } else if is_browser(device) {
         BROWSER.contains(&name)
     } else {
@@ -51,12 +51,18 @@ const NAMES: [&str; 6] = [
 
 /// What the sending app says about the computer, checked and kept to what is needed.
 pub fn checked(device: &Value) -> Result<Value, &'static str> {
-    match device["kind"].as_str() {
+    let desktop = match device["kind"].as_str() {
         Some("browser") => return Ok(json!({"kind": "browser"})),
-        Some("desktop") => return Ok(json!({"kind": "desktop"})),
-        None | Some("computer") => {}
+        Some("desktop") => {
+            // A desktop app without a project folder gets only the Lab; with one, it gets Lab and local file/shell tools.
+            if device.get("folder").is_none() && device.get("os").is_none() && device.get("shell").is_none() {
+                return Ok(json!({"kind": "desktop"}));
+            }
+            true
+        }
+        None | Some("computer") => false,
         Some(_) => return Err("device.kind is computer, browser or desktop"),
-    }
+    };
     let name = device["folder"].as_str().map(str::trim).unwrap_or("");
     if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
         return Err("device.folder is the folder's name, 1 to 80 characters");
@@ -69,7 +75,11 @@ pub fn checked(device: &Value) -> Result<Value, &'static str> {
     if !["bash", "zsh", "sh", "powershell", "cmd"].contains(&shell) {
         return Err("device.shell is bash, zsh, sh, powershell or cmd");
     }
-    Ok(json!({"folder": name, "os": os, "shell": shell}))
+    if desktop {
+        Ok(json!({"kind": "desktop", "folder": name, "os": os, "shell": shell}))
+    } else {
+        Ok(json!({"folder": name, "os": os, "shell": shell}))
+    }
 }
 
 fn tool(name: &str, description: String, properties: Value, required: &[&str]) -> Value {
@@ -80,11 +90,19 @@ fn tool(name: &str, description: String, properties: Value, required: &[&str]) -
 /// The tools for one computer.
 pub fn tools(device: &Value) -> Vec<Value> {
     if is_desktop(device) {
-        return lab_tools();
+        let mut tools = lab_tools();
+        if device["folder"].is_string() {
+            tools.extend(computer_tools(device));
+        }
+        return tools;
     }
     if is_browser(device) {
         return browser_tools();
     }
+    computer_tools(device)
+}
+
+fn computer_tools(device: &Value) -> Vec<Value> {
     let folder = device["folder"].as_str().unwrap_or("the folder");
     let os = device["os"].as_str().unwrap_or("");
     let shell = device["shell"].as_str().unwrap_or("");
@@ -218,16 +236,34 @@ mod tests {
     }
 
     #[test]
-    fn a_desktop_has_only_the_lab() {
-        let desktop = checked(&json!({"kind": "desktop", "folder": "x"})).unwrap();
-        assert_eq!(desktop, json!({"kind": "desktop"}));
-        let names: Vec<String> = tools(&desktop).iter().map(|t| t["function"]["name"].as_str().unwrap().to_owned()).collect();
+    fn a_desktop_gets_the_lab_and_local_tools_when_a_folder_is_chosen() {
+        let lab_only = checked(&json!({"kind": "desktop"})).unwrap();
+        assert_eq!(lab_only, json!({"kind": "desktop"}));
+        let names: Vec<String> = tools(&lab_only).iter().map(|t| t["function"]["name"].as_str().unwrap().to_owned()).collect();
         assert_eq!(names, ["lab_describe", "lab_run"]);
+        assert!(offers(&lab_only, "lab_run"));
+        assert!(!offers(&lab_only, "local_run"));
+
+        let desktop = checked(&json!({"kind": "desktop", "folder": "app", "os": "windows", "shell": "powershell"})).unwrap();
+        assert_eq!(desktop, json!({"kind": "desktop", "folder": "app", "os": "windows", "shell": "powershell"}));
+        let names: Vec<String> = tools(&desktop).iter().map(|t| t["function"]["name"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(
+            names,
+            [
+                "lab_describe",
+                "lab_run",
+                "local_list_files",
+                "local_read_file",
+                "local_write_file",
+                "local_edit_file",
+                "local_search",
+                "local_run"
+            ]
+        );
         for name in &names {
             assert!(is_device(name));
             assert!(offers(&desktop, name));
         }
-        assert!(!offers(&desktop, "local_run"));
         assert!(!offers(&desktop, "local_js"));
         assert!(!offers(&json!({"kind": "browser"}), "lab_run"));
         assert!(!offers(&json!({"folder": "app", "os": "linux", "shell": "bash"}), "lab_run"));

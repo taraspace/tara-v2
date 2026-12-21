@@ -15,6 +15,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-http = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-window-state = "2"
@@ -23,7 +24,9 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 
 # Taralab, the simulation runtime, runs inside the app (no separate program): only the headless crates, never Studio.
 taralab-store = { path = "../../../taralab/crates/taralab-store" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+regex = "1"
 
 # Smaller and faster to start: one codegen unit, link-time optimisation, no unwinding tables or symbols.
 [profile.release]
