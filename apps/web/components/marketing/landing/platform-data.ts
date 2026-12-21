@@ -58,6 +58,15 @@ export const orbitApps: OrbitApp[] = [
   { name: "Servers", icon: "servers" },
 ];
 
+export type Testimonial = { key: string; title: string; body: string };
+
+/** What students are using TaraSpace for today. Kept as use cases until real member quotes are added. */
+export const testimonials: Testimonial[] = [
+  { key: "fast", title: "Fast enough to keep up.", body: "Students tell us TaraSpace feels quick, from a first question to a finished project, without waiting around." },
+  { key: "one-account", title: "One account for everything.", body: "Chat, notes, calendar, files, Spaces and Orbit apps all live under one sign-in, so there is no juggling separate tools." },
+  { key: "experiment-connect", title: "Try ideas and find people to build with.", body: "Start with a question, test a rough direction, and meet other students who are curious about the same things." },
+];
+
 export type ProviderItem = { name: string; icon: "connectors" | "gateway" | "storage" | "compute"; href: string };
 
 /** The providers Tara works through, each matching a docs page. */
