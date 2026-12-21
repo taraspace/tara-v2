@@ -4,7 +4,7 @@
  */
 export const platformUrl = "https://platform.taraspace.space";
 
-export type PartnerLogo = "nvidia" | "aws" | "nirvana" | "e2b";
+export type PartnerLogo = "nvidia" | "aws" | "nirvana" | "e2b" | "polar" | "builderstack";
 
 export type Partner = { key: string; name: string; href: string; logo: PartnerLogo };
 
@@ -14,6 +14,8 @@ export const partners: Partner[] = [
   { key: "aws", name: "AWS", href: "https://aws.amazon.com/", logo: "aws" },
   { key: "nirvana", name: "Nirvana Labs", href: "https://nirvanalabs.io/", logo: "nirvana" },
   { key: "e2b", name: "E2B", href: "https://e2b.dev/", logo: "e2b" },
+  { key: "polar", name: "Polar", href: "https://polar.sh/", logo: "polar" },
+  { key: "builderstack", name: "builderstack", href: "https://builderstack.dev/", logo: "builderstack" },
 ];
 
 export const founder = {

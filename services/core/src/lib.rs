@@ -77,6 +77,7 @@ pub fn full_router(
         db: account.db.clone(),
         auth: account.auth.clone(),
     });
+    let polar = tara_polar::router(tara_polar::Polar::new(account.db.clone(), account.auth.clone(), web_origin.clone()));
     let actions = apps::router(app.clone(), account.auth.clone(), services.clone());
     let factory_routes = factory_routes::router(services.factory.clone());
     let agents = mcp::router(app.clone(), account.auth.clone(), services.clone(), web_origin);
@@ -134,6 +135,7 @@ pub fn full_router(
             .merge(tara_markets::router(services.markets.clone(), account.auth.clone()))
             .merge(artifacts)
             .merge(promotions)
+            .merge(polar)
             .merge(tara_sandboxes::router(sandboxes))
             .merge(tara_spaces::router(services.spaces))
             .merge(attachments)

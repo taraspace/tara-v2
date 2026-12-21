@@ -37,6 +37,7 @@ tara-tarafold.workspace = true
 tara-design.workspace = true
 tara-video.workspace = true
 tara-distributors.workspace = true
+tara-polar.workspace = true
 tara-promotions.workspace = true
 tara-markets.workspace = true
 tara-projects.workspace = true

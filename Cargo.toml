@@ -9,6 +9,7 @@ publish = false
 
 [workspace.dependencies]
 axum = "0.8"
+base64 = "0.22"
 bytes = "1"
 dotenvy = "0.15"
 futures-util = "0.3"
@@ -66,6 +67,7 @@ tara-gateway = { path = "crates/gateway" }
 tara-hq = { path = "crates/hq" }
 tara-messages = { path = "crates/messages" }
 tara-people = { path = "crates/people" }
+tara-polar = { path = "crates/polar" }
 tara-promotions = { path = "crates/promotions" }
 tara-realtime = { path = "crates/realtime" }
 tara-sandboxes = { path = "crates/sandboxes" }
