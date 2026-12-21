@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BarChart3, Boxes, Cloud as CloudIcon, Flag, Gift, HandCoins, Megaphone, KeyRound, LayoutDashboard, LogOut, Moon, ScrollText, ShieldCheck, Sun, Users, Video } from "lucide-react";
+import { Activity, BarChart3, Boxes, Cloud as CloudIcon, CreditCard, Flag, Gift, HandCoins, Megaphone, KeyRound, LayoutDashboard, LogOut, Moon, ScrollText, ShieldCheck, Sun, Users, Video } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -24,6 +24,7 @@ const pages: { href: string; label: string; icon: typeof Users; needs?: Permissi
   { href: "/gather", label: "Gather", icon: Video, needs: ["traffic.see"] },
   { href: "/announcements", label: "Announcements", icon: Megaphone, needs: ["announce"] },
   { href: "/promotions", label: "Promotions", icon: Gift, needs: ["promotions.manage"] },
+  { href: "/polar", label: "Polar", icon: CreditCard, needs: ["audit.money"] },
   { href: "/ads", label: "Tara Ads", icon: Megaphone, needs: ["ads.manage"] },
   { href: "/distributors", label: "Distributors", icon: HandCoins, needs: ["distributors.manage"] },
   { href: "/moderation", label: "Moderation", icon: Flag, needs: ["content.moderate"] },
