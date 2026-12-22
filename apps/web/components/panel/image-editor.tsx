@@ -128,12 +128,15 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const [fill, setFill] = useState("#ffffff");
   const [busy, setBusy] = useState<"ai" | "keep" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [saved, setSaved] = useState<Kept | null>(null);
+  const [savedAs, setSavedAs] = useState<{ kept: Kept; shapes: Shape[]; pics: Pic[] } | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [edits, setEdits] = useState(0);
   const [shapes, setShapes] = useState<Shape[]>([]);
   const [pics, setPics] = useState<Pic[]>([]);
+  // "Saved" holds only while the layers are the ones that were saved; a change to the picture itself clears it in `commit` and `travel`.
+  const saved = savedAs && savedAs.shapes === shapes && savedAs.pics === pics ? savedAs.kept : null;
+  const sentLayers = useRef<{ shapes: Shape[]; pics: Pic[] } | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [picId, setPicId] = useState<string | null>(null);
   const [shapeTool, setShapeTool] = useState<ShapeTool>("path");
@@ -439,7 +442,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     setTextAt(null);
     setAdjust(NEUTRAL);
     setSharp(0);
-    setSaved(null);
+    setSavedAs(null);
     setProblem(null);
     once.current = crypto.randomUUID();
     void history.current.push(next).then(() => {
@@ -457,7 +460,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     setSelection(null);
     setCrop(null);
     setExt(null);
-    setSaved(null);
+    setSavedAs(null);
     setCanUndo(history.current.canUndo);
     setCanRedo(history.current.canRedo);
     setEdits(history.current.steps);
@@ -877,8 +880,13 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const save = async () => {
     setBusy("keep");
     setProblem(null);
+    // Changed layers need a new key, or the server answers with the file it already kept.
+    const sent = sentLayers.current;
+    if (sent && (sent.shapes !== shapes || sent.pics !== pics)) once.current = crypto.randomUUID();
+    sentLayers.current = { shapes, pics };
     try {
-      setSaved(await imagesClient.keep(await blobOf(shapes.length || pics.length ? merged() : doc), prompt.slice(0, 40) || "picture", once.current));
+      const kept = await imagesClient.keep(await blobOf(shapes.length || pics.length ? merged() : doc), prompt.slice(0, 40) || "picture", once.current);
+      setSavedAs({ kept, shapes, pics });
     } catch (failure) {
       setProblem(errorText(failure));
     } finally {

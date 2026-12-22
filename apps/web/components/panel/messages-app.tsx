@@ -7,6 +7,7 @@ import { Archive, ArchiveRestore, ArrowLeft, Ban, Bell, BellOff, Flag, PenLine, 
 
 import { AppBar } from "@/components/panel/app-bar";
 import { Button } from "@tara/ui/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
 import { Input } from "@tara/ui/ui/input";
 import { Label } from "@tara/ui/ui/label";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -121,6 +122,7 @@ function ThreadView({ id, pings, bar, onBack }: { id: string; pings: number; bar
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
   /** The same until the words change or the send worked. */
   const key = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -203,7 +205,10 @@ function ThreadView({ id, pings, bar, onBack }: { id: string; pings: number; bar
   const messages = [...(older?.messages.filter((message) => message.id < first) ?? []), ...shown.messages];
   const more = older ? older.more : shown.more;
   const other = thread.kind === "direct" ? thread.people[0] : undefined;
-  const reportAndBlock = () => void act(() => messagesClient.report(id, true), true);
+  const reportAndBlock = () => {
+    setReporting(false);
+    void act(() => messagesClient.report(id, true), true);
+  };
 
   return <div className="flex min-h-0 flex-1 flex-col">
     <AppBar slot={bar} menu={[
@@ -212,7 +217,7 @@ function ThreadView({ id, pings, bar, onBack }: { id: string; pings: number; bar
         { label: thread.archived ? "Move to inbox" : "Archive", icon: thread.archived ? ArchiveRestore : Archive, onSelect: () => update(thread.archived ? "unarchive" : "archive", !thread.archived) },
       ]),
       ...(other && !blockedByMe ? [{ label: "Block", icon: Ban, separated: true, onSelect: () => void act(() => messagesClient.block(other.id, true), true) }] : []),
-      { label: "Report and block", icon: Flag, onSelect: reportAndBlock },
+      { label: "Report and block", icon: Flag, onSelect: () => setReporting(true) },
     ]} />
     <div className="border-b border-border px-3 py-2">
       <Back title={thread.title} onBack={onBack} />
@@ -235,7 +240,7 @@ function ThreadView({ id, pings, bar, onBack }: { id: string; pings: number; bar
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="accent" disabled={busy} onClick={() => update("accept")}>Accept</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => update("decline", true)}>Decline</Button>
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={reportAndBlock}>Report and block</Button>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setReporting(true)}>Report and block</Button>
         </div>
       </div> : null}
       {canSend ? <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="flex items-end gap-2">
@@ -246,6 +251,18 @@ function ThreadView({ id, pings, bar, onBack }: { id: string; pings: number; bar
         {blockedByMe && other ? <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => void act(() => messagesClient.block(other.id, false))}>Unblock</Button> : null}
       </div>}
     </div>
+    <Dialog open={reporting} onOpenChange={setReporting}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Report and block?</DialogTitle>
+          <DialogDescription>This reports the conversation and blocks the sender.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setReporting(false)}>Cancel</Button>
+          <Button type="button" variant="destructive" onClick={reportAndBlock}>Report and block</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>;
 }
 

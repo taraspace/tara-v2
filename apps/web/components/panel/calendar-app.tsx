@@ -92,7 +92,9 @@ function Month({ day, onDay, onPage, bar }: { day: string; onDay: (day: string) 
 
   const move = (by: number) => {
     const next = new Date(anchor.getFullYear(), anchor.getMonth() + by, 1);
-    setMonth(dayKey(next).slice(0, 7));
+    const first = dayKey(next);
+    // The day under the grid follows the month shown: today if it is in it, else the 1st.
+    select(first.slice(0, 7) === today.slice(0, 7) ? today : first);
   };
   const select = (next: string) => {
     onDay(next);

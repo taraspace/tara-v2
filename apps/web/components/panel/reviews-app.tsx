@@ -8,6 +8,7 @@ import { ArrowLeft, ExternalLink, Minus, PenLine, Plus, RefreshCw, Search, Star,
 import { AppBar } from "@/components/panel/app-bar";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
 import { Input } from "@tara/ui/ui/input";
 import { Label } from "@tara/ui/ui/label";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -324,6 +325,7 @@ function DraftsList({ bar, onResume }: { bar: HTMLElement | null; onResume: (dra
   const setItem = usePanelStore((state) => state.setItem);
   const [again, setAgain] = useState(0);
   const [drafts, setDrafts] = useState<ReviewDraft[]>();
+  const [deleting, setDeleting] = useState<ReviewDraft | null>(null);
   const [loadProblem, setLoadProblem] = useState<string | null>(null);
   const { busy, problem, act } = useAct(() => setAgain((count) => count + 1));
 
@@ -337,9 +339,12 @@ function DraftsList({ bar, onResume }: { bar: HTMLElement | null; onResume: (dra
     return () => { stale = true; };
   }, [looking, changed, again]);
 
-  const remove = (id: string) => void act(async () => {
-    await reviewsClient.deleteDraft(id);
-  });
+  const remove = (id: string) => {
+    setDeleting(null);
+    void act(async () => {
+      await reviewsClient.deleteDraft(id);
+    });
+  };
 
   return <ScrollArea className="flex-1">
     <AppBar slot={bar} menu={[
@@ -363,11 +368,23 @@ function DraftsList({ bar, onResume }: { bar: HTMLElement | null; onResume: (dra
           </p>
           <div className="flex gap-1">
             <Button type="button" size="xs" variant="outline" onClick={() => onResume(entry)}>Resume</Button>
-            <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => remove(entry.id)}>Delete</Button>
+            <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setDeleting(entry)}>Delete</Button>
           </div>
         </li>)}
       </ul>
     </div>
+    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete this draft?</DialogTitle>
+          <DialogDescription>{deleting?.itemName || deleting?.title || "Untitled draft"} will be gone for good.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setDeleting(null)}>Cancel</Button>
+          <Button type="button" variant="destructive" onClick={() => { if (deleting) remove(deleting.id); }}>Delete</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </ScrollArea>;
 }
 
