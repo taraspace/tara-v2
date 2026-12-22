@@ -66,6 +66,10 @@ async fn a_project_is_live_at_once_read_by_all_and_changed_by_its_owner_only() {
     let change = json!({"projectId": id, "title": "Ghost Link 2"});
     assert_eq!(run(&projects, kyaw, "update_project", change.clone()).await.unwrap_err(), StatusCode::NOT_FOUND);
     assert_eq!(run(&projects, mya, "update_project", change).await.unwrap()["status"], "live");
+    // More than five tags can be saved and read back.
+    let many = json!(["audio", "wasm", "rust", "game", "open-source", "sound"]);
+    run(&projects, mya, "update_project", json!({"projectId": id, "tags": many})).await.unwrap();
+    assert_eq!(run(&projects, kyaw, "read_project", json!({"projectId": id})).await.unwrap()["tags"], many);
     // A change must still fit the rules.
     assert_eq!(
         run(&projects, mya, "update_project", json!({"projectId": id, "summary": "short"}))
