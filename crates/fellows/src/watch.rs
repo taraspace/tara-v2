@@ -16,6 +16,12 @@ use crate::{MAX_FAILURES, schedule::Schedule};
 const EVERY: Duration = Duration::from_secs(5);
 const BATCH: i64 = 25;
 
+/// The id of the run for one due time of a task, or of the new session it opens. A run is saved before this tick
+/// commits its own bookkeeping, so a tick that rolls back comes to the same due time again and must find the same ids.
+fn run_id(task: Uuid, planned: DateTime<Utc>, what: &str) -> Uuid {
+    Uuid::new_v5(&task, format!("{what}:{}", planned.timestamp_micros()).as_bytes())
+}
+
 pub async fn watch(db: PgPool, live: Realtime) {
     loop {
         if let Err(error) = tick_inner(&db, Utc::now(), Some(&live)).await {
@@ -122,10 +128,15 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, live: Option<&Realtime>) ->
             0
         };
         let over = day_runs >= f.get::<i32, _>("max_per_day");
-        let turn = Uuid::new_v4();
-        let mut ran = false;
-        let mut ran_chat: Option<Uuid> = None;
-        if due.fire && !over {
+        let turn = run_id(task, planned, "turn");
+        // Already started by a tick that never committed: record it, do not start it again.
+        let started_in: Option<Uuid> = sqlx::query_scalar("SELECT chat_id FROM core.turn WHERE id = $1")
+            .bind(turn)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let mut ran = started_in.is_some();
+        let mut ran_chat: Option<Uuid> = started_in;
+        if started_in.is_none() && due.fire && !over {
             let account: Uuid = f.get("account_id");
             let mode = crate::SessionMode::parse(&t.get::<String, _>("session_mode"));
             // Reuse the empty placeholder made with the task for its first run; later fresh runs get a new session.
@@ -140,7 +151,7 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, live: Option<&Realtime>) ->
             .fetch_optional(&mut *tx)
             .await?;
             let task_chat = match mode {
-                crate::SessionMode::Fresh => empty_chat.unwrap_or_else(Uuid::new_v4),
+                crate::SessionMode::Fresh => empty_chat.unwrap_or_else(|| run_id(task, planned, "chat")),
                 crate::SessionMode::Continuous => {
                     let current: Option<Uuid> = if let Some(chat) = t.get::<Option<Uuid>, _>("chat_id") {
                         sqlx::query_scalar("SELECT id FROM core.chat WHERE id = $1 AND account_id = $2 AND kind = 'fellow_task' AND archived_at IS NULL")
@@ -151,7 +162,7 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, live: Option<&Realtime>) ->
                     } else {
                         None
                     };
-                    current.or(empty_chat).unwrap_or_else(Uuid::new_v4)
+                    current.or(empty_chat).unwrap_or_else(|| run_id(task, planned, "chat"))
                 }
             };
             let name: String = f.get("name");
@@ -313,6 +324,69 @@ mod tests {
             .await
             .unwrap();
         assert!(second_title.ends_with(" · run 2"), "{second_title}");
+    }
+
+    #[tokio::test]
+    async fn a_tick_that_rolled_back_does_not_run_the_same_time_twice() {
+        let Some(db) = tara_db::testing::fresh_pool().await else { return };
+        let (account, fellow, task) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query("INSERT INTO core.account (id) VALUES ($1)")
+            .bind(account)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO core.fellow (id, account_id, name, brief, model, schedule, next_run_at)
+             VALUES ($1, $2, 'Tara', 'Brief', 'test', 'null'::jsonb, now() - interval '1 second')",
+        )
+        .bind(fellow)
+        .bind(account)
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO core.fellow_task (id, fellow_id, account_id, brief, schedule, next_run_at, anchor)
+             VALUES ($1, $2, $3, 'Check the news', '{\"rule\":{\"kind\":\"every\",\"seconds\":300}}'::jsonb, now() - interval '1 second', now() - interval '301 seconds')",
+        )
+        .bind(task)
+        .bind(fellow)
+        .bind(account)
+        .execute(&db)
+        .await
+        .unwrap();
+        let planned: DateTime<Utc> = sqlx::query_scalar("SELECT next_run_at FROM core.fellow_task WHERE id = $1")
+            .bind(task)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+
+        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 1);
+        // What a rollback leaves behind: the run is saved, the clock's own bookkeeping is not.
+        sqlx::query("UPDATE core.fellow_task SET next_run_at = $2, runs = 0, chat_id = NULL WHERE id = $1")
+            .bind(task)
+            .bind(planned)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE core.fellow SET runs = 0, day_runs = 0, last_turn = NULL WHERE id = $1")
+            .bind(fellow)
+            .execute(&db)
+            .await
+            .unwrap();
+
+        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 0, "nothing new is started");
+        let turns: i64 = sqlx::query_scalar("SELECT count(*) FROM core.turn WHERE account_id = $1")
+            .bind(account)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(turns, 1);
+        let (runs, day_runs): (i32, i32) = sqlx::query_as("SELECT runs, day_runs FROM core.fellow WHERE id = $1")
+            .bind(fellow)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!((runs, day_runs), (1, 1), "the run is counted once");
     }
 
     #[tokio::test]
