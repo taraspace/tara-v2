@@ -1,7 +1,8 @@
 # Contributing to Tara
 
 Thanks for wanting to help. Tara is source-available under the [Elastic License 2.0](LICENSE). Read [AGENTS.md](AGENTS.md) and
-[docs/plan.md](docs/plan.md) first: they say how the project is laid out and what it is meant to become.
+[docs/plan.md](docs/plan.md) first: they say how the project is laid out and what it is meant to become. [RULE.md](RULE.md)
+says how a change travels from branch to live site.
 
 ## Before you start
 
@@ -37,11 +38,11 @@ bun run build
 ```
 
 The Rust money, gateway and chat tests need `TEST_DATABASE_URL` pointing at an empty throwaway Postgres (and `TEST_REDIS_URL` for
-chat). Never point them at a database you care about. CI must finish within 3 minutes, so do not add slow steps.
+chat). Never point them at a database you care about. CI must finish within 5 minutes, so do not add slow steps.
 
 ## Making a pull request
 
-1. Fork the repository and branch from `main`.
+1. Fork the repository (teammates with write access skip this) and branch from `main`.
 2. Keep the change to one thing. Say what changed and why in the description.
 3. Follow the existing style and the rules in `AGENTS.md`. In short: apps show and servers decide, money is whole units and
    append-only, every new route says who may call it and has a test for who may not, and never print or commit secrets.
