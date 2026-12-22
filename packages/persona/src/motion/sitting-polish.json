@@ -1,0 +1,12 @@
+{
+  "nailColor": "#ff94b6",
+  "nailTint": 95,
+  "digits": {
+    "toePlates": 100,
+    "bigtoeNailCorners": -34,
+    "bigtoeNailEdge": 1.2,
+    "bigtoeNailArch": 0,
+    "toePlateGloss": 15,
+    "bigtoeNailThickness": 0.1
+  }
+}

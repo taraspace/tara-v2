@@ -1,0 +1,451 @@
+{
+  "Runtime/dna/assembly-v1.bin": {
+    "group": "character",
+    "bytes": 2983390,
+    "sha256": "e25fe50285a34c8c3775fbcda91b858fa454d0c45c5d236bfa44dcfd6b57d18e"
+  },
+  "Runtime/dna/face-v1.bin": {
+    "group": "character",
+    "bytes": 5939592,
+    "sha256": "8990077734a3e4afc2de0a9a92ff79de5adbf5036b61ab85927abd75ddd7d5b6"
+  },
+  "Runtime/epic/custom-masks.bin": {
+    "group": "character",
+    "bytes": 1305888,
+    "sha256": "e4c2525f39cecf6340b22b4bae0c9e7da44b738450b890558d929e1d821ede80"
+  },
+  "Runtime/epic/form-v1.bin": {
+    "group": "character",
+    "bytes": 12991640,
+    "sha256": "3e485db735cbdde60f1009b67c114332d5d1eb3a3d39ebff121d36af7db2cc90",
+    "legacy": {
+      "bytes": 13010171,
+      "sha256": "b0a025292cb4e8100cbcb7ebcd671d7e43d2940f006619a5d901400e63e06ba3"
+    }
+  },
+  "Runtime/epic/state-lods.bin": {
+    "group": "character",
+    "bytes": 146769,
+    "sha256": "035e4fa251dec6e783a8d40d250ffd330dedb28b47ee4c7f8924e08585ec4653"
+  },
+  "Runtime/head/conform-v1.bin": {
+    "group": "character",
+    "bytes": 37814849,
+    "sha256": "8452e98686cb6088ed8c08c8daf7ddf3b4286724a4d6cd0b9bb67fdbf1ab77a7"
+  },
+  "Runtime/head/model-v1.bin": {
+    "group": "character",
+    "bytes": 29349117,
+    "sha256": "07100d85b50ec776a8b155d73d1bef34561a1defb9ad3e034ea46bd50b069523",
+    "legacy": {
+      "bytes": 30087637,
+      "sha256": "975409a5ec3a1b1141c5e28068075214c0685fcdf21117ea126484210ad559a9"
+    },
+    "original": {
+      "bytes": 29897790,
+      "sha256": "bc7c5395d4b7e60bb9966a7a9681585e85ae93e8b319b47f9dba938f9344f0e3"
+    }
+  },
+  "Runtime/posing/skin-v1.bin": {
+    "group": "character",
+    "bytes": 13452825,
+    "sha256": "8dea131e2c0fd7b0020816855bea68e3dbf89d48959e989f8d23e6d936831f86"
+  },
+  "Runtime/presets/regions-v1.bin": {
+    "group": "character",
+    "bytes": 214162,
+    "sha256": "8d79a5e7607b20424a9122b889ddba5d2a7b43579917925edfe9e58a1ad943ef"
+  },
+  "Runtime/studio/epic.ao": {
+    "group": "character",
+    "bytes": 108824,
+    "sha256": "45fae6d856666de447dc1f170c78439ca537d7037c4b88da5a3ceca59b50f735"
+  },
+  "Runtime/studio/epic.skin": {
+    "group": "character",
+    "bytes": 108824,
+    "sha256": "11f029f6ff49577c26353040855cf7e218cff5e4e5b3099e994212b723e59513"
+  },
+  "Runtime/thumbs/epic-asian.jpg": {
+    "group": "character",
+    "bytes": 17896,
+    "sha256": "23ff30de003ea80cf7d5e30cd4c5ee289e0a8a47ad44b02a178d6c4d5dcbfb06"
+  },
+  "Runtime/thumbs/head-ari.jpg": {
+    "group": "character",
+    "bytes": 13161,
+    "sha256": "beb4aef5774e6fec9d581d694c251b653080af0a75c7ad76dc0959d9b890a591"
+  },
+  "Runtime/thumbs/head-iris.jpg": {
+    "group": "character",
+    "bytes": 13258,
+    "sha256": "6380bf9b288c4ac8a4d0b8692626dbeeda738258955dc0d97f05d48a662998f9"
+  },
+  "Runtime/thumbs/head-kai.jpg": {
+    "group": "character",
+    "bytes": 13197,
+    "sha256": "5a6a480084758999d71714d4e897f99fce366101ab944087b7aa70ca3ec583bf"
+  },
+  "Runtime/thumbs/head-lena.jpg": {
+    "group": "character",
+    "bytes": 13130,
+    "sha256": "5f559dba99b5a867dd1b41ff8feba90af01df3bd5e488c36449fb2f69323bde9"
+  },
+  "Runtime/thumbs/head-mira.jpg": {
+    "group": "character",
+    "bytes": 13430,
+    "sha256": "81e3fd2694bc5334468478f2fd7e599e3ab80c26a6ba72d3661709863bcc101b"
+  },
+  "Runtime/thumbs/head-neutral.jpg": {
+    "group": "character",
+    "bytes": 49965,
+    "sha256": "e83f46583ea9d2cf91a3e475091bc6b3472038cab3663af9a630f82db5ed6881"
+  },
+  "Runtime/thumbs/head-noa.jpg": {
+    "group": "character",
+    "bytes": 13117,
+    "sha256": "9e137d70a0a61e494a49cd1a4fccf6912ee9e5fe90ea69cd9e5e12a2c966e657"
+  },
+  "Runtime/thumbs/head-orion.jpg": {
+    "group": "character",
+    "bytes": 13174,
+    "sha256": "45b989d8743a35ba36d84b3045d89d9e6c88ae21427acf73fa0ddcc7f157ae3e"
+  },
+  "Tables/conform/custom/curves.js": {
+    "group": "character",
+    "bytes": 7497,
+    "sha256": "e68d47eb32990c905022e118da063f284f6aef1e7c4b2f3ff738d7cb5872efb7"
+  },
+  "Tables/conform/custom/presets.js": {
+    "group": "character",
+    "bytes": 24551,
+    "sha256": "bd23c159c8af821c60ec279999f8bcb2e796653ab277dbac6035f96c6499243a",
+    "legacy": {
+      "bytes": 24624,
+      "sha256": "9502a6d776b979f6b6d2e9c5dc4e14a0383b1ec14267c98affde0c730afa82c0"
+    }
+  },
+  "Tables/posing/solver-data.js": {
+    "group": "character",
+    "bytes": 407937,
+    "sha256": "434ade4953d38e5d71c5f7473497b2ce77d04b4dfb33354e77ae5f3f5a530d62",
+    "legacy": {
+      "bytes": 408010,
+      "sha256": "3cb1fbb2a31331785c8fda82090a00599056dcc9dbb0c5b85109de6a5d84486d"
+    }
+  },
+  "Tables/rig/mapping.json": {
+    "group": "character",
+    "bytes": 15146,
+    "sha256": "89a1de64ec560ae6a3d26634850b6a3ebc2468daeb81d21a5a00d6326ca8bcfa"
+  },
+  "Skin/surface-0-2048.bin": {
+    "group": "skin",
+    "bytes": 33805957,
+    "sha256": "29ac3b6ed025c6083abf9d1cd444d4ab129f789bfbca7c63d58820c0808a41df"
+  },
+  "Skin/surface-1-2048.bin": {
+    "group": "skin",
+    "bytes": 35493848,
+    "sha256": "337607e784479ee0443cb2fa8d22f267913b5f97119f5f39c01362fa858b9ca3"
+  },
+  "Skin/surface-2-2048.bin": {
+    "group": "skin",
+    "bytes": 27019040,
+    "sha256": "304259044d4b3c0d1bcf8129a6ccbec830b2123c73f55207dbe818da5717cbc9"
+  },
+  "Skin/surface-3-2048.bin": {
+    "group": "skin",
+    "bytes": 35822828,
+    "sha256": "4d2252d446709a01852788a6bad6904008eda4e735c75259ac5a5c50d62b5404"
+  },
+  "Skin/surface-4-2048.bin": {
+    "group": "skin",
+    "bytes": 35189958,
+    "sha256": "a1e83a7771e9b993f8488d3f9dd8d16560b9afa6d2c268540109c0091ae86292"
+  },
+  "Skin/surface-5-2048.bin": {
+    "group": "skin",
+    "bytes": 35343140,
+    "sha256": "d874f70d42c586597e3d2d59e5e7c10b97f0f7976c6654d9aa7290c248b439be"
+  },
+  "Skin/surface-6-2048.bin": {
+    "group": "skin",
+    "bytes": 38147403,
+    "sha256": "73d3e9333077303de55d1d5ef35824a681287549ae702f34f98d89e095ae1308"
+  },
+  "Skin/surface-7-2048.bin": {
+    "group": "skin",
+    "bytes": 37676868,
+    "sha256": "e3916daec7eca6a1405b0ad00ddf9c4fdadd46d1162fe07b0f4bfddaf2e61789"
+  },
+  "Skin/surface-8-2048.bin": {
+    "group": "skin",
+    "bytes": 34634187,
+    "sha256": "e3e7b1a15f967b042dcaa5141df3f8d8e6eab8f6f7f7a403355edb38451e2ef0"
+  },
+  "BodySources/Athletic.body": {
+    "group": "athletic",
+    "bytes": 1334424,
+    "sha256": "098cb8c4289ad04e9223c00d62f57deae6674b6cd47e92f00386efc889983910"
+  },
+  "Addons/body/momentum.fmr": {
+    "group": "momentum",
+    "bytes": 42592437,
+    "sha256": "b584baefddb3e20e293329398f0d48749d9733900e2080cacdb0b72e6a4e5336"
+  },
+  "Addons/studio/momentum.skin": {
+    "group": "momentum",
+    "bytes": 151332,
+    "sha256": "fd1456282243520b3a3e1eaac7745553ef23e14ab4e09fab799ec3655db57891"
+  },
+  "Addons/studio/momentum.ao": {
+    "group": "momentum",
+    "bytes": 151332,
+    "sha256": "bc3e98ab6d5f196c531393b533dfcf030d2b22a94db468da1cb8d2f1b36817c4"
+  },
+  "Addons/stockings/stocking-folds.png": {
+    "group": "stockings",
+    "bytes": 767247,
+    "sha256": "590c1ee89f97aaaeb25fbaee11c6c629e5c95f424a2515f626668a423d3aba4d"
+  },
+  "Addons/stockings/stocking-weave.png": {
+    "group": "stockings",
+    "bytes": 1010045,
+    "sha256": "b2e8b3e4f0d9e3c87ebbe0322f58bfe1e7f70fe56a3e7e5d2d1c6d861a9bf94d"
+  },
+  "Addons/stockings/stocking-tears.bin": {
+    "group": "stockings",
+    "bytes": 3696136,
+    "sha256": "8d9cecfed402980353c362a3250ed010d583c549ab66c5c755faca46c613325e"
+  },
+  "Addons/stockings/contact.txt": {
+    "group": "stockings",
+    "bytes": 81116,
+    "sha256": "84a76f7985ded3fe651941fb37a563dc911eb095f7b0f52b1676bd04f0b093a7"
+  },
+  "Addons/anatomy/atlas.json": {
+    "group": "anatomy",
+    "bytes": 260163,
+    "sha256": "a5b618ca67730e11e867bb4a18d5fff378777d99c6c78155257d135a160b5cbf",
+    "legacy": {
+      "bytes": 256111,
+      "sha256": "fdfe7a2882a6552adde98206cc7e64d65c476fb85da6c40bd1344f32de808550"
+    }
+  },
+  "Addons/skin/porcelain/color.png": {
+    "group": "porcelain",
+    "bytes": 4854499,
+    "sha256": "9df2e63700578f3958c7c03f9a23b15d7ff3a04b5f088fba14e29c74a37982f0"
+  },
+  "Addons/skin/porcelain/gray.png": {
+    "group": "porcelain",
+    "bytes": 4654997,
+    "sha256": "2553a1abd1d780f47e6e4707ca475ebf57e49d10a3aa24c47c1601c3f585e3e0"
+  },
+  "Addons/skin/porcelain/normal.png": {
+    "group": "porcelain",
+    "bytes": 7417927,
+    "sha256": "f7da09b9c5ec1138fa85721e0c07f57fbebf02ccdf74b8b4b79fceb0bd707be9"
+  },
+  "Addons/faces/sora-05.face": {
+    "group": "sora-05",
+    "bytes": 1306021,
+    "sha256": "43ad0aec4daa8a5bb8655b1cc8e6df6561bc16a2746bcfce24f2e5e8861145e9"
+  },
+  "Addons/faces/lexi.face": {
+    "group": "lexi",
+    "bytes": 1382771,
+    "sha256": "62097ee89e75831ebab996ae4b757f43a0703346cfed596ce812c5e6aec0df64"
+  },
+  "Addons/hairstyles/shadow-blonde.jpg": {
+    "group": "shadow-blonde",
+    "bytes": 12118,
+    "sha256": "aeb2c7ec4e64f7e3839fb65baaf67c0c2af4b7292be24e8d0325f488c9035761"
+  },
+  "Addons/hairstyles/shadow-blonde.hair": {
+    "group": "shadow-blonde",
+    "bytes": 5553027,
+    "sha256": "75b6fc139b2ba68e9350be9cf3f634e2060e8794e64d955b5c3f4d6e162667cb"
+  },
+  "Addons/accessories/silver-jewelry.json": {
+    "group": "silver-jewelry",
+    "bytes": 3358,
+    "sha256": "295df2a742922c491fb96555f15527630bf6d7ff1e7d5da50934a37b1289f6ce"
+  },
+  "Addons/textiles/canvas.png": {
+    "group": "textiles",
+    "bytes": 382486,
+    "sha256": "9fb1e5ef3254225d4f248d53bc5055d3cf56c8bc7b795d4f3a35aa077c3d5eee"
+  },
+  "Addons/textiles/crepe.png": {
+    "group": "textiles",
+    "bytes": 494008,
+    "sha256": "f87ae3977045f352bc7c520af8aecf132515819697e1d6db3fdeead47c29beea"
+  },
+  "Addons/textiles/denim.png": {
+    "group": "textiles",
+    "bytes": 481001,
+    "sha256": "c6fdeb50126e98d4922286328534f54f7828b44e0d49fe35d9c0a1f71ebf1db6"
+  },
+  "Addons/textiles/flannel.png": {
+    "group": "textiles",
+    "bytes": 491828,
+    "sha256": "65f8d6aab227edeb674c049adb4509eea6c78513cd33d56f6fc99960f2d568ed"
+  },
+  "Addons/textiles/fleece.png": {
+    "group": "textiles",
+    "bytes": 452838,
+    "sha256": "be94793d582a33494ff952a08c7fb4638fe67f9c951756ec05cae9f4ebfe4eca"
+  },
+  "Addons/textiles/jersey.png": {
+    "group": "textiles",
+    "bytes": 451089,
+    "sha256": "53364f386eb493111d2c7c41715c0cde6f04d91dfe4290a70003c79da765c1b5"
+  },
+  "Addons/textiles/leather.png": {
+    "group": "textiles",
+    "bytes": 487045,
+    "sha256": "c5e4e7268d6139091377474628a65b9b62a173f635bc8bbe171a8d74b48305e9"
+  },
+  "Addons/textiles/wool.png": {
+    "group": "textiles",
+    "bytes": 354491,
+    "sha256": "68808788d7f98be385a8aa14212ddcb401887619c5c18a8485d390d72f11fe45"
+  },
+  "Addons/textiles/woven.png": {
+    "group": "textiles",
+    "bytes": 513333,
+    "sha256": "f234255fad663dfaf0feb3d779176f6e2faea3f9c151dd9fa520149a7d6fe464"
+  },
+  "Addons/footsie2/binding.json": {
+    "group": "footsie2",
+    "bytes": 514127,
+    "sha256": "e2587c0bd0cc290dcb3f9b1f85112f6f74bda2088d2336e0aa2ba1d81f7cc7bb"
+  },
+  "Addons/footsie2/anatomy.json": {
+    "group": "footsie2",
+    "bytes": 13862,
+    "sha256": "ce09807caab09cc57ea08b167cd97ce1110f9459e3287e5759d95177a0131391"
+  },
+  "Addons/footsie2/anatomy.bin": {
+    "group": "footsie2",
+    "bytes": 2248748,
+    "sha256": "28b2595cc6e80cb29afc5a49979bb0307afabf344eb7d2ce65793e9b1d2e87c0"
+  },
+  "Addons/footsie2/coupling.json": {
+    "group": "footsie2",
+    "bytes": 10547,
+    "sha256": "d01b01fee10fe666c28e7af2c101feafebc7034ec14654ca3a8e66c9a3b95f4b"
+  },
+  "Addons/footsie2/coupling.bin": {
+    "group": "footsie2",
+    "bytes": 4363680,
+    "sha256": "e65f30aa5493edfaad0db21d6b87ace5e13aa6a68ddee933c9ca34779e3178f1"
+  },
+  "Addons/footsie2/fit.json": {
+    "group": "footsie2",
+    "bytes": 22776,
+    "sha256": "3a63315530b325013bf19a90993a4d6f4c0a89108c7abfc16fe9cb263e9a881e"
+  },
+  "Addons/footsie2/fit.bin": {
+    "group": "footsie2",
+    "bytes": 4054860,
+    "sha256": "7f7af7e4cd8faedd7e4fdb38eb1a160966a013a4a2bf19997887b874b7063310"
+  },
+  "Addons/footsie2/take01-loop.json": {
+    "group": "footsie2",
+    "bytes": 725,
+    "sha256": "6ad45daa68663b134a51958691cefb9785501021b10c651b9162775a322585a8",
+    "previous": [
+      {
+        "bytes": 725,
+        "sha256": "7ba1860c5a47f4db5a811625fb269386988aff2deb4ae0d029156a225549f9a6"
+      },
+      {
+        "bytes": 610,
+        "sha256": "ee42fe6c8a8efa640c6b7a3ad4a50fbe0b6dba1e916a28e89daed79949f2c138"
+      }
+    ]
+  },
+  "Addons/footsie2/take01-loop.bin": {
+    "group": "footsie2",
+    "bytes": 337016,
+    "sha256": "fd9ce6e09ccfc83f7517893b4bd44f45d984e3d845d072dbf901f33e5ed4598c",
+    "previous": [
+      {
+        "bytes": 337016,
+        "sha256": "f24dac10a398af2880455b165141058ff94e4427ec47840a96ae88a96e7e1204"
+      },
+      {
+        "bytes": 99704,
+        "sha256": "9185deb216812ca2a113e140fc438b06689c33cf80309b37d5f4d767cdbf51fe"
+      }
+    ]
+  },
+  "Addons/footsie2/take01-fit.json": {
+    "group": "footsie2",
+    "bytes": 1403,
+    "sha256": "6b62171fd6c2422c5b786708062bb43319272d77b494ab47c060601369283288"
+  },
+  "Addons/footsie2/toe-support.json": {
+    "group": "footsie2",
+    "bytes": 805,
+    "sha256": "46daa7752d0ef38332ece0742150a9a135fd85834fe04059752dcb28df1715cf",
+    "previous": [
+      {
+        "bytes": 805,
+        "sha256": "7ec4bb1c5d1f1a151d70dc55117d86bcdfae4a0713fcce6509213c740f8f6ec4"
+      },
+      {
+        "bytes": 801,
+        "sha256": "d1baeb89963258dd1bd40efa7593c6799f53aa66c7ad19485630f4ba560de102"
+      }
+    ]
+  },
+  "Addons/footsie2/toe-support.bin": {
+    "group": "footsie2",
+    "bytes": 208896,
+    "sha256": "71c1b950b7d67605c6c38124008652d77d8f04707a952ca6f4859211258e26bd",
+    "previous": [
+      {
+        "bytes": 208896,
+        "sha256": "389cb023844e13dac1e1e5dd648477593591e9d27034de45f61e38f7e1dc4339"
+      },
+      {
+        "bytes": 61440,
+        "sha256": "24fce80b4052bcfb969c0affe997a04f3e75c736696338932f0de38b0d99c8b2"
+      }
+    ]
+  },
+  "Addons/footsie2/chroma.png": {
+    "group": "footsie2",
+    "bytes": 2481830,
+    "sha256": "12700d3bbb4159e112151786df12c666a3595bfb2b12aadb3ff0e023bdaacf69"
+  },
+  "Addons/footsie2/detail.png": {
+    "group": "footsie2",
+    "bytes": 840701,
+    "sha256": "994aae74e8b4238c8fa533a9dcecbdcd19cec344314d94aca2afd90053a86407"
+  },
+  "Addons/footsie2/height.png": {
+    "group": "footsie2",
+    "bytes": 259505,
+    "sha256": "08130e1819f45f8bf08184d428df95d6c2fbc4645ee02819d5754b1304a57ab1"
+  },
+  "Addons/footsie2-profile/identity.json": {
+    "group": "footsie2-profile",
+    "bytes": 8327,
+    "sha256": "f4a21df952301173598c238329d0919b79d0008f83e8b1ea7731ae901f1f76ac"
+  },
+  "Addons/footsie2-profile/residual.bin": {
+    "group": "footsie2-profile",
+    "bytes": 111824,
+    "sha256": "3b9cff3d274beb4e5c2cf02b46a99175da48c890a200f0e6136ddae27b82b086"
+  },
+  "Addons/footsie2-profile/complexion.bin": {
+    "group": "footsie2-profile",
+    "bytes": 4194304,
+    "sha256": "bad0657c63e2a21daf1e354b823fff04ec9017b9516874818b18d12bc778c198"
+  }
+}

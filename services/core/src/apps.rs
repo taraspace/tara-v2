@@ -519,6 +519,7 @@ pub const SCREENS: &[&str] = &[
     "paint",
     "linux",
     "arcade",
+    "persona",
     "local-ai",
     "argus",
     "interpreter",

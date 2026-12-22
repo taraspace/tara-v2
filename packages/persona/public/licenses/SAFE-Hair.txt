@@ -1,0 +1,59 @@
+Optional portrait hair generation with SAFE-Hair
+
+Use this combination of models and reference data only for internal,
+noncommercial research. This limit applies to the optional portrait
+generator. Ordinary hair editing and the AnyHair solver have separate
+terms. See ../hair-solver/NOTICE.txt for AnyHair.
+
+The editor and Companion exclude the model weights, USC reference inputs,
+generated head template and third-party Python runtime. Setup downloads the
+required files from their publishers and builds the template locally.
+
+USC-HairSalon
+
+Liwen Hu, Chongyang Ma, Linjie Luo and Hao Li, “Single-View Hair Modeling
+Using a Hairstyle Database” (2015), provide the USC-HairSalon source data.
+Setup uses head_model.obj, strands00001.data and strands00002.data to
+prepare the reference head and 10,000 scalp roots. The USC-HairSalon
+license limits use to internal noncommercial research, evaluation and
+testing. Do not redistribute any part of the data or the template.
+Include the credit and publication reference in documentation and publications.
+Forward public reports and papers using the data to the principal investigator
+when released, as required by the terms at
+https://huliwenkidkid.github.io/liwenhu.github.io/
+
+The fitting step preserves strand roots. Check whether a groom or editable
+project retains source data before sharing it. Installation does not grant
+additional permission to publish results.
+
+Model terms
+
+SAFE-Hair checkpoint and curl bank, CC BY-NC 4.0
+https://huggingface.co/WANGAndyYucheng/SAFE-Hair
+https://creativecommons.org/licenses/by-nc/4.0/
+
+Jonathan Dinu's face parser, noncommercial research and education
+https://huggingface.co/jonathandinu/face-parsing#license-and-citation
+
+Software and supporting components
+
+The Humanoit adapters set up local imports, compute device selection, offline
+image processing, template preparation, strand fitting and binary export
+for SAFE-Hair. The upstream project and its attribution are available at
+https://safe-hair.github.io/
+https://github.com/SAFE-Hair/Code
+
+SAFE-Hair Python code, DINOv2 and MediaPipe Face Landmarker use Apache 2.0.
+The license text is included at ../hair-solver/LICENSE.
+https://github.com/SAFE-Hair/Code/blob/6d0bada7f0a3f9011337b60675db60b3df7c990c/SAFE-Hair/pyproject.toml
+https://github.com/facebookresearch/dinov2
+https://huggingface.co/litert-community/MediaPipe-FaceLandmarker
+
+Installed software retains its own notices and license files. These include
+the Python distribution, uv, PyTorch and the other Python packages. NVIDIA
+software terms apply to the optional CUDA build on compatible Windows PCs.
+https://docs.python.org/3/license.html
+https://docs.astral.sh/uv/reference/policies/license/
+https://pypi.org/project/msvc-runtime/
+https://docs.nvidia.com/cuda/eula/index.html
+https://docs.nvidia.com/cudnn/reference/eula/

@@ -32,6 +32,8 @@ const DOCS_MOVES: [string, string][] = [
 ];
 
 /** Where the first hosted Orbit app lives (Swarm, on its own deployment): only this list lets Tara frame it besides E2B previews. */
+// The Persona editor (packages/persona) is framed from its own origin, only where one is set.
+const PERSONA_ORIGIN = process.env.NEXT_PUBLIC_PERSONA_URL ? new URL(process.env.NEXT_PUBLIC_PERSONA_URL).origin : "";
 const SWARM_ORIGIN = (process.env.NEXT_PUBLIC_SWARM_ORIGIN ?? "https://swarmgg.vercel.app").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
@@ -132,7 +134,7 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=()" },
-          { key: "Content-Security-Policy", value: `frame-ancestors 'none'; frame-src 'self' https://*.e2b.app ${SWARM_ORIGIN}; base-uri 'self'; form-action 'self'; object-src 'none'` },
+          { key: "Content-Security-Policy", value: `frame-ancestors 'none'; frame-src 'self' https://*.e2b.app ${SWARM_ORIGIN} ${PERSONA_ORIGIN}; base-uri 'self'; form-action 'self'; object-src 'none'` },
         ],
       },
       {

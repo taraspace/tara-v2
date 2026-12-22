@@ -1,0 +1,17 @@
+.hair-setup,.hair-setup-confirm,.hair-setup-terms{display:grid;gap:9px;min-width:0;overflow-wrap:anywhere}
+.hair-setup{scroll-margin-block:6px;container-type:inline-size;padding:12px;border:1px solid var(--pg-border-3);border-radius:6px;background:var(--fill)}
+.hair-setup-heading,.hair-setup-actions,.hair-setup-progress{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hair-setup-heading{justify-content:space-between}
+.hair-setup-state{font-size:12px;color:var(--accent)}
+.hair-setup-progress .hair-fit-track{flex:1;min-width:75px}
+.hair-setup-count{font:11px var(--mono);color:var(--sub);white-space:nowrap}
+.hair-setup-terms{gap:0;margin:0;padding:0;list-style:none;font-size:12px}
+.hair-setup-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;min-height:27px;border-bottom:1px solid var(--pg-border-3)}
+.hair-setup-row>span:first-child,.hair-setup-source{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hair-setup-source{color:var(--sub);font-size:11px;max-width:140px}
+.hair-setup a{color:var(--accent);text-underline-offset:2px}
+.hair-setup .hair-setup-notice{margin:0;line-height:1.45}
+@container (max-width:420px){
+  .hair-setup-source{display:none}
+  .hair-setup-row{grid-template-columns:minmax(0,1fr) auto}
+}

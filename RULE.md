@@ -19,8 +19,9 @@ There is one long-lived branch, `main`. There is no staging branch and no stagin
 ## The rules
 
 1. `main` is always safe to deploy. Nobody pushes to it directly.
-2. One PR carries 10 solved issues. Checks are expensive, so no PR for a small one: fixes collect on a batch branch,
-   one commit each, and the PR is opened when it closes 10. A broken live site does not wait (rule 7).
+2. One PR carries 10 solved issues. Checks are expensive, so nothing small travels: fixes collect on a local batch
+   branch, one commit each, and only when it closes 10 is it checked in full, pushed and opened as a PR. Until then run
+   only the quick check for what you changed. A broken live site does not wait (rule 7).
 3. A batch branch lasts until it holds 10. Bring `main` into it often, and keep anything unfinished behind a switch.
 4. Green before push ([AGENTS.md](AGENTS.md#green-before-push)).
 5. A second person looks, always for money, keys, sign-in and database migrations.
@@ -44,13 +45,13 @@ none. Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
    git switch -c feat/short-name
    ```
 2. Build, and commit small. Add files by name, not everything at once.
-3. Catch up and check on your machine, until it ends with "all green":
+3. When the batch closes 10 issues, catch up and check on your machine, until it ends with "all green":
    ```
    git fetch
    git merge origin/main
    bun run check
    ```
-4. When the batch closes 10 issues, read its whole diff, then push and open the PR (one `Closes #N` line each):
+4. Read its whole diff, then push and open the PR (one `Closes #N` line each):
    ```
    git push -u origin HEAD
    gh pr create --web
@@ -106,7 +107,7 @@ Bring it back with `git switch -c feat/short-name archive/feat/short-name`.
 Follow the rules above, and help the person follow them.
 
 - **Before editing**, look at the branch you are on. On `main`, switch to the batch branch, or make one.
-- **Do not open or suggest a PR** until the batch closes 10 issues. Say how many it holds.
+- **Do not run the full check, push, or suggest a PR** until the batch closes 10 issues. Say how many it holds.
 - **Say what comes next** in the loop when you finish a step: what is uncommitted, unchecked, unpushed or unmerged.
 - **Suggest, do not do**: commit, push, open a PR, merge and delete only when the person asks. A merge deploys, so
   say that when you suggest one.

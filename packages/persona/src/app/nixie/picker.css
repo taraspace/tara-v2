@@ -1,0 +1,162 @@
+/* NixieFX b93e26c — src/editor/styles.css and particles/curveGraph.css.
+   The shared theme, HSV field and button rules already live in widgets.css. */
+.pg-swatch {
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--pg-border-2);
+  border-radius: 4px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #c4c4c4 25%, transparent 25%),
+    linear-gradient(-45deg, #c4c4c4 25%, transparent 25%);
+  background-size: 6px 6px;
+  box-shadow: var(--pg-field-shadow);
+  cursor: pointer;
+  outline: none;
+}
+
+.pg-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 2px;
+  background: var(--c, #fff);
+}
+
+.pg-swatch:hover {
+  border-color: var(--pg-accent);
+}
+
+.pg-color-popover {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  width: 244px;
+  border: 1px solid var(--pg-border-2);
+  border-radius: 8px;
+  background: var(--pg-panel);
+  box-shadow:
+    var(--pg-inset),
+    0 24px 60px rgb(0 0 0 / 0.55);
+}
+
+.pg-color-popover.pg-color-popover-embedded {
+  position: static;
+  z-index: auto;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.pg-editor-shell > .pg-floating-panel {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--pg-border-2);
+  border-radius: 8px;
+  background: var(--pg-panel-2);
+  box-shadow:
+    0 18px 44px rgb(0 0 0 / 0.56),
+    var(--pg-inset);
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--pg-text);
+}
+
+.pg-editor-shell > .pg-floating-panel.dragging {
+  user-select: none;
+  cursor: grabbing;
+}
+
+.pg-editor-shell .pg-floating-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--pg-border);
+  background: linear-gradient(180deg, #2c2926 0%, #252220 100%);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.pg-editor-shell > .pg-floating-panel.dragging .pg-floating-panel-head {
+  cursor: grabbing;
+}
+
+.pg-editor-shell .pg-floating-panel-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pg-text);
+  font-family: var(--pg-interface-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-editor-shell .pg-floating-panel-hr {
+  flex: 1;
+  height: 1px;
+  background: var(--pg-border-2);
+}
+
+.pg-editor-shell .pg-floating-panel-meta {
+  flex: 0 0 auto;
+  color: var(--pg-text-3);
+  font-size: 10px;
+}
+
+.pg-editor-shell .pg-floating-panel-close {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--pg-border);
+  border-radius: 4px;
+  background: var(--pg-raised);
+  color: var(--pg-text-2);
+  box-shadow: var(--pg-inset);
+  cursor: pointer;
+}
+
+.pg-editor-shell .pg-floating-panel-close:hover {
+  background: var(--pg-hover);
+  color: var(--pg-text);
+}
+
+/* The curve editor's body sits inside the panel; size it like the old popover
+   and let the inner sections (toolbar/canvas/keys/foot) render unchanged. */
+.pg-editor-shell .pg-floating-panel-body {
+  width: 500px;
+  max-width: 92vw;
+}
+
+.pg-editor-shell .pg-floating-panel-body-gradient {
+  width: 380px;
+}
+
+.pg-editor-shell .pg-floating-panel-body-color {
+  width: 244px;
+}
+/* The host editor doesn't load Tailwind. */
+.pg-editor-shell > .pg-floating-panel{width:auto;line-height:1.45}
+.pg-editor-shell .pg-color-inline{padding:0}
+.pg-editor-shell .pg-color-labelrow{color:var(--pg-text-4)}
+.pg-editor-shell .pg-color-inline .col-span-full{grid-column:1/-1;display:flex;gap:8px}
+.pg-editor-shell .pg-floating-panel-close .size-3{width:12px;height:12px}
+.pg-editor-shell .pg-floating-panel .pg-btn:disabled{opacity:.45;pointer-events:none}
+.pg-editor-shell .pg-swatch:focus-visible{outline:1px solid var(--pg-accent)}
+.pg-picker-mount,.pg-picker-mount>span{display:flex}

@@ -1,0 +1,9 @@
+.hair-fit-track{position:relative;height:6px;border-radius:4px;overflow:hidden;background:var(--pg-border-3)}
+.hair-fit-track progress{display:block;appearance:none;width:100%;height:100%;border:0;background:transparent;accent-color:var(--accent)}
+.hair-fit-track progress::-webkit-progress-bar{background:transparent}
+.hair-fit-track progress::-webkit-progress-value{background:var(--accent);border-radius:4px}
+.hair-fit-track progress::-moz-progress-bar{background:var(--accent);border-radius:4px}
+.hair-fit-track progress:indeterminate{opacity:0}
+.hair-fit-track:has(progress:indeterminate)::after{content:'';position:absolute;inset:0 auto 0 0;width:33%;border-radius:4px;background:var(--accent);animation:hair-wait 1.2s ease-in-out infinite alternate}
+@keyframes hair-wait{to{transform:translateX(203%)}}
+@media(prefers-reduced-motion:reduce){.hair-fit-track:has(progress:indeterminate)::after{animation:none;width:100%;background:repeating-linear-gradient(120deg,var(--accent) 0 5px,transparent 5px 10px)}}

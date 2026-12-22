@@ -1,0 +1,40 @@
+.companion-access{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 20px;
+  padding:14px 16px;background:#392b24;color:var(--ink);border:1px solid #966249;border-radius:8px;
+  font-size:13px;line-height:1.5;overflow-wrap:anywhere
+}
+.access-heading{display:flex;align-items:flex-start;gap:10px}
+.access-heading>.ic{width:19px;height:19px;margin-top:2px;color:var(--strong)}
+.access-message h3{color:var(--strong);font-size:16px}
+.access-message p{margin-top:3px}
+.access-steps{color:var(--text);grid-column:1/-1;margin:0;padding:0 0 0 29px}
+.access-steps li{padding-left:2px}
+.access-steps li+li{margin-top:4px}
+.access-steps li::marker{color:var(--strong);font-weight:600}
+.access-steps strong{font-weight:600;color:var(--ink)}
+.access-steps li:last-child strong{white-space:nowrap}
+.access-controls{
+  display:inline-grid;place-items:center;vertical-align:middle;width:23px;height:23px;
+  margin:0 2px;border-radius:50%;background:var(--ink);color:var(--fill)
+}
+.access-controls .ic{width:14px;height:14px;stroke-width:2.25}
+.companion-access button.primary{height:34px;font-size:13px;padding-inline:14px;background:var(--accent)}
+.companion-access button.primary:not(:disabled):hover{background:var(--strong)}
+.window.companion-window:has(.companion-access:not([hidden])){margin-top:8dvh}
+.companion-window .companion-access{grid-template-columns:1fr;justify-items:start;font-size:14px}
+.companion-window .companion-access button{margin-left:29px}
+.companion-window .can-request button{grid-row:2}
+.companion-window .can-request .access-steps{border-top:1px solid #684938;padding-top:10px}
+body:has(>.companion-access){display:flex;flex-direction:column}
+body:has(>.companion-access)>#app{min-height:0;flex:1}
+body>.companion-access{
+  flex:none;border-width:0 0 1px;border-radius:0;padding:12px max(18px,(100vw - 1040px)/2);
+  max-height:40dvh;overflow:auto;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px
+}
+body>.companion-access button{grid-column:2;grid-row:1/3}
+body>.companion-access .access-steps{grid-column:1}
+body:has(.companion-window[open])>.companion-access{display:none}
+@media(max-width:620px){
+  body>.companion-access{grid-template-columns:1fr;gap:8px}
+  body>.companion-access button{grid-area:auto;justify-self:start;margin-left:29px}
+}

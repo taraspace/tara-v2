@@ -1,0 +1,10 @@
+.quality-panel .line .select,.quality-panel .quality-name{min-width:0;flex:1;max-width:56%}
+.quality-panel .line .select select{width:100%;text-overflow:ellipsis}
+.quality-panel .quality-name{color:var(--text);background:var(--fill);border:1px solid var(--line);font-size:12px;height:27px;border-radius:5px;padding:0 8px}
+.quality-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.quality-actions button.secondary{display:flex;justify-content:center;gap:4px;font-size:11px;padding:0 4px;min-width:0}
+.quality-actions button .ic{width:13px;height:13px}
+.quality-resolution,.quality-source{color:var(--sub);font-size:11px;font-variant-numeric:tabular-nums}
+.quality-resolution{align-self:flex-end;margin-top:-4px}
+.quality-group{border-bottom:1px solid var(--line)}
+.quality-group .toggle{min-height:28px}

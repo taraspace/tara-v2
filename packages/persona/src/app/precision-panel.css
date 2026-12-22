@@ -1,0 +1,16 @@
+.precision-panel .choose.precision-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+.precision-panel .precision-grid button{height:28px;padding:0 3px}
+.precision-panel>.pad+.pad{padding-top:0}
+.precision-actions{display:flex;gap:6px}
+.precision-actions button{flex:1}
+.precision-curve{stroke:#ffead5;stroke-width:1.2;filter:drop-shadow(0 1px 1px #231616ab)}
+.precision-radius{fill:#ffe1c309;stroke:#fff9;stroke-dasharray:4 4}
+.precision-panel .smooth-modes button{height:30px;gap:4px;padding:0 2px}
+.precision-panel .smooth-modes .ic{width:14px;height:14px}
+.precision-radius.face-brush{fill:#ffe1c310;stroke:white;stroke-width:1.5;stroke-dasharray:none;filter:drop-shadow(0 0 1px #271108)}
+.face-brush.working{fill:#ffbe751d;stroke:#ffcb91}
+.face-brush.working.restore{fill:#90e1ff1d;stroke:#b6e8ff}
+.face-brush.paused{fill:none;stroke-dasharray:3 4}
+.shape-fit .metric{display:flex;justify-content:space-between;padding:5px}
+.shape-fit button{min-height:28px;padding:0 9px;background:var(--pg-raised)}
+.shape-fit button.primary{background:var(--pg-accent)}

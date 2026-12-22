@@ -1,0 +1,9 @@
+.opening .pg-app-actions{margin-left:auto}
+.opening .library-entry:disabled{opacity:.85}
+.opening .opening-group{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--sub)}
+.opening .stage-top{justify-content:flex-start;color:var(--sub)}
+.opening .viewport{background:radial-gradient(ellipse at 50% 43%,#484340,#292624)}
+body:has(#app.opening) .companion-window::backdrop{background:#100e0c38;backdrop-filter:blur(1px)}
+/* The preview is only a backdrop for the Companion and file setup dialogs. */
+body:has(> dialog:modal) .opening > #loading{display:none}
+body:not(:has(> dialog:modal)) .opening > :not(#loading){visibility:hidden}

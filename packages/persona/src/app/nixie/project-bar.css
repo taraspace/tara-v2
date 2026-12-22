@@ -1,0 +1,79 @@
+/* NixieFX src/editor/styles.css — ProjectTopBar and switcher */
+.pg-project-topbar{gap:12px}
+.pg-project-topbar .file-menu{width:26px;height:26px}
+.pg-project-topbar .brand{flex:none;padding:3px;margin:-3px}
+.pg-project-switcher{display:flex;align-items:center;gap:4px;min-width:0}
+.pg-project-tabs{display:flex;gap:5px;overflow-x:auto;min-width:0;scrollbar-width:none}
+.pg-project-tab{
+  display:flex;align-items:center;flex:none;height:26px;padding-right:3px;
+  border:1px solid var(--pg-border-2);border-radius:6px;background:var(--pg-panel);
+  color:var(--pg-text-2);box-shadow:var(--pg-inset)
+}
+.pg-project-tab:not(.active):hover{background:var(--pg-hover);color:var(--pg-text)}
+.pg-project-tab.active{background:var(--soft);border-color:#895642;color:var(--strong)}
+.pg-project-tab .pg-project-tab-name{
+  height:100%;padding:0 6px 0 9px;font-size:12px;font-weight:600;color:inherit;background:transparent
+}
+.pg-project-tab-name span,.pg-project-option span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg-project-tab-name span{max-width:104px}
+.pg-project-tab .project-name{width:min(142px,34vw);margin:0 6px;padding:0 3px;outline:0;background:var(--pg-sunken);color:var(--pg-text)}
+.pg-project-tab .pg-project-close{width:18px;height:18px;color:inherit;opacity:.78}
+.pg-project-close .ic{width:12px;height:12px}
+.pg-project-tab .pg-project-close:hover{opacity:1;background:rgb(0 0 0 / .24)}
+.pg-project-switcher .pg-project-select{width:24px;height:24px}
+.pg-project-select[aria-expanded=true]{background:var(--pg-hover)}
+.pg-app-actions{display:inline-flex;align-items:center;gap:6px;flex:none;margin-left:auto}
+.pg-app-actions .pg-app-btn{height:27px;border-color:var(--pg-border-2)}
+.pg-project-topbar .pg-open-wizard[aria-pressed=true]{
+  background:#153d80;border-color:#79b1ff;color:#f1f7ff;box-shadow:inset 0 0 0 1px #3671c6
+}
+.pg-project-topbar .pg-open-wizard[aria-pressed=true]:hover:not(:disabled){background:#1a4da1;border-color:#a6cbff}
+.pg-editor-link>.ic{color:var(--pg-accent-2)}
+.pg-editor-link span{display:inline-flex;align-items:center;gap:3px}
+.pg-editor-link span .ic{width:12px;height:12px;color:var(--pg-text-2)}
+.pg-app-actions .pg-new-content[hidden]{display:none}
+.pg-app-actions .pg-new-content,.pg-app-actions .mcp-settings[data-connected=true]{color:var(--pg-accent-2)}
+dialog.pg-project-list{
+  position:fixed;inset:auto;margin:0;width:min(280px,calc(100vw - 12px));max-height:calc(100dvh - 88px);
+  padding:0;border-radius:9px;border:1px solid var(--pg-border-3);background:var(--pg-panel);color:var(--pg-text);
+  --pg-text-3:#aa9d92;--pg-text-4:#ad9f93;box-shadow:0 14px 36px #0007
+}
+.pg-project-list::backdrop{background:transparent}
+.pg-project-options{padding:5px;display:grid;grid-template-columns:minmax(0,1fr)}
+.pg-project-option{justify-content:flex-start;text-align:left;padding:7px 9px;gap:9px}
+.pg-project-option>.ic{color:var(--pg-accent)}
+.pg-project-options .pg-welcome-section-label{margin:7px 8px 4px}
+.pg-project-list>.link{width:100%;justify-content:flex-start;padding:0 14px;height:34px;border-top:1px solid var(--pg-border)}
+/* Keep the project tab and wizard label visible as more actions join the bar. */
+@media(max-width:1232px){
+  .pg-app-actions :is(.pg-editor-link,.mcp-settings,.pg-new-content){width:26px;padding:0}
+  .pg-app-actions :is(.pg-editor-link,.mcp-settings,.pg-new-content) span{display:none}
+}
+@media(max-width:960px){
+  .pg-app-actions .pg-app-btn:not(.pg-open-wizard){width:26px;padding:0}
+  .pg-app-actions .pg-app-btn:not(.pg-open-wizard) span{display:none}
+}
+@media(max-width:895px){
+  .pg-project-topbar{gap:7px;padding-inline:7px}
+  .pg-project-topbar .brand strong{display:none}
+}
+@media(max-width:720px){
+  .pg-app-actions .pg-open-wizard{width:26px;padding:0}
+  .pg-app-actions .pg-open-wizard span{display:none}
+  .pg-project-switcher{gap:2px}
+  .pg-project-tabs{gap:3px}
+  .pg-project-tab-name span{max-width:74px}
+  .pg-project-tab .pg-project-tab-name{padding:0 4px 0 7px}
+}
+@media(max-width:500px){
+  .pg-project-topbar{overflow-x:auto;scrollbar-width:none}
+  .pg-project-switcher{min-width:98px}
+  .pg-project-tab{padding-right:1px}
+  .pg-project-tab .pg-project-tab-name{padding:0 1px 0 4px}
+  .pg-project-tab-name span{max-width:46px}
+}
+@media(max-width:420px){
+  .pg-project-topbar .brand{display:none}
+  .pg-project-topbar{padding-inline:4px;gap:4px}
+  .pg-project-topbar .pg-app-actions,.pg-project-topbar .main-actions{gap:2px}
+}

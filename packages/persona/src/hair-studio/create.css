@@ -1,0 +1,15 @@
+.hair-create .hair-attach{padding:12px 9px;flex-wrap:wrap;justify-content:center;border:1px dashed var(--pg-border-3);border-radius:6px}
+.hair-create .hair-attach .hint{flex:1 1 105px}
+.hair-create .hair-input.dropping{background:var(--soft)}
+.hair-create .hair-portrait{display:block;align-self:center;width:min(100%,235px);height:auto;cursor:zoom-in;overflow:hidden;background:var(--fill)}
+.hair-create .hair-portrait img{display:block;width:100%;max-height:32vh;object-fit:contain}
+.hair-create .groom-option:disabled{opacity:1}
+.hair-create .groom-prompt{min-height:88px}
+.hair-create [role=status]{color:var(--text)}
+.groom-enlarge.hair-zoom img{width:auto;max-width:88vw;max-height:88vh}
+.hair-fit-progress{display:grid;gap:9px;padding:12px;border:1px solid var(--pg-border-3);border-radius:6px;background:var(--fill)}
+.hair-fit-heading,.hair-fit-footer{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.hair-fit-time{font:13px var(--mono);color:var(--accent)}
+.hair-fit-stage{font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums}
+.hair-fit-footer{color:var(--sub);font-size:11.5px;flex-wrap:wrap}
+.hair-fit-footer button{font-size:12px;padding:0 9px;height:28px}

@@ -1,0 +1,37 @@
+body{margin:0}
+.license-dialog a{
+  color:#ffbc96;text-decoration:underline;text-underline-offset:2px}
+.pg-welcome-aside .about-link{align-self:flex-start;display:flex;gap:6px;align-items:center;margin-top:12px}
+dialog.about-window{width:min(410px,94vw)}
+.about-window .modal-main{gap:16px;line-height:1.5}
+.about-brand{display:flex;align-items:center;gap:12px}
+.about-brand strong{display:block;font-size:17px;letter-spacing:-.02em}
+.about-brand span{color:var(--sub);font-size:12px}
+.about-technology{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px}
+.about-technology a{color:var(--strong);width:fit-content;text-underline-offset:3px}
+dialog.license-dialog{width:min(440px,92vw);max-height:90dvh;overflow:auto;padding:22px;background:#241f1b;
+  border:1px solid #584a40;border-radius:12px;color:#f5ede5;font:14px/1.5 system-ui,sans-serif}
+.license-dialog::backdrop{background:#0009}
+.license-dialog h2{margin:0;font-size:17px;color:inherit}
+.license-dialog p{margin:14px 0}
+.license-dialog form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+.license-dialog button{padding:8px 14px;border-radius:6px;color:inherit;border:1px solid #584a40;background:#302925}
+.license-dialog button[value=agree]{background:#ffbc96;color:#271810}
+
+body:has(.pack-message){background:#1c1a18;color:#eee3da}
+.pack-message{max-width:30rem;margin:12vh auto;padding:2rem;font:16px/1.55 system-ui,sans-serif}
+.pack-message h1{font-size:1.55rem;line-height:1.2}
+.pack-message p{color:#d9cac1}
+.pack-message button,.pack-message a{font:inherit}
+.pack-message button{background:#ffb492;border:none;color:#271d18;padding:.55rem 1.2rem;border-radius:.5rem;cursor:pointer;margin-right:1rem}
+.pack-message a{color:#ffb492}
+
+.asset-terms{font-size:12px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.asset-terms summary{cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--sub);padding:9px 7px}
+.asset-terms summary::-webkit-details-marker{display:none}
+.asset-terms summary:hover,.asset-terms[open] summary,.asset-credits,.terms-rows a{color:var(--strong)}
+.asset-terms summary svg:last-child{margin-left:auto}
+.asset-terms[open] summary svg:last-child{transform:rotate(180deg)}
+.terms-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 15px;color:var(--sub);padding:2px 8px 13px;line-height:1.45}
+.terms-rows strong{color:var(--strong);font-weight:500}
+.asset-credits,.terms-rows a{text-underline-offset:2px}

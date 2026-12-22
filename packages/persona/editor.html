@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c1a18">
+<title>Humanoit Editor</title>
+<link rel="icon" type="image/png" sizes="64x64" href="./humanoit-favicon.png">
+<link rel="stylesheet" href="./src/app/licenses.css">
+<link rel="stylesheet" href="./src/app/nixie/widgets.css">
+<link rel="stylesheet" href="./src/app/loading.css">
+</head>
+<body>
+<main id="app" data-entry="editor">
+  <div id="loading">
+    <div class="brand"><img src="./humanoit.png" width="24" height="24" alt=""><strong class="pg-brand-name">Humanoit Editor</strong></div>
+    <progress max="100" value="1" aria-label="Loading editor"></progress>
+    <span role="status">Preparing the studio…</span>
+  </div>
+</main>
+<script type="module" src="./src/start.js"></script>
+</body>
+</html>

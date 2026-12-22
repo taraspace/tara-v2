@@ -1,0 +1,29 @@
+.dental-panel .pad+.pad,.dental-panel>.lash-panel>.pad{padding-top:0}
+.dental-tools,.bite-summary,.lash-picker{display:flex;align-items:center;gap:8px}
+.dental-tools .tool,.lash-panel .group-title .tool{margin-left:auto}
+.dental-map{width:min(100%,336px);aspect-ratio:336/257;position:relative;margin:0 auto;background:radial-gradient(ellipse at 44% 45%,var(--fill),transparent 80%);user-select:none}
+.dental-map>img,.lash-color img{display:block;width:100%;height:100%;pointer-events:none}
+.dental-map button.bite-handle{--dial:#fff8ef;position:absolute;transform:translate(-50%,-50%);cursor:ew-resize;touch-action:none;width:27px;height:27px;border:none;background:transparent;padding:0;outline-offset:2px}
+.dental-map button.bite-handle.vertical{transform:translate(-50%,-50%) rotate(-90deg);cursor:ns-resize}
+.bite-handle .bite-knob,.bite-handle .bite-axis,.bite-handle .bite-axis:before,.bite-handle .bite-axis:after{position:absolute;display:block;pointer-events:none}
+.bite-handle .bite-knob{border-radius:50%;background:#352620b8;box-shadow:0 1px 3px #0006;inset:7px;border:1.5px solid var(--dial)}
+.bite-handle .bite-axis{top:calc(50% - .7px);width:26px;left:calc(50% - 13px);height:1.4px;background:var(--dial);box-shadow:0 0 2px #000a}
+.bite-handle .bite-axis:before,.bite-handle .bite-axis:after{content:'';width:5px;height:5px;top:-2px;border:solid var(--dial);border-width:1.5px 1.5px 0 0}
+.bite-handle .bite-axis:before{left:0;transform:rotate(-135deg)}
+.bite-handle .bite-axis:after{right:0;transform:rotate(45deg)}
+.bite-handle:is(.picked,:hover,:focus-visible,.moving){z-index:2;--dial:var(--accent)}
+.bite-handle:is(.picked,:hover,:focus-visible,.moving) .bite-knob{background:var(--accent);border-color:white}
+.bite-handle.moving .bite-axis{width:80px;left:calc(50% - 40px);background:white}
+.bite-handle.moving .bite-axis:before,.bite-handle.moving .bite-axis:after{display:none}
+.bite-handle.moving .bite-knob{transform:translateX(var(--bite-pos))}
+.bite-summary{font-size:12px;margin-top:-10px;color:var(--sub)}
+.dental-number{color:var(--text);margin-left:auto;font-variant-numeric:tabular-nums}
+.lash-panel .lash-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:3px 0 6px}
+.lash-panel .lash-tiles button{aspect-ratio:1.14}
+.lash-default{font-size:11px}
+.lash-color{width:27%;max-width:110px;aspect-ratio:1;position:relative;touch-action:none;cursor:crosshair}
+.lash-color img{border-radius:4px}
+.lash-fields{flex:1;min-width:0}
+.lash-point{position:absolute;border-radius:50%;width:11px;height:11px;transform:translate(-50%,-50%);border:2px solid white;box-shadow:0 0 2px 1px #0007;pointer-events:none}
+.dental-styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.dental-styles button{padding:5px 3px}

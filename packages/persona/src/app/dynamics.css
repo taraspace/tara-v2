@@ -1,0 +1,27 @@
+.dyn-controls,.dyn-tools,.dyn-slider,.dyn-state{display:grid;gap:9px}
+.dyn-controls{padding-top:3px}
+.dyn-actions{display:flex;gap:5px}
+.dyn-actions button{flex:1;padding:0 3px;font-size:11px}
+.dyn-controls .select.slim{width:135px}
+.dyn-state{border:1px solid var(--line);background:var(--fill);border-radius:6px;padding:10px;gap:6px}
+.dyn-foot{display:grid;grid-template-columns:42px 1fr 42px;align-items:center;font:11px var(--mono);color:var(--text)}
+.dyn-foot span:last-child{text-align:right}
+.dyn-caption{font:10px/1.5 var(--mono);color:var(--sub)}
+.dyn-meter,.dyn-meter i{height:4px;border-radius:3px;background:var(--pg-border-3)}
+.dyn-meter i{display:block;background:var(--accent)}
+.dyn-foot:nth-child(2) i{background:#75cbbb}
+.dyn-tools{border-top:1px solid var(--line);padding-top:14px!important}
+.dyn-tools h3{font-size:12px;font-weight:600}
+.dyn-slider{gap:3px;font-size:12px}
+.dyn-number{font:11px var(--mono);color:var(--strong)}
+.dyn-range{appearance:none;display:block;width:100%;background:transparent;height:21px;cursor:ew-resize;margin:0}
+.dyn-range::-webkit-slider-runnable-track{height:4px;border-radius:5px;background:linear-gradient(to right,var(--accent) var(--fill),var(--pg-border-3) var(--fill))}
+.dyn-range::-webkit-slider-thumb{appearance:none;width:11px;height:11px;background:var(--strong);border-radius:50%;margin-top:-3.5px}
+.dyn-range::-moz-range-thumb{background:var(--strong);border:none}
+.dyn-range::-moz-range-track{background:var(--pg-border-3)}
+.dyn-range::-moz-range-progress{background:var(--accent)}
+.dyn-tools .toggle,.dyn-controls .toggle{font-size:12px}
+.dyn-tools .select select{width:100%}
+.dyn-bake input[type=number]{width:92px;border:1px solid var(--line);border-radius:4px;background:var(--fill);padding:5px;font:12px var(--mono)}
+.dyn-strip{width:100%;height:38px;cursor:crosshair;border-radius:3px;background:linear-gradient(90deg,transparent calc(var(--at) - 1px),white var(--at),transparent calc(var(--at) + 1px)),var(--fill)}
+.motion-heading,.motion-item span{overflow-wrap:anywhere}

@@ -1,0 +1,30 @@
+.viewport.draft-open .canvas-host{right:var(--draft-width);width:auto}
+.viewport.draft-open .pg-nav-gizmo{right:calc(var(--draft-width) + 9px)}
+.clothing-tools{
+  position:absolute;z-index:5;top:10px;left:12px;
+  display:flex;align-items:center;gap:2px;padding:3px;
+  max-width:calc(100% - var(--draft-width,0px) - 112px);
+  background:#24211ef5;color:#ded6ce;border:1px solid #56483f;
+  border-radius:6px;box-shadow:0 2px 12px #0003;flex-wrap:wrap
+}
+.clothing-tools button{font-size:11.5px;padding:0 7px;height:26px;font-weight:450;border:1px solid transparent;gap:5px}
+.clothing-tools button[aria-pressed=true]{color:var(--strong);background:var(--soft);border-color:#7f5342}
+.clothing-tools button svg.ic{width:14px;height:14px}
+.clothing-tools.compact button span{display:none}
+.clothing-tools.compact button{width:27px;padding:0}
+.ref-active :is(.clothing-tools,.draft-pane),.finding .clothing-tools{display:none}
+.ref-active .viewport.draft-open .canvas-host{width:100%}
+.canvas-host:is([data-garment-tool=pull],[data-garment-tool=slide]) canvas{cursor:grab}
+.canvas-host:is([data-garment-tool=pin],[data-garment-tool=tear],[data-garment-tool=repair]) canvas{cursor:crosshair}
+.canvas-host[data-garment-tool=repair] canvas[data-repair-hit]{cursor:pointer}
+
+.cloth-pins{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+.cloth-pin{position:absolute;width:9px;height:9px;border-radius:50%;background:#534238;
+  border:1.5px solid #fff;box-shadow:0 1px 4px #000a;transform:translate(-50%,-50%)}
+.cloth-pin.selected{background:var(--accent,#ea8568)}
+.viewport.draft-open :is(.toast,.busy){
+  left:calc((100% - var(--draft-width)) / 2);
+  max-width:calc(100% - var(--draft-width) - 24px);
+  overflow-wrap:anywhere
+}
+.cloth-progress .cloth-name{margin-top:3px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;opacity:.8}

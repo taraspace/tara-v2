@@ -1,0 +1,71 @@
+.groom-studio .choose button{padding:0 4px;font-size:11.5px}
+.groom-studio .groom-tabs{background:var(--soft)}
+.groom-studio .groom-tabs button[aria-pressed=true]{color:var(--accent)}
+.groom-prompt{font:inherit;line-height:1.5;resize:vertical;min-height:112px;border:1px solid var(--pg-border-2);border-radius:5px;padding:10px;color:var(--text);background:var(--fill)}
+.groom-row{display:flex;gap:7px}
+.groom-row button{flex:1;padding:0 4px;font-size:12px}
+.groom-progress{width:100%;height:5px;accent-color:var(--accent);border:0;border-radius:3px;overflow:hidden}
+.groom-progress::-webkit-progress-bar{background:var(--pg-border)}
+.groom-progress::-webkit-progress-value{background:var(--accent);transition:width .2s}
+.groom-studio .hint{overflow-wrap:anywhere}
+.groom-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-height:244px;overflow:auto}
+.groom-option{display:block;overflow:hidden;aspect-ratio:1;border-radius:5px;background:#ebe9e7;border:2px solid transparent;height:auto}
+.groom-option[aria-pressed=true]{border-color:var(--accent)}
+.groom-option img{object-fit:contain;width:100%;height:100%}
+.groom-save .hint{margin-top:5px}
+.groom-cursor{pointer-events:none;position:fixed;z-index:45;transform:translate(-50%,-50%);border:1.5px solid white;box-shadow:0 0 0 1px #29213588;border-radius:50%;background:#ae99ff26}
+.groom-clean{width:min(430px,95vw);border:1px solid var(--line);padding:16px;background:var(--fill,#fff);border-radius:18px;margin:auto;max-height:95vh;overflow:auto;color:inherit}
+.groom-clean:not([open]){display:none}
+.groom-clean::backdrop{background:#19151e77}
+.groom-clean canvas{display:block;width:min(100%,46vh);aspect-ratio:1;margin:auto;border-radius:10px}
+.groom-clean button[aria-pressed=true]{background:var(--accent);color:white}
+.groom-studio [hidden]{display:none!important}
+.groom-views{display:grid;grid-template-columns:repeat(auto-fit,minmax(62px,1fr));gap:5px}
+.groom-views button{height:auto;display:grid;gap:4px;padding:3px;font-size:11px}
+.groom-views img{width:100%;aspect-ratio:1;border-radius:6px}
+.groom-enlarge{max-width:90vw;max-height:90vh;border:0;margin:auto;padding:0;cursor:zoom-out}
+.groom-enlarge img{display:block;width:min(88vw,88vh)}
+.groom-studio.pad{padding:12px;min-width:0;border:0}
+.groom-studio .hair-modes button{height:28px;font-weight:600;font-size:12px}
+.hair-library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.hair-recent{grid-template-columns:repeat(3,minmax(0,1fr));max-height:300px;overflow:auto;padding:2px}
+.hair-recent .hair-card{font-size:11px;gap:5px}
+.hair-tile .hair-options{position:absolute;top:5px;right:5px;background:var(--pg-panel);width:24px;height:24px;box-shadow:0 1px 4px #0002}
+.hair-tile{min-width:0;position:relative}
+.hair-card,.hair-new{width:100%;display:flex;flex-direction:column;gap:7px;color:var(--text)}
+.hair-card img,.hair-preview{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:#d9d9d5}
+.hair-preview{display:grid;place-items:center;color:var(--sub);background:var(--fill)}
+.hair-card span{max-width:100%;text-overflow:ellipsis;overflow:hidden;padding:0 3px}
+.hair-card:is([aria-pressed=true],:hover) :is(img,.hair-preview){outline:2px solid var(--accent);outline-offset:-2px}
+.hair-card[aria-pressed=true]{color:var(--accent)}
+.hair-new{height:auto;aspect-ratio:1;align-self:start;border:1px dashed var(--pg-border-3);background:var(--fill);color:var(--sub)}
+.hair-new .ic{width:22px;height:22px;color:var(--accent)}
+.hair-tile .hair-trash{position:absolute;top:6px;right:6px;background:var(--pg-panel);opacity:0}
+.hair-tile:hover .hair-trash,.hair-trash:focus-visible{opacity:1}
+@media(hover:none){.hair-tile .hair-trash{opacity:1}}
+.hair-save .hair-name{flex:1;padding:4px 8px;border:1px solid var(--pg-border-2);border-radius:4px;background:var(--fill)}
+.hair-steps{display:flex;justify-content:space-between;gap:3px;padding:6px 0 12px;border-bottom:1px solid var(--line);font-size:11px;color:var(--sub)}
+.hair-steps span{display:flex;align-items:center;gap:4px}
+.hair-steps b{display:grid;place-items:center;border-radius:50%;width:17px;height:17px;background:var(--fill);font:11px var(--mono)}
+.hair-steps .current,.hair-steps .complete b{color:var(--accent)}
+.hair-steps .current b{background:var(--accent);color:var(--paper)}
+.groom-prompt::placeholder{color:var(--faint)}
+.groom-grid:has(>:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}
+.groom-views img{display:block;max-width:100%;object-fit:contain;background:#dedede}
+.groom-views button{min-width:0;white-space:normal}
+.groom-views button:only-child{max-width:214px;justify-self:center}
+.hair-angles summary{font-size:11px;color:var(--sub);padding:3px 0}
+.hair-angles .stack{padding-top:6px}
+.hair-angles button.secondary{font-size:11px}
+.groom-studio .group-title h3{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.groom-studio .group-title button{flex-shrink:0}
+.hair-input.dropping{outline:2px dashed var(--accent);outline-offset:3px}
+.hair-attach,.hair-reference{display:flex;gap:10px;align-items:center}
+.hair-attach .secondary{flex-shrink:0;font-size:12px}
+.hair-reference{background:var(--fill);border:1px solid var(--pg-border-2);padding:8px;border-radius:6px}
+.hair-reference img{width:76px;height:76px;object-fit:contain;border-radius:4px;background:var(--paper)}
+.hair-reference .groom-row{flex-wrap:wrap}
+.hair-reference button{flex:auto;white-space:nowrap}
+.hair-reference .stack{gap:5px;min-width:0}
+.canvas-host canvas.scissors-active,.canvas-host canvas.scissors-active:active{cursor:crosshair}
+.groom-blade{position:fixed;pointer-events:none;z-index:45}

@@ -1,0 +1,20 @@
+.texture-panel>.pad>.choose{width:100%}
+.texture-panel>.pad>.choose button{flex:1}
+.material-slots .pg-input{min-width:0;max-width:70%;font-size:11px;padding:3px 7px}
+.material-slots .hint,.slot-asset{overflow-wrap:anywhere;line-height:1.5}
+.slot-tint{display:flex;align-items:center;gap:6px}
+.slot-meta{padding:5px 0 9px}
+.slot-meta .hint,.slot-source .hint{margin:2px 0}
+.slot-count{margin-left:auto;color:var(--sub);font:11px var(--mono,monospace)}
+.slot-asset{color:var(--text);font:11px var(--mono,monospace)}
+.slot-swatch,.slot-sample{display:block;width:24px;height:20px;border:1px solid var(--line);border-radius:3px;overflow:hidden;cursor:pointer}
+.slot-swatch input{cursor:pointer;opacity:0;width:100%;height:100%;padding:0}
+.slot-swatch:focus-within{outline:1px solid var(--strong)}
+.slot-hex{width:78px;font-variant-numeric:tabular-nums}
+.slot-item{display:flex;align-items:center;gap:7px;width:100%;padding:5px 0;min-height:26px;justify-content:start;font-size:11px}
+.slot-item .slot-sample{height:12px;width:12px;flex:none}
+.slot-item span:last-child{margin-left:auto;text-align:right;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:48%;color:var(--sub)}
+.slot-source{padding:3px 0}
+.slot-params summary{color:var(--text);cursor:pointer;font-size:11px;padding:5px 0}
+.slot-value{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;border-bottom:1px solid var(--line);padding:4px 0;color:var(--sub);font:10px/1.5 var(--mono,monospace);overflow-wrap:anywhere}
+.slot-value span:last-child{text-align:right}

@@ -1,0 +1,10 @@
+.camera-pair{display:grid;grid-template-columns:1fr minmax(125px,40%);align-items:center;gap:12px}
+.camera-pair .camera-box{display:flex;align-items:center;gap:5px;background:var(--pg-input,var(--fill));border:1px solid var(--line);padding:5px 9px;border-radius:5px;line-height:18px}
+.camera-box input{font:inherit;font-variant-numeric:tabular-nums;text-align:right;border:0;background:none;color:inherit;padding:0;min-width:0;width:100%;appearance:textfield}
+.camera-box input::-webkit-inner-spin-button{appearance:none}
+.camera-box:focus-within{border-color:var(--accent)}
+.camera-box input:focus-visible{outline:0}
+.camera-box span,.camera-status{font-size:11px;color:var(--sub)}
+.camera-box span{width:19px}
+.camera-settings .lens-picks{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+.camera-settings .split{gap:8px;flex-wrap:wrap}

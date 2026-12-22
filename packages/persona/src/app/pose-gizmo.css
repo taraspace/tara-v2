@@ -1,0 +1,25 @@
+.pose-float{position:absolute;top:0;left:0;width:164px;padding:5px 6px;z-index:2;border-radius:8px;background:#202128f5;color:#f4f4f5;border:1px solid #ffffff2b;box-shadow:0 3px 12px #12121b38;user-select:none}
+.pose-float[hidden],.ref-active .canvas-host>.pose-float,.finding .pose-float,.pose-float.dragging .pose-caption,.pose-float:not(.dragging) .pose-readout{display:none}
+.pose-caption{display:flex;align-items:center;height:22px;justify-content:space-between;padding-left:5px}
+.pose-picked{font-size:12px;font-weight:550;text-transform:capitalize;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.stage .pose-caption .tool{height:22px;width:22px;color:#ceced6;flex:none}
+.stage .pose-caption .tool:hover{background:#ffffff25}
+.pose-readout{display:block;text-align:center;font:12px/22px var(--mono);color:#ffc198}
+.overlay .bone-hit{pointer-events:stroke;stroke:transparent;stroke-width:13;cursor:pointer;touch-action:none}
+.overlay .bone-hit:hover+.bone,.overlay .bone.selected{stroke:#ffac68;stroke-width:3.6}
+.overlay .twist-ring{--axis:#ffb571}
+.overlay .twist-ring .far{opacity:.6;stroke-dasharray:3 4}
+.overlay .twist-grip{fill:var(--axis);stroke:#fff;stroke-width:1.4}
+.pose-axis{filter:drop-shadow(0 1px 1px #16152699)}
+.overlay .pose-axis .axis-line{stroke:var(--axis);stroke-width:2.5}
+.overlay .pose-axis .axis-target{stroke:transparent;stroke-width:13;pointer-events:stroke;cursor:grab;touch-action:none}
+.overlay .pose-axis .arrow-head{fill:var(--axis);pointer-events:all;cursor:grab;touch-action:none}
+.overlay .pose-axis text{fill:var(--axis);text-anchor:middle;font-size:12px;font-weight:bold;stroke:#292835;stroke-width:2.5;paint-order:stroke}
+.pose-axis:hover,.pose-axis.active{--axis:#fff0ab!important}
+.overlay .pose-axis:is(:hover,.active) .axis-line{stroke-width:3.5}
+.overlay .joint-hit{fill:transparent;pointer-events:all;cursor:pointer;touch-action:none}
+.overlay .joint-hit:hover+.joint,.overlay .joint.selected{fill:#ff963f;stroke:#fff;stroke-width:2}
+.overlay .rig .joint,.overlay .rig .joint-hit{cursor:move}
+.pose-float.dragging{pointer-events:none}
+.pose-caption .pose-picked{flex:1;min-width:0}
+.stage .pose-caption .pose-mirror[aria-pressed=true]{color:var(--accent);background:#ffffff12;border-radius:4px}

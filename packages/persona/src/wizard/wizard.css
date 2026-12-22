@@ -1,0 +1,35 @@
+/* Share the workspace row so the live viewport keeps its capture dimensions. */
+#app:has(> .hw-root) > .workspace{grid-area:2/1;z-index:0}
+.hw-root {
+  grid-area:2/1;position:relative;z-index:1;min-width:0;min-height:0;overflow:hidden;
+  display:flex;flex-direction:column;
+  -webkit-user-select:none;user-select:none;
+  background:var(--pg-sunken);color:var(--pg-text);font:12px/1.4 var(--pg-interface-font)
+}
+.hw-root :is(input,textarea,.hw-message p){-webkit-user-select:text;user-select:text}
+.hw-content{display:contents}
+.hw-root>:is(.toast,.busy){z-index:11;bottom:16px}
+.hw-header{display:flex;align-items:center;flex:none;gap:10px;min-height:35px;padding:4px 15px;
+  background:var(--pg-panel-2);border-bottom:1px solid var(--pg-border)}
+.hw-header>svg{color:var(--pg-accent-2)}
+.hw-header h2{font-size:15px;white-space:nowrap}
+.hw-state{margin-left:auto;color:var(--pg-accent-2);white-space:nowrap}
+.hw-notice{position:absolute;z-index:10;bottom:54px;left:50%;transform:translateX(-50%);
+  max-width:92%;padding:10px 16px;background:var(--pg-raised);box-shadow:0 4px 18px #0007;
+  border:1px solid var(--pg-border-3);white-space:normal}
+@media(max-width:660px){
+  .hw-header .link span{display:none}
+  .hw-header{gap:6px;padding-inline:8px}
+}
+@media(max-width:490px){.hw-state{display:none}.hw-header h2{margin-right:auto}}
+
+.hw-root .hw-review-link{
+  margin-left:auto;border:1px solid #ffd36388;background:#ffd3631a;color:#ffd363;
+  padding:3px 10px;font-weight:600;white-space:nowrap
+}
+.hw-root .hw-review-link:hover{background:#ffd36333}
+@media(max-width:520px){
+  .hw-header:has(.hw-review-link) h2{display:none}
+  .hw-header .hw-review-link{margin:0 auto 0 0}
+}
+@media(max-width:370px){.hw-header:has(.hw-review-link)>svg{display:none}}

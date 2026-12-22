@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Humanoit · Licenses and credits</title>
+<style>
+  :root{color-scheme:dark;background:#1c1a18;color:#eae4dd;font:16px/1.55 system-ui,sans-serif}
+  main{max-width:46rem;margin:auto;padding:2rem 1rem 4rem}
+  h1,h2{line-height:1.2;margin:1.7em 0 .55em}
+  h1{margin-top:0}a{color:#ffb492;text-underline-offset:.16em}
+  li{margin-block:.65em}ul{padding-left:1.2rem}
+</style>
+<main>
+<h1>Humanoit licenses and credits</h1>
+<p>Humanoit was created and is maintained by Avetis Zakharyan.</p>
+<p>The <a href="Humanoit.txt">MIT License</a> covers original Humanoit code, documentation and the three Soft Porcelain v1 texture maps.
+Third-party components, models and other assets have separate terms. Check the inputs included in any file you share.</p>
+<h2 id="library">Humanoit Content Library</h2>
+<p>Humanoit distributes Lexi v1 (face settings, portrait and appearance maps), Sora 05 v1 (face settings and appearance maps), Shadow Blonde · Layered Waves v1
+(editable hairstyle and mannequin preview) and Footsie 2 v2 for use in the editor. The MIT code license does not cover
+these assets. Check permissions separately before redistributing them. The character model has its own terms.</p>
+<p>The editor includes rendered portraits of Neutral and Sora 05. The MIT code license does not cover these images.</p>
+<p>Silver jewelry v1 includes procedural accessory recipes and previews. The reference photograph is excluded.
+Check the creator’s permissions before sharing imported designs.</p>
+<p id="footsie2"><strong>Footsie 2 v2 · Standing study and fitted identity</strong><br>
+The <a href="#library">Humanoit content terms</a> cover the original preset, surface adjustments,
+complexion map, animation and attachment data. The original photographs, reconstruction, recordings,
+study mesh and rig are excluded. The atlas retains its separate license below.</p>
+<p><a href="BodyParts3D.txt">BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</a>.
+The study selects and simplifies structures from the <a href="https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20130619/">20130619 archive</a>,
+groups and mirrors parts, repairs winding, fits them to the foot and animates them.
+Pressure pads are modeled separately. These are estimates for animation. The publisher has not reviewed the adaptation.</p>
+<p id="porcelain"><strong>Soft Porcelain v1</strong> · <a href="Humanoit.txt">MIT License</a><br>
+You may use, modify and redistribute <code>color.png</code>, <code>gray.png</code> and <code>normal.png</code>
+from <code>Addons/skin/porcelain/</code>, including commercially and outside Humanoit.
+Keep the copyright and permission notices when sharing copies or substantial portions of the maps.
+This permission excludes the reference photo, character model and third-party fabric textures.</p>
+<h2 id="exports">Before you export</h2>
+<p id="character">Character data installed through Companion has its own
+<a href="Unreal-Engine.txt">publisher terms</a>. Review them before sharing geometry, rigs, textures or a project containing these assets.</p>
+<p><a href="https://www.metahuman.com/license">Epic permits use of MetaHumans in other engines</a>, including Unity.
+Review the agreement for your commercial project before shipping. Changing the skeleton or fitting a scan still uses the character template.
+GLB contains geometry and a rig. OBJ keeps template geometry. Exported maps can use publisher textures.
+A measurements CSV contains values and labels without a mesh, rig or texture.</p>
+<p>SAFE-Hair portrait fitting is for internal noncommercial research only. Settings → Export → Asset use lets you hide it.
+Check stocking detail maps separately. Their redistribution rights are under review.</p>
+<p id="terms">To the fullest extent permitted by law, the Humanoit contributors and distributors expressly disclaim
+all representations, warranties, conditions and liabilities related to third-party materials.</p>
+<p>Check the rights for imported scans, clothing, voice and motion. For hair generated from a portrait,
+review the <a href="SAFE-Hair.txt">data and model terms</a> before sharing strands or an editable project.</p>
+<h2>Credits</h2>
+<p>Unreal® is a trademark or registered trademark of Epic Games, Inc. in the United States of America and elsewhere.</p>
+<p>Unreal® Engine, Copyright 1998 - 2026, Epic Games, Inc. All rights reserved.</p>
+<ul>
+<li>Color picker, panels, viewport controls and project dialogs adapted from
+<a href="NixieFX.txt">NixieFX by Pileupp Solutions LLC</a> · MIT.</li>
+<li><a href="OpenRigLogic.txt">OpenRigLogic</a> · Epic Games, Inc. · MIT for that component only.</li>
+<li><a href="GroomLab-NOTICE.txt">GroomLab curl mathematics</a> · Nick Rutlinh · <a href="GroomLab-LICENSE.txt">Apache 2.0</a>.</li>
+<li><a href="../hair-solver/NOTICE.txt">AnyHair</a> · DSH Studio · <a href="../hair-solver/LICENSE">Apache 2.0</a>.</li>
+<li><a href="MediaPipe.txt">Google MediaPipe Tasks Vision</a> · Apache 2.0. The browser downloads the landmark models on demand.</li>
+<li><a href="Native-Web.txt">WebAssembly dependencies</a> · MediaPipe and AnyHair.</li>
+<li>Uses Separable SSS. Copyright (C) 2012 by Jorge Jimenez and Diego Gutierrez.<br>
+Uses Separable SSS. Copyright (C) 2011 by Jorge Jimenez and Diego Gutierrez.
+<a href="SeparableSSS.txt">Shader terms</a></li>
+<li><a href="Dependencies.txt">Browser libraries, icons and fonts</a> · versions, copyright notices and license texts.</li>
+</ul>
+<h2 id="packages">Optional local packages</h2>
+<ul>
+<li><a href="SAFE-Hair.txt">SAFE-Hair portrait generation</a> · Current model and dataset combination for internal noncommercial research only.</li>
+<li><a href="../body/NOTICE.txt">Momentum Human Rig v1.2.2</a> · Meta Platforms, Inc. and affiliates · <a href="../body/LICENSE.txt">Apache 2.0</a>. Humanoit repacks the rig and mesh.</li>
+<li><a href="BodyParts3D.txt">BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International</a>. Humanoit transforms and simplifies the atlas.</li>
+<li>Cloth baking · <a href="https://github.com/Ni-zav/nedo-blender/blob/50feb2ca5fa6e9c20010ca0a78c32f7b3c757720/THIRD_PARTY_NOTICES.md">NeDO Blender integration</a> · GPL-3.0-or-later with Apache-2.0 upstream components. <a href="https://github.com/eDeveloperOZ/NeDO-Metal/blob/6322482fb651c9f0c5016c982587b8d3acc442a2/LICENSE">NeDO-Metal</a> · Apache 2.0.</li>
+<li>Stocking detail · Sakura Rabbit’s Stocking Tears project. Rights for distribution remain under review.</li>
+</ul>
+<p>Additional rights remain under review. See LICENSES.md in the source package before any distribution.</p>
+</main>
+</html>

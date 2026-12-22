@@ -1,0 +1,16 @@
+.saved-faces{border-bottom:1px solid var(--line)}
+.saved-faces .group-title{flex-wrap:wrap;gap:6px}
+.saved-faces .saved-face-actions{display:flex;gap:8px;align-items:center}
+.saved-face-actions button{font-size:11.5px;gap:4px}
+.saved-face-actions .ic{width:14px}
+.saved-faces .hint{margin:0}
+.saved-face-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(85px,1fr));gap:8px;max-height:292px;overflow:auto}
+.saved-face{position:relative;min-width:0}
+.saved-face-pick{display:flex;flex-direction:column;width:100%;border:1px solid var(--pg-border-2);background:var(--fill);overflow:hidden;gap:0}
+.saved-face-pick img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.saved-face-pick span{display:block;width:100%;padding:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+.saved-face-pick[aria-pressed=true]{background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.saved-face button.saved-face-more{position:absolute;right:4px;top:4px;width:23px;height:21px;background:#161515b8;color:#f4eee9;border-radius:5px}
+.saved-face button.saved-face-more:hover{background:var(--fill)}
+.saved-faces .toggle[hidden],.saved-face-grid[hidden]{display:none}
+.saved-face-pick .library-face-icon{display:grid;place-items:center;width:100%;aspect-ratio:1}

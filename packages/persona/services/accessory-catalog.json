@@ -1,0 +1,17 @@
+[
+  {
+    "id": "silver-jewelry",
+    "version": 1,
+    "title": "Silver jewelry",
+    "publisher": "Humanoit",
+    "revision": "166-a502897cc842dacafce81e24c250b9a229404117142cf4c3a9ff88c9173e92d0",
+    "keys": [
+      "Addons/accessories/silver-jewelry.json"
+    ],
+    "bundled": true,
+    "distributable": false,
+    "terms": "./licenses/index.html#library",
+    "license": "Humanoit accessory recipes",
+    "use": "Two ankle cuffs, a four-band stack and a single band."
+  }
+]

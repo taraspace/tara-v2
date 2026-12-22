@@ -1,0 +1,21 @@
+.gaze-control {display:grid;gap:7px;margin:9px 0 13px}
+.gaze-caption {display:flex;align-items:center;gap:10px}
+.gaze-caption button {margin-left:auto;font-size:12px}
+.gaze-value {font:11px var(--pg-mono,monospace);color:var(--pg-text-2)}
+.gaze-target {
+  position:relative;height:88px;touch-action:none;cursor:crosshair;
+  border:1px solid var(--pg-border-2);border-radius:5px;outline-offset:2px;
+  background:linear-gradient(var(--pg-border-3),var(--pg-border-3)) center/1px 100% no-repeat,
+    linear-gradient(var(--pg-border-3),var(--pg-border-3)) center/100% 1px no-repeat,
+    radial-gradient(var(--pg-border-2) .9px,transparent 1px) center/16px 16px var(--pg-sunken)
+}
+.gaze-target:focus-visible {outline:2px solid var(--pg-accent)}
+.gaze-dot {position:absolute;transform:translate(-50%,-50%);width:15px;height:15px;pointer-events:none;
+  border-radius:50%;border:2px solid var(--pg-accent);background:radial-gradient(circle,var(--pg-accent) 2px,var(--pg-sunken) 3px)}
+
+.eye-playback {display:flex;align-items:center;gap:10px;font-size:12px;font-weight:550;margin:3px 0 9px}
+.eye-playback .eye-modes {display:grid;grid-template-columns:1fr 1fr 2fr;gap:3px;flex:1}
+.eye-playback .eye-modes button {min-width:0;padding:0 4px;line-height:26px;white-space:nowrap;font-size:12px}
+.eye-playback .eye-modes button[aria-pressed=true],button.eye-toggle[aria-pressed=true] {
+  color:var(--pg-accent);background:color-mix(in srgb,var(--pg-accent) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pg-accent) 56%,transparent)
+}

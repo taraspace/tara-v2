@@ -1,0 +1,24 @@
+/* The hotspot sits on the center dot. The double outline reads on both
+   bright skin and dark workspaces. Keep native cursor tracking during solves. */
+:is(.canvas-host,.scan-canvas) canvas[data-navigation=rotate]{
+ cursor:url('./rotate-cursor.svg') 14 14,move!important
+}
+:is(.canvas-host,.scan-canvas) canvas[data-navigation=pan]{cursor:grabbing!important}
+.canvas-host canvas[data-navigation=point]{cursor:crosshair}
+.scan-canvas canvas[data-navigation=grab]{cursor:grab}
+body:has(.canvas-host canvas[data-navigation=rotate]) .groom-cursor{display:none}
+.viewport-keys{
+ position:absolute;z-index:2;bottom:12px;left:12px;display:flex;flex-wrap:wrap;
+ max-width:calc(100% - 24px);gap:5px 12px;align-items:center;padding:5px 8px;
+ pointer-events:none;user-select:none;border-radius:5px;border:1px solid #ffffff24;
+ background:#171513dd;color:#f0eeec;font:500 11px/1.35 var(--pg-interface-font);
+ box-shadow:0 1px 4px #0002
+}
+.viewport-keys span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.viewport-keys kbd{background:#ffffff12;border:1px solid #ffffff32;border-radius:3px;padding:1px 4px;color:inherit;font:inherit}
+.viewport-keys .active kbd{color:#251c14;background:#ffc188;border-color:#ffcea1}
+.viewport-keys:not(.held){animation:viewport-keys-fade .3s 3s forwards}
+@keyframes viewport-keys-fade{to{opacity:0}}
+.viewport:has(.sequence-transport) .viewport-keys{bottom:58px}
+.viewport:has(.preview-diagnostics:not([hidden])) .viewport-keys,.ref-active .viewport-keys{display:none}
+.scan-canvas .viewport-keys{bottom:30px}

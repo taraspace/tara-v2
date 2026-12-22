@@ -53,6 +53,8 @@ body.tara-dashboard-shell {
   --orbit-interpreter-to: #613C11;
   --orbit-lsi-from: #2C7E70;
   --orbit-lsi-to: #114B43;
+  --orbit-persona-from: #C77B5A;
+  --orbit-persona-to: #7A3B22;
   --orbit-arcade-from: #E05672;
   --orbit-arcade-to: #97274A;
   --orbit-local-ai-from: #2E9E75;
@@ -128,6 +130,7 @@ body.tara-dashboard-shell {
 .orbit-icon-argus { --orbit-tint: var(--orbit-argus-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-argus-from), var(--orbit-argus-to)); }
 .orbit-icon-interpreter { --orbit-tint: var(--orbit-interpreter-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-interpreter-from), var(--orbit-interpreter-to)); }
 .orbit-icon-lsi { --orbit-tint: var(--orbit-lsi-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-lsi-from), var(--orbit-lsi-to)); }
+.orbit-icon-persona { --orbit-tint: var(--orbit-persona-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-persona-from), var(--orbit-persona-to)); }
 .orbit-icon-arcade { --orbit-tint: var(--orbit-arcade-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-arcade-from), var(--orbit-arcade-to)); }
 .orbit-icon-local-ai { --orbit-tint: var(--orbit-local-ai-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-local-ai-from), var(--orbit-local-ai-to)); }
 .orbit-icon-projects { --orbit-tint: var(--orbit-projects-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-projects-from), var(--orbit-projects-to)); }
@@ -488,3 +491,11 @@ html[data-chat-backdrop="mesh"][data-chat-surface="glass"] [data-slot="sidebar-w
 /* Hidden Orbit (the narrow rail): one card, not a card with a second outlined bar inside it, and the same glass as the rest. */
 html[data-chat-layout="floating"] aside[aria-label="Orbit rail"] [data-slot="orbit-bar"] { border: 0 !important; background: transparent !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html[data-chat-surface="glass"] aside[aria-label="Orbit rail"], html[data-chat-surface="clear"] aside[aria-label="Orbit rail"] { background-color: transparent !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Small screens: the Orbit sheet rises into place. Dragging and closing it is use-sheet-drag.ts. */
+@media (max-width: 63.999rem) and (prefers-reduced-motion: no-preference) {
+  .orbit-sheet { animation: orbit-sheet-in 260ms cubic-bezier(0.32, 0.72, 0, 1); }
+  .orbit-shade { animation: orbit-shade-in 260ms ease-out; }
+}
+@keyframes orbit-sheet-in { from { transform: translateY(100%); } }
+@keyframes orbit-shade-in { from { opacity: 0; } }

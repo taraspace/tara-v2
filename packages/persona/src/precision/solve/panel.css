@@ -1,0 +1,13 @@
+.shape-fit{width:min(460px,95vw);max-height:92dvh;background:var(--paper);color:var(--ink);border:1px solid var(--pg-border-2);border-radius:10px;padding:18px}
+.shape-fit::backdrop{background:#090808a8}
+.shape-fit strong{font-size:16px}
+.shape-fit .fit-status{color:var(--accent);padding:10px 0}
+.shape-fit .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.shape-fit button:first-child{margin-right:auto}
+.shape-fit .fit-view{position:relative;width:min(100%,56dvh);margin:auto}
+.shape-fit .fit-view canvas{background:#17191f;border-radius:5px}
+.shape-fit .fit-view canvas:first-child{display:block;width:100%;cursor:crosshair;touch-action:none}
+.shape-fit .fit-lens{position:absolute;right:4px;top:4px;width:min(38%,132px);pointer-events:none;border:1px solid var(--pg-border-2)}
+.shape-fit .fit-tools{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.fit-option{display:flex;align-items:center;gap:6px;margin-top:12px}
+.shape-fit .fit-regression{padding:5px;color:var(--accent);font-weight:600}

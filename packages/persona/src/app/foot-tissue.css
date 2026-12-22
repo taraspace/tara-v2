@@ -1,0 +1,39 @@
+.foot-tissue{
+  position:absolute;inset:0;z-index:50;display:flex;flex-direction:column;gap:9px;
+  padding:12px 14px;background:var(--paper);color:var(--ink);font-size:12px;
+  overflow:auto;container-type:inline-size
+}
+.ft-row,.ft-cameras{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ft-row h2{flex:1}
+.ft-row .choose{width:auto}
+.ft-viewport{
+  position:relative;flex:1;min-height:210px;overflow:hidden;border-radius:6px;
+  background:radial-gradient(ellipse at 40% 63%,#34444b,#14181c)
+}
+.ft-viewport canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+.ft-viewport canvas:active{cursor:grabbing}
+.ft-notice{position:absolute;inset:0;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:10px;padding:14px}
+.ft-notice>span{width:100%;text-align:center}
+.ft-cameras{position:absolute;left:8px;top:8px;gap:3px}
+.ft-cameras button.link{color:#dfebef;background:#0d171e9c}
+.ft-cameras button.link:hover{background:#324954}
+.ft-controls{display:grid;gap:7px}
+.ft-controls .select{width:137px;min-width:0}
+.ft-controls .ft-parts{flex:1}
+.ft-range{flex:1;display:flex;gap:6px;align-items:center;min-width:140px}
+.ft-range input{flex:1;width:0;min-width:38px;accent-color:var(--strong)}
+.ft-range output{font:11px var(--mono);width:33px;text-align:right}
+.ft-layers{gap:5px}
+.ft-layers button{flex:1;height:27px;background:var(--fill);color:var(--sub);padding:0 7px;border:1px solid transparent}
+.ft-layers button[aria-pressed=true]{border-color:var(--pg-border-3);color:var(--ink);background:var(--pg-raised)}
+.ft-layers button:before{content:"";width:8px;height:8px;border-radius:50%;border:1px solid var(--ft-swatch)}
+.ft-layers button[aria-pressed=true]:before{background:var(--ft-swatch)}
+.ft-footer{font-size:11px;line-height:1.5;color:var(--sub)}
+.ft-footer p{margin-top:4px}
+.ft-footer a{color:inherit}
+.ft-scale{width:50px;height:5px;border-radius:3px;background:linear-gradient(90deg,#355776,#fbd863,#ff5428)}
+.ft-readout{font:11px var(--mono);color:var(--sub)}
+@container (min-width:680px){
+  .ft-controls{grid-template-columns:1fr 1fr;column-gap:18px}
+  .ft-readout{grid-column:1/-1;text-align:right}
+}

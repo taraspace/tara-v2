@@ -1,0 +1,2 @@
+html[lang=zh-CN] .pg-brand-name span{font-family:system-ui,sans-serif}
+html[lang=zh-CN] :is(.hint,.note,.setting-row,.pg-welcome-start-desc){line-height:1.55}
