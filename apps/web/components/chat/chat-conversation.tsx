@@ -317,8 +317,12 @@ ${said.text}` : said.text));
       <PromptInputActions className="items-center justify-end px-1">
         <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user"} />
         <ModelPicker disabled={working} />
-        {working && id && !input.trim() && !attached.length && !files.length && !uploads.length
+        {working && id
           ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 animate-in rounded-full duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
+          : null}
+        {/* Stop stays while a reply runs; the send button joins it only when there is something to queue. */}
+        {working && id && !input.trim() && !attached.length && !files.length && !uploads.length
+          ? null
           : <PromptInputSubmit key="send" size="icon" className="size-9 animate-in rounded-full p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 [&_svg]:size-3.5" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
     </PromptInput>

@@ -7,6 +7,7 @@ import { Button } from "@tara/ui/ui/button";
 import { MoreMenu, OrbitMenu, type AppAction } from "@/components/panel/app-bar";
 
 import { FULL } from "@/components/panel/add-pictures";
+import { AppBoundary } from "@/components/panel/app-boundary";
 import { ArtifactsApp } from "@/components/panel/artifacts-app";
 import { BagApp } from "@/components/panel/bag-app";
 import { CalendarApp } from "@/components/panel/calendar-app";
@@ -274,47 +275,49 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
           </div>}
           {/* Open apps stay alive behind the one shown, so switching loses nothing. */}
           {tabs.map((app) => <div key={app} className={active === app ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            {app === "paint" ? <PaintApp bar={active === app ? bar : null} onAdd={add} />
-              : app === "pictures" ? <PicturesApp onAdd={add} />
-              : app === "notes" ? <NotesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "noise" ? <NoiseApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "bag" ? <BagApp />
-              : app === "gather" ? <GatherApp />
-              : app === "live" ? <LiveApp bar={active === app ? bar : null} />
-              : app === "shop" ? <NotMovedApp path="/bag/store" />
-              : app === "messages" ? <MessagesApp bar={active === app ? bar : null} />
-              : app === "calendar" ? <CalendarApp bar={active === app ? bar : null} />
-              : app === "reviews" ? <ReviewsApp bar={active === app ? bar : null} />
-              : app === "projects" ? <ProjectsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "brain" ? <BrainApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "markets" ? <MarketsApp bar={active === app ? bar : null} />
-              : app === "audit" ? <AuditApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "crafts" ? <CraftsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "deployments" ? <DeploymentsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "nexteditor" ? <NexteditorApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "leaderboard" ? <LeaderboardApp bar={active === app ? bar : null} />
-              : app === "spaces" ? <SpacesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "settings" ? <SettingsApp />
-              : app === "skills" ? <SkillsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "arcade" ? <ArcadeApp bar={active === app ? bar : null} />
-              : app === "local-ai" ? <LocalAiApp bar={active === app ? bar : null} />
-              : app === "images" ? <ImagesApp bar={active === app ? bar : null} />
-              : app === "ads" ? <AdsApp bar={active === app ? bar : null} />
-              : app === "unslop" ? <UnslopApp bar={active === app ? bar : null} />
-              : app === "interpreter" ? <InterpreterApp bar={active === app ? bar : null} />
-              : app === "argus" ? <ArgusApp bar={active === app ? bar : null} />
-              : app === "lsi" ? <LsiApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "inswarmgen" ? <HostedAppFrame app={app} bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-              : app === "linux" ? (active === app ? <LinuxApp /> : null)
-              : app === "connectors" ? <ConnectorsApp />
-              : app === "models" ? <ModelsApp />
-              : app === "code" ? <CodeApp onText={(text) => { onText(text); show(); }} />
-              : app === "editor" ? <EditorApp onText={(text) => { onText(text); show(); }} />
-              : app === "erp" ? <ErpApp />
-              : app === "secrets" ? <SecretsApp />
-              : app === "distributor" ? <DistributorApp bar={active === app ? bar : null} />
-              : ACTION_APPS.includes(app) ? <ActionsApp app={app} />
-              : <ArtifactsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />}
+            <AppBoundary>
+              {app === "paint" ? <PaintApp bar={active === app ? bar : null} onAdd={add} />
+                : app === "pictures" ? <PicturesApp onAdd={add} />
+                : app === "notes" ? <NotesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "noise" ? <NoiseApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "bag" ? <BagApp />
+                : app === "gather" ? <GatherApp />
+                : app === "live" ? <LiveApp bar={active === app ? bar : null} />
+                : app === "shop" ? <NotMovedApp path="/bag/store" />
+                : app === "messages" ? <MessagesApp bar={active === app ? bar : null} />
+                : app === "calendar" ? <CalendarApp bar={active === app ? bar : null} />
+                : app === "reviews" ? <ReviewsApp bar={active === app ? bar : null} />
+                : app === "projects" ? <ProjectsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "brain" ? <BrainApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "markets" ? <MarketsApp bar={active === app ? bar : null} />
+                : app === "audit" ? <AuditApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "crafts" ? <CraftsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "deployments" ? <DeploymentsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "nexteditor" ? <NexteditorApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "leaderboard" ? <LeaderboardApp bar={active === app ? bar : null} />
+                : app === "spaces" ? <SpacesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "settings" ? <SettingsApp />
+                : app === "skills" ? <SkillsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "arcade" ? <ArcadeApp bar={active === app ? bar : null} />
+                : app === "local-ai" ? <LocalAiApp bar={active === app ? bar : null} />
+                : app === "images" ? <ImagesApp bar={active === app ? bar : null} />
+                : app === "ads" ? <AdsApp bar={active === app ? bar : null} />
+                : app === "unslop" ? <UnslopApp bar={active === app ? bar : null} />
+                : app === "interpreter" ? <InterpreterApp bar={active === app ? bar : null} />
+                : app === "argus" ? <ArgusApp bar={active === app ? bar : null} />
+                : app === "lsi" ? <LsiApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "inswarmgen" ? <HostedAppFrame app={app} bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
+                : app === "linux" ? (active === app ? <LinuxApp /> : null)
+                : app === "connectors" ? <ConnectorsApp />
+                : app === "models" ? <ModelsApp />
+                : app === "code" ? <CodeApp onText={(text) => { onText(text); show(); }} />
+                : app === "editor" ? <EditorApp onText={(text) => { onText(text); show(); }} />
+                : app === "erp" ? <ErpApp />
+                : app === "secrets" ? <SecretsApp />
+                : app === "distributor" ? <DistributorApp bar={active === app ? bar : null} />
+                : ACTION_APPS.includes(app) ? <ActionsApp app={app} />
+                : <ArtifactsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />}
+            </AppBoundary>
           </div>)}
         </div>
       </div>

@@ -164,6 +164,11 @@ function PreJoin({ code, name, left, initialError = null, onJoined }: { code: st
     }
   }
 
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const copyLink = () => void navigator.clipboard.writeText(`${window.location.origin}/meet/${code}`).then(() => setCopied(true)).catch(() => setCopied(false));
   const showVideo = choices.video && Boolean(videoTrack) && !blocked;
 
@@ -342,6 +347,11 @@ function ChatPanel({ messages, send, isSending, selfId }: { messages: ChatMessag
 function InfoPanel({ code }: { code: string }) {
   const [copied, setCopied] = useState(false);
   const [link] = useState(() => `${window.location.origin}/meet/${code}`);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   return <div className="space-y-3 px-5 pb-5 text-sm">
     <p className="font-medium">Joining info</p>
     <p className="break-all text-muted-foreground">{link}</p>
