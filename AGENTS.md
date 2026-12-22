@@ -1,6 +1,7 @@
 # Tara v2: guide for agents
 
-Read this and `docs/plan.md` before the first change.
+Read this, `RULE.md` and `docs/plan.md` before the first change. **`RULE.md` is how every change travels**
+(branch, check, pull request, merge, delete). Agents follow it and tell the person what comes next.
 
 ## Docs site is scratch — do not trust it
 
