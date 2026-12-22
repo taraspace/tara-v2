@@ -19,23 +19,23 @@ There is one long-lived branch, `main`. There is no staging branch and no stagin
 ## The rules
 
 1. `main` is always safe to deploy. Nobody pushes to it directly.
-2. One branch, one thing, one PR.
-3. Branches are short: aim to merge within 2 days. Cut big work into parts that can each ship, and keep anything
-   unfinished behind a switch.
+2. One PR carries 10 solved issues. Checks are expensive, so no PR for a small one: fixes collect on a batch branch,
+   one commit each, and the PR is opened when it closes 10. A broken live site does not wait (rule 7).
+3. A batch branch lasts until it holds 10. Bring `main` into it often, and keep anything unfinished behind a switch.
 4. Green before push ([AGENTS.md](AGENTS.md#green-before-push)).
 5. A second person looks, always for money, keys, sign-in and database migrations.
 6. A migration works with the code before it, because old and new run side by side during a deploy.
 7. If the live site breaks, revert first (the Revert button on the PR), then fix.
 8. Never commit a secret or a `.env` file. The repo is public.
 9. Done means deleted: merged or abandoned, the branch goes.
-10. A branch with no PR after two weeks is archived or dropped.
+10. A branch nobody has added to for two weeks is archived or dropped.
 
 GitHub does not enforce these yet: `main` is not protected. They hold because we follow them.
 
 ## The loop
 
-Every feature, update and fix takes the same path. Changing something that already exists also gets a new branch.
-Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
+Every feature, update and fix takes the same path: onto the open batch branch, or a new one from `main` if there is
+none. Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
 
 1. Start from a fresh `main`:
    ```
@@ -50,7 +50,7 @@ Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
    git merge origin/main
    bun run check
    ```
-4. Read your own diff, then push and open the PR:
+4. When the batch closes 10 issues, read its whole diff, then push and open the PR (one `Closes #N` line each):
    ```
    git push -u origin HEAD
    gh pr create --web
@@ -105,8 +105,8 @@ Bring it back with `git switch -c feat/short-name archive/feat/short-name`.
 
 Follow the rules above, and help the person follow them.
 
-- **Before editing**, look at the branch you are on. On `main`, make a branch first. On a branch about something else,
-  say so and start a new one from `main`.
+- **Before editing**, look at the branch you are on. On `main`, switch to the batch branch, or make one.
+- **Do not open or suggest a PR** until the batch closes 10 issues. Say how many it holds.
 - **Say what comes next** in the loop when you finish a step: what is uncommitted, unchecked, unpushed or unmerged.
 - **Suggest, do not do**: commit, push, open a PR, merge and delete only when the person asks. A merge deploys, so
   say that when you suggest one.
