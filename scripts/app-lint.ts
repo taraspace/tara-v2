@@ -18,7 +18,7 @@ export const GROUPS = ["everyday", "people", "cloud", "tara", "more"] as const;
 /** Core apps with no Orbit screen yet. A new app must have a screen (or set `"screen": false` with a reason). */
 export const NO_SCREEN_APPS = ["people", "design", "tarafold", "factory"] as const;
 /** Screens that live only in the web app and have no core actions app. */
-export const WEB_ONLY_APPS = ["artifacts", "bag", "shop", "paint", "pictures", "linux", "settings", "noise", "connectors", "models", "editor", "arcade", "local-ai", "images"] as const;
+export const WEB_ONLY_APPS = ["artifacts", "bag", "shop", "paint", "pictures", "linux", "settings", "noise", "connectors", "models", "editor", "arcade", "local-ai", "images", "persona"] as const;
 
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const ICON = /^[A-Z][A-Za-z0-9]*$/;
