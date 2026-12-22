@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import type { ChatSummary } from "@tara/sdk";
 import { EllipsisVertical, LoaderCircle } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -18,7 +19,6 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
   const rename = useWorkspaceStore((state) => state.rename);
   const remove = useWorkspaceStore((state) => state.remove);
   const prefetch = useWorkspaceStore((state) => state.prefetch);
-  const [menuId, setMenuId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<ChatSummary | null>(null);
   const [deleting, setDeleting] = useState<ChatSummary | null>(null);
   const [name, setName] = useState("");
@@ -36,13 +36,15 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
         <span className="min-w-0 flex-1 truncate" title={session.title}>{session.title}</span>
         {session.asking ? <span className="size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="Needs your answer" title="Needs your answer" /> : session.working ? <LoaderCircle className="ml-auto size-3.5 shrink-0 animate-spin text-accent" aria-label="Tara is working" /> : null}
       </SidebarMenuButton>
-      <button type="button" aria-label={`More options for ${session.title}`} aria-expanded={menuId === session.id} onClick={() => setMenuId(menuId === session.id ? null : session.id)} className={`mr-0.5 grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-6 ${menuId === session.id || activeId === session.id ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`}>
-        <EllipsisVertical className="size-3.5" aria-hidden="true" />
-      </button>
-      {menuId === session.id ? <div role="menu" className="absolute right-1 top-full z-50 mt-1 w-44 rounded-lg border border-sidebar-border bg-sidebar p-1 shadow-lg">
-        <MenuAction onClick={() => { setName(session.title); setRenaming(session); setMenuId(null); }}>Rename</MenuAction>
-        <MenuAction onClick={() => { setDeleting(session); setMenuId(null); }}>Delete</MenuAction>
-      </div> : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<button type="button" aria-label={`More options for ${session.title}`} className={`mr-0.5 grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring data-[popup-open]:opacity-100! sm:size-6 ${activeId === session.id ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`} />}>
+          <EllipsisVertical className="size-3.5" aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => { setName(session.title); setRenaming(session); }}>Rename</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => setDeleting(session)}>Delete</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </SidebarMenuItem>)}</SidebarMenu>
     {sessions.length === 0 && !sessionsLoaded ? <div role="status" aria-label="Loading conversations" className="space-y-1 px-0.5 py-1">
       {["w-3/4", "w-full", "w-2/3", "w-5/6", "w-3/5", "w-4/5"].map((width, index) => <div key={index} className={`h-10 animate-pulse rounded-lg bg-sidebar-accent/50 sm:h-7 ${width}`} />)}
@@ -72,8 +74,4 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
       </DialogContent>
     </Dialog>
   </>;
-}
-
-function MenuAction({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return <button type="button" role="menuitem" onClick={onClick} className="flex min-h-10 w-full items-center rounded-md px-2 text-left text-sm hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring sm:min-h-8 sm:text-xs">{children}</button>;
 }
