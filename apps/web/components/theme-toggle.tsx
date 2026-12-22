@@ -1,6 +1,6 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useSyncExternalStore } from "react";
 
@@ -10,42 +10,34 @@ const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
+// The same three choices as Settings, so a press never strands someone who follows their device.
+const THEMES = {
+  system: { next: "light", label: "Theme: system. Switch to light", Icon: Monitor },
+  light: { next: "dark", label: "Theme: light. Switch to dark", Icon: Sun },
+  dark: { next: "system", label: "Theme: dark. Switch to system", Icon: Moon },
+} as const;
+
 export function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(
     emptySubscribe,
     getClientSnapshot,
     getServerSnapshot,
   );
-
-  if (!mounted) {
-    return (
-      <Button
-        aria-label="Toggle dark mode"
-        className="border-border bg-card text-foreground hover:bg-muted"
-        size="icon"
-        type="button"
-        variant="outline"
-      >
-        <Moon className="size-4" />
-      </Button>
-    );
-  }
+  // The server does not know the saved choice, so it draws the default.
+  const { next, label, Icon } = THEMES[mounted && (theme === "light" || theme === "dark") ? theme : "system"];
 
   return (
     <Button
-      aria-label="Toggle dark mode"
+      aria-label={label}
       className="border-border bg-card text-foreground hover:bg-muted"
-      onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+      onClick={() => setTheme(next)}
       size="icon"
+      title={label}
       type="button"
       variant="outline"
     >
-      {resolvedTheme === "dark" ? (
-        <Sun className="size-4" />
-      ) : (
-        <Moon className="size-4" />
-      )}
+      <Icon className="size-4" />
     </Button>
   );
 }
