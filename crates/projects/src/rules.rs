@@ -5,7 +5,7 @@ use tara_db::{Result, bad};
 
 pub const TITLE: (usize, usize) = (3, 60);
 pub const SUMMARY: (usize, usize) = (30, 200);
-pub const MAX_TAGS: usize = 5;
+pub const MAX_TAGS: usize = 15;
 pub const TAG: (usize, usize) = (2, 24);
 pub const MAX_URL: usize = 300;
 
@@ -15,7 +15,7 @@ pub const RULES: [&str; 8] = [
     "The link is an https address that anyone can open: no sign-in wall, no private network.",
     "The title is the project's name, 3 to 60 characters, not in capitals and with no link in it.",
     "The summary is one plain sentence of 30 to 200 characters about what it is and does. No hype, no claims it cannot back up.",
-    "Give 1 to 5 tags, such as game, audio, rust or open-source.",
+    "Give 1 to 15 tags, such as game, audio, rust or open-source.",
     "Nothing that scams, phishes, spreads malware, shows adult content, harms or targets people, or sells what is illegal.",
     "One link is listed once. Someone else's work is not yours to list.",
     "Three reports from different members hide a project.",
@@ -214,12 +214,23 @@ mod tests {
     #[test]
     fn a_draft_that_does_not_fit_says_everything_to_change() {
         let error = check("BUY MY THING", "Click here for free money!!", &tags(&[])).unwrap_err().1;
-        for part in ["summary is", "all capitals", "sales phrase", "exclamation", "1 to 5 different tags"] {
+        for part in ["summary is", "all capitals", "sales phrase", "exclamation", "1 to 15 different tags"] {
             assert!(error.contains(part), "{error} should mention {part}");
         }
         assert!(check("Site", "See https://example.com for a thing that does stuff for people.", &tags(&["web"])).is_err());
         assert!(check("Site", "Site", &tags(&["web"])).is_err());
         assert!(check("Fine", &"x".repeat(201), &tags(&["web"])).is_err());
         assert!(check("Fine", "A perfectly plain summary of what the project does today.", &tags(&["a"])).is_err());
+    }
+
+    #[test]
+    fn up_to_fifteen_tags_fit_and_the_tag_length_is_capped() {
+        let summary = "A perfectly plain summary of what the project does today.";
+        let fifteen: Vec<String> = (1..=MAX_TAGS).map(|number| format!("tag{number}")).collect();
+        let (_, _, clean) = check("Fine", summary, &fifteen).unwrap();
+        assert_eq!(clean, fifteen);
+        let sixteen: Vec<String> = (1..=MAX_TAGS + 1).map(|number| format!("tag{number}")).collect();
+        assert!(check("Fine", summary, &sixteen).unwrap_err().1.contains("1 to 15 different tags"));
+        assert!(check("Fine", summary, &tags(&["a-tag-that-is-far-too-long-to-be-one"])).is_err());
     }
 }
