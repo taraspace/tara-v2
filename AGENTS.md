@@ -45,6 +45,13 @@ it is moved only on purpose, in its own PR, after every check above passes on it
 a change there runs every engine's checks.
 CI runs the engines on Ubuntu, so a crate that needs a Linux system library gets it through the `apt` input in its engine workflow, and this Windows machine cannot catch a missing one: when adding such a dependency, add the package there too.
 
+## Never wait on a deploy
+
+**Always check, never wait.** Every deploy and CI run is still checked and its result reported, but **only in the
+background**: no `sleep`, no watch command that holds the reply, no polling loop. Start the check as a background
+command, carry on with the next piece of work or end the turn, and report the result when it arrives. Until then say
+"not deployed yet" or "checks still running"; never say either passed before it has.
+
 ## Layout
 
 `apps/web` (Next.js, screens only), `apps/hq` (staff screens, its own deployment, see `docs/hq.md`), `apps/cli` (CLI and TUI), `packages/ui` (`@tara/ui`: tokens, primitives, brand and the chat's drawing, shared by web and desktop), `apps/desktop` (Tauri, see Desktop; its Rust shell is its own
