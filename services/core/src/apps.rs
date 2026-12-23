@@ -947,7 +947,7 @@ impl Apps {
             Kind::Lsi => services.lsi.run(user, tool, arguments, once).await,
             Kind::Argus => services.argus.run(user, tool, arguments, once).await,
             Kind::Crafts => services.crafts.run(user, tool, arguments).await,
-            Kind::Audit => services.audit.run_action(user, tool, arguments).await,
+            Kind::Audit => services.audit.run_action(user, tool, arguments, once).await,
             Kind::Nexteditor => services.nexteditor.run(user, tool, arguments).await,
             Kind::Swarm => services.swarm.run(user, tool, arguments, once).await,
             Kind::Markets => services.markets.run(user, tool, arguments).await,

@@ -12,7 +12,9 @@ import { Sheet, SheetContent, SheetTitle } from "@tara/ui/ui/sheet";
 const menuLinks = [
   { href: "/our-mission", label: "Our mission" },
   { href: "/review", label: "Reviews" },
+  { href: "/docs", label: "Documentation" },
   { href: "/languages", label: "Languages" },
+  { href: "/contact", label: "Contact" },
   { href: "/privacy", label: "Privacy" },
   { href: "/usage-policy", label: "Usage policy" },
 ];
@@ -25,6 +27,8 @@ export function MarketingNav() {
       <Link href="/" aria-label="TaraSpace home" className="inline-flex h-10 items-center"><TaraLogo /></Link>
       <div className="flex items-center gap-2">
         <Link href="/our-mission" className="hidden items-center px-2 text-sm text-muted-foreground hover:text-foreground sm:inline-flex">Our mission</Link>
+        <Link href="/docs" className="hidden items-center px-2 text-sm text-muted-foreground hover:text-foreground md:inline-flex">Documentation</Link>
+        <Link href="/contact" className="hidden items-center px-2 text-sm text-muted-foreground hover:text-foreground sm:inline-flex">Contact</Link>
         <ThemeToggle />
         <Button nativeButton={false} render={<Link href="/chat" />} variant="accent">Open workspace</Button>
         <Button

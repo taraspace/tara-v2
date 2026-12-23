@@ -69,11 +69,11 @@ export function PlatformLanding() {
               A place to follow <em className="text-accent">your questions.</em>
             </h1>
             <p className="landing-rise mt-7 max-w-xl text-pretty text-lg leading-8 text-muted-foreground">
-              TaraSpace is an AI-accelerated research infrastructure and workspace, with open data, tools and models in one ecosystem.
+              One account for chat, notes, calendar, files and video calls, made for students and researchers. Ask Tara, and it does the work in the apps beside your chat.
             </p>
             <div className="landing-rise mt-8 flex flex-wrap items-center justify-center gap-3">
               <Button nativeButton={false} render={<Link href="/chat" />} size="lg" variant="accent">Open workspace</Button>
-              <Button nativeButton={false} render={<Link href="/docs" />} size="lg" variant="outline">Read documentation</Button>
+              <Link href="/docs" className={cn(textLink, "px-3")}>Read documentation<span aria-hidden="true">&rarr;</span></Link>
             </div>
           </div>
         </section>
@@ -81,15 +81,14 @@ export function PlatformLanding() {
         <section id="testimonials" aria-labelledby="testimonials-heading" className="scroll-mt-20 border-t border-border">
           <div className={cn(shell, "py-16 sm:py-20")}>
             <div className="max-w-2xl">
-              <p className="text-xs font-medium uppercase tracking-[0.18em] text-accent">Testimonials</p>
-              <h2 id="testimonials-heading" className={cn(heading, "mt-3")}>Loved by <em>students.</em></h2>
+              <p className="text-xs font-medium uppercase tracking-[0.18em] text-accent">Made for students</p>
+              <h2 id="testimonials-heading" className={cn(heading, "mt-3")}>Why students <em>use it.</em></h2>
               <p className="mt-4 max-w-xl text-sm leading-7 text-muted-foreground">Students are already using TaraSpace to experiment with ideas, connect with people who share their curiosity, and turn questions into projects. They tell us it is fast, and that one account gives them everything they need.</p>
             </div>
             <ul className="mt-10 grid gap-4 md:grid-cols-3">
               {testimonials.map((item) => (
                 <li key={item.key} className="flex flex-col rounded-2xl border border-border bg-card p-6">
-                  <span aria-hidden="true" className={cn(serif, "text-4xl leading-none text-accent")}>&ldquo;</span>
-                  <p className={cn(serif, "mt-3 text-xl leading-snug")}>{item.title}</p>
+                  <h3 className={cn(serif, "text-xl leading-snug")}>{item.title}</h3>
                   <p className="mt-3 text-sm leading-7 text-muted-foreground">{item.body}</p>
                 </li>
               ))}

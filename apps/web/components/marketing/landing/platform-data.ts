@@ -29,6 +29,16 @@ export const founder = {
   xHandle: "@itsrealakm",
 };
 
+/** The address on the Contact, Privacy and footer links. */
+export const contactEmail = "contact@taraspace.space";
+
+/** Shown in the footer and on the Contact page. */
+export const socials = [
+  { label: "GitHub", href: founder.github },
+  { label: "X", href: founder.x },
+  { label: "LinkedIn", href: founder.linkedin },
+];
+
 
 export type ExploreIcon = "people" | "messages" | "social" | "booking" | "meet" | "mail";
 export type ExploreItem = { key: string; icon: ExploreIcon; title: string; body: string; href: string; linkLabel: string };
@@ -62,7 +72,7 @@ export const orbitApps: OrbitApp[] = [
 
 export type Testimonial = { key: string; title: string; body: string };
 
-/** What students are using TaraSpace for today. Kept as use cases until real member quotes are added. */
+/** What students are using TaraSpace for today, shown as reasons and not as quotes until real member quotes are added. */
 export const testimonials: Testimonial[] = [
   { key: "fast", title: "Fast enough to keep up.", body: "Students tell us TaraSpace feels quick, from a first question to a finished project, without waiting around." },
   { key: "one-account", title: "One account for everything.", body: "Chat, notes, calendar, files, Spaces and Orbit apps all live under one sign-in, so there is no juggling separate tools." },

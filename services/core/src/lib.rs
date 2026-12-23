@@ -84,7 +84,7 @@ pub fn full_router(
     let meet = meet::router(account.auth.clone(), services.gather.clone());
     let public_reviews = public_reviews::router(services.reviews.clone());
     let public_crafts = public_crafts::router(services.crafts.clone());
-    let public_audit = public_audit::router(services.audit.clone());
+    let public_audit = public_audit::router(services.audit.clone()).merge(tara_audit::router(services.audit.clone(), account.auth.clone()));
     let argus = tara_argus::router(services.argus.clone());
     let interpreter = tara_interpreter::router(services.interpreter.clone());
     let unslop = tara_unslop::router(services.unslop.clone());

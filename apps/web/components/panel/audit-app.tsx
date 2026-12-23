@@ -46,7 +46,7 @@ export function AuditApp({ bar, onText }: { bar: HTMLElement | null; onText: (te
           {rows.map((row) => <li key={row.id}>
             <button type="button" onClick={() => open(row.id)} className="flex min-h-10 w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 text-left text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
               <span className="min-w-0 truncate">{row.host}</span>
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{row.score ?? "–"} · {new Date(row.at * 1000).toLocaleDateString()}</span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{row.deep ? "Deep · " : ""}{row.score ?? "–"} · {new Date(row.at * 1000).toLocaleDateString()}</span>
             </button>
           </li>)}
         </ul>
