@@ -1,0 +1,5 @@
+# Settings for building on your own machine. Release builds (the deployed images) do not use them.
+[profile.dev]
+# No debug info, as in CI (CARGO_PROFILE_DEV_DEBUG=0): rebuilds link several times faster and target/ is much smaller.
+# Backtraces lose line numbers. For a debugger or full backtraces: CARGO_PROFILE_DEV_DEBUG=2 cargo build
+debug = 0
