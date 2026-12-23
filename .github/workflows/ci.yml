@@ -250,14 +250,19 @@ jobs:
             target/
           key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: cargo test --locked
-      # Saving takes up to 20 seconds and restoring up to 40, and the containers take 17 before the first step, so
-      # a slow restore leaves no time to save. Skipping is safe: the next run starts from the older cache and
-      # rebuilds only what changed since its commit (target/.commit is written only when saving).
+      # Saving takes about a minute (3.5 GB), so it is skipped when the build had almost nothing to do (10 seconds or
+      # less), and when a slow restore leaves no time for it. Skipping is safe: the next run starts from the older
+      # cache and rebuilds only what changed since its commit (target/.commit is written only when saving), and once
+      # that adds up to more than 10 seconds it is saved again.
       - id: budget
         if: always() && github.event_name != 'pull_request' && steps.early.outcome != 'success'
         run: |
           used=$(( $(date +%s) - STEPS_START ))
-          if [ "${{ steps.build.outputs.partial }}" = true ] || [ "$used" -lt 255 ]; then echo "save=true" >> "$GITHUB_OUTPUT"; else echo "No time to save the cache (${used}s used)"; fi
+          secs="${{ steps.build.outputs.secs }}"
+          if [ "${{ steps.build.outputs.partial }}" = true ]; then echo "save=true" >> "$GITHUB_OUTPUT"
+          elif [ "${secs:-0}" -le 10 ]; then echo "Cache not saved: the build took ${secs:-0}s, so the one it started from is still good"
+          elif [ "$used" -ge 255 ]; then echo "No time to save the cache (${used}s used)"
+          else echo "save=true" >> "$GITHUB_OUTPUT"; fi
       # Only a whole build records its commit; a part keeps the older one, so what it did not rebuild still looks changed.
       - if: always() && steps.budget.outputs.save == 'true' && steps.build.outputs.partial != 'true'
         run: mkdir -p target && git rev-parse HEAD > target/.commit
