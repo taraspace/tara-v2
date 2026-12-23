@@ -1,7 +1,7 @@
 "use client";
 
-import { seconds, toolLabel, type ChatMessage, type LiveParts, type ReplyParts, type ThreadStyle } from "@tara/sdk";
-import type { ReactNode } from "react";
+import { seconds, toolLabel, type ChatMessage, type ChatToolCall, type LiveParts, type ReplyParts, type ThreadStyle } from "@tara/sdk";
+import { useState, type ReactNode } from "react";
 
 import { Message, MessageContent, MessageResponse } from "./message";
 import { MessageActions } from "./message-actions";
@@ -70,7 +70,41 @@ export function LiveReply({ parts, look }: { parts: LiveParts; look: ThreadStyle
   </>;
 }
 
-function Tools({ tools }: { tools: NonNullable<ReplyParts["tools"]> }) {
+/** One tool call's arguments and result. A cut call can be read whole when the app can fetch it. */
+function CallBody({ turn, call }: { turn: string; call: ChatToolCall }) {
+  const { fullCall } = useChatHost();
+  const [whole, setWhole] = useState<ChatToolCall | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const shown = whole ?? call;
+  const load = () => {
+    if (!fullCall) return;
+    setLoading(true);
+    setFailed(false);
+    fullCall(turn, call.id).then(
+      (full) => { setWhole(full); setLoading(false); },
+      () => { setFailed(true); setLoading(false); },
+    );
+  };
+  const copy = () => {
+    const text = shown.result === undefined ? shown.arguments : `${shown.arguments}\n\n${shown.result}`;
+    void navigator.clipboard?.writeText(text);
+  };
+  return <>
+    <pre className="mt-1.5 max-h-40 overflow-auto break-words whitespace-pre-wrap">{shown.arguments}</pre>
+    {shown.result === undefined ? null : <pre className="mt-1.5 max-h-40 overflow-auto border-t border-border pt-1.5 break-words whitespace-pre-wrap">{shown.result}</pre>}
+    {call.cut && !whole ? <div className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
+      {fullCall ? <button type="button" onClick={load} disabled={loading} className="inline-flex min-h-10 items-center rounded-md px-2 text-xs text-foreground underline underline-offset-2 hover:bg-muted disabled:opacity-60">{loading ? "Loading the full call…" : "View full call"}</button> : <span>Only the start is shown.</span>}
+      {failed ? <span role="alert" className="text-destructive">Could not load the full call.</span> : null}
+    </div> : null}
+    {whole ? <div className="mt-1 flex flex-wrap items-center gap-2 text-muted-foreground">
+      <span>Whole call</span>
+      <button type="button" onClick={copy} className="inline-flex min-h-10 items-center rounded-md px-2 text-xs text-foreground underline underline-offset-2 hover:bg-muted">Copy</button>
+    </div> : null}
+  </>;
+}
+
+function Tools({ tools, turn }: { tools: NonNullable<ReplyParts["tools"]>; turn: string }) {
   if (!tools.calls) return <p className="tara-ai-tool-row text-xs text-muted-foreground">Used {tools.names.join(", ")}</p>;
   return <ul className="space-y-1" aria-label="Tool calls">
     {tools.calls.map((call) => <li key={call.id}>
@@ -80,9 +114,7 @@ function Tools({ tools }: { tools: NonNullable<ReplyParts["tools"]> }) {
           {call.ok === false ? <span className="text-destructive"> · failed</span> : null}
           {call.started_at && call.finished_at ? ` · ${seconds(Date.parse(call.finished_at) - Date.parse(call.started_at))}` : null}
         </summary>
-        <pre className="mt-1.5 max-h-40 overflow-auto break-words whitespace-pre-wrap">{call.arguments}</pre>
-        {call.result === undefined ? null : <pre className="mt-1.5 max-h-40 overflow-auto border-t border-border pt-1.5 break-words whitespace-pre-wrap">{call.result}</pre>}
-        {call.cut ? <p className="mt-1 text-muted-foreground">Only the start is shown.</p> : null}
+        <CallBody turn={turn} call={call} />
       </details>
     </li>)}
   </ul>;
@@ -96,7 +128,7 @@ export function ThreadMessage({ message, parts, look, continues, children }: { m
   return <div className={cn("flex flex-col gap-2 empty:hidden", continues && THREAD_CONTINUES[look.spacing])}>
     {parts.reasoning ? <Reasoning text={parts.reasoning.text} open={parts.reasoning.open} label={parts.reasoning.ms ? `Thought for ${seconds(parts.reasoning.ms)}` : "Reasoning"} /> : null}
     {message.text || message.images?.length ? <Bubble role={message.role} text={message.text} images={message.images} look={look} /> : null}
-    {parts.tools ? <Tools tools={parts.tools} /> : null}
+    {parts.tools ? <Tools tools={parts.tools} turn={message.turn} /> : null}
     {children}
     {actions || meta ? <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", user && "justify-end")}>{actions}{meta}</div> : null}
   </div>;
