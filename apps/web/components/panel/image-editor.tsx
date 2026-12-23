@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/components/confirm-host";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowDown, ArrowUp, BoxSelect, Brush, Check, Circle, Crop, Download, Eraser, Expand, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, ImagePlus, Maximize2, Minimize2, Minus, MousePointer2, Plus,
@@ -21,6 +22,7 @@ import {
   type Adjust, type Box, type Handle, type Lettering, type Pt, type View,
 } from "@/lib/images/editor";
 import { imagesClient, type EditInput, type Kept, type Tool } from "@/lib/images/client";
+import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
 import { boundsOf, designClient, watchDesign, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, textBox, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
 
 type Mode = "hand" | "brush" | "eraser" | "select" | "crop" | "text" | "shapes" | "extend" | "shrink" | "adjust" | "ai";
@@ -136,6 +138,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const [pics, setPics] = useState<Pic[]>([]);
   // "Saved" holds only while the layers are the ones that were saved; a change to the picture itself clears it in `commit` and `travel`.
   const saved = savedAs && savedAs.shapes === shapes && savedAs.pics === pics ? savedAs.kept : null;
+  useUnsavedWarning(edits > 0 && !saved);
   const sentLayers = useRef<{ shapes: Shape[]; pics: Pic[] } | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [picId, setPicId] = useState<string | null>(null);
@@ -544,7 +547,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     }
   };
   const openDesign = async (name: string, ask = true) => {
-    if (ask && edits > 0 && !window.confirm("Open this design? Your picture here is replaced (undo brings it back).")) return;
+    if (ask && edits > 0 && !(await confirmAction({ title: "Open this design?", description: "Your picture here is replaced (undo brings it back).", confirm: "Open design" }))) return;
     setDesignBusy(true);
     setDesignNote(null);
     try {
@@ -1534,7 +1537,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           <div className="pointer-events-auto flex gap-1 rounded-lg border bg-background/90 p-0.5 shadow-sm backdrop-blur">
             <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Undo (Ctrl+Z)" disabled={!canUndo || busy !== null} onClick={() => void travel(-1)}><Undo2 aria-hidden="true" /></Button>
             <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Redo (Ctrl+Y)" disabled={!canRedo || busy !== null} onClick={() => void travel(1)}><Redo2 aria-hidden="true" /></Button>
-            <Button type="button" size="sm" variant="ghost" className="h-10 gap-1 px-2" aria-label="Close this and start a new picture" title="Close this and start a new picture" onClick={() => { if (window.confirm("Close this picture and start a new one? Anything not saved is lost.")) onExit(); }}><Plus aria-hidden="true" />New</Button>
+            <Button type="button" size="sm" variant="ghost" className="h-10 gap-1 px-2" aria-label="Close this and start a new picture" title="Close this and start a new picture" onClick={async () => { if (await confirmAction({ title: "Start a new picture?", description: "This picture closes. Anything not saved is lost.", confirm: "Start new", destructive: true })) onExit(); }}><Plus aria-hidden="true" />New</Button>
           </div>
           {selection ? <span className="pointer-events-auto flex items-center gap-1 rounded-md border bg-background/90 py-0.5 pl-2 pr-0.5 text-xs tabular-nums shadow-sm backdrop-blur">
             Selection {selection.width} × {selection.height}

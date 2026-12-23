@@ -18,6 +18,11 @@ engines='^(pentool|tarafold|taraference|taralab|ringos)/'
 core_ci=false
 if $all || printf '%s\n' "$changed" | grep -Ev "$engines" >/dev/null; then core_ci=true; fi
 
+if touched '^(crates/db/migrations|services/api/drizzle)/|^\.gitattributes$|^scripts/check-migrations\.sh$|^\.github/workflows/ci\.yml$'; then
+  step "migrations (ci.yml migrations)"
+  bash scripts/check-migrations.sh
+fi
+
 if $core_ci && touched '^(apps|packages|services/api)/|^package.json$|^bun.lock$|^\.github/workflows/ci.yml$'; then
   step "web: install, lint, typecheck, tests, audit, builds (ci.yml web, web-build, apps-build)"
   bun install --frozen-lockfile

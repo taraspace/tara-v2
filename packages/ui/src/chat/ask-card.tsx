@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ChatAsk, ChatReply } from "@tara/sdk";
 
 import { Button } from "../ui/button";
@@ -10,6 +10,54 @@ import { ScrollArea } from "../ui/scroll-area";
 const outcome = { answered: "You answered", allowed: "You allowed it", denied: "You did not allow it", missed: "Not answered, so nothing was done" };
 /** Calls Tara makes in the browser tab the message came from (the web runs them), and what each is called. */
 const BROWSER_TOOLS: Record<string, string | undefined> = { local_gpu: "graphics card", local_ai: "on-device AI", local_js: "JavaScript" };
+/** A value longer than this is cut in the rows; the raw JSON behind "Show details" has all of it. */
+const ROW_CHARS = 160;
+
+/** "create_server" or "servers.create_server" -> "Create server". The internal namespace is not shown. */
+export function friendlyTool(name: string): string {
+  const action = (name.split(/__|\./).pop() ?? name).replace(/^local_/, "");
+  const words = action.split("_").filter(Boolean).join(" ");
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
+
+/** "server_name" -> "Server name". */
+function labelOf(key: string): string {
+  const words = key.replace(/_/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
+}
+
+/** One argument as a short line: text as it is (cut), other values as compact JSON. */
+function rowText(value: unknown): string {
+  if (value === null || value === undefined) return "none";
+  if (typeof value === "string") return value.length > ROW_CHARS ? `${value.slice(0, ROW_CHARS)}… (${value.length.toLocaleString()} characters)` : value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  const json = JSON.stringify(value) ?? "";
+  return json.length > ROW_CHARS ? `${json.slice(0, ROW_CHARS)}…` : json;
+}
+
+/** The arguments as labelled rows, so a person can read what they are saying yes to. */
+function ArgumentRows({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return <p className="text-xs break-words whitespace-pre-wrap">{rowText(value)}</p>;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (!entries.length) return <p className="text-xs text-muted-foreground">No details</p>;
+  return <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-xs">
+    {entries.map(([key, item]) => <Fragment key={key}>
+      <dt className="text-muted-foreground">{labelOf(key)}</dt>
+      <dd className="min-w-0 break-words whitespace-pre-wrap">{rowText(item)}</dd>
+    </Fragment>)}
+  </dl>;
+}
+
+/** Readable rows first; the exact JSON the core will get sits behind "Show details". */
+export function CallDetails({ args }: { args: unknown }) {
+  return <div className="space-y-2">
+    <ArgumentRows value={args} />
+    <details className="text-xs text-muted-foreground">
+      <summary className="inline-flex min-h-10 cursor-pointer items-center select-none">Show details</summary>
+      <ScrollArea className="max-h-60 rounded-lg bg-muted/50"><pre className="p-3 text-xs break-words whitespace-pre-wrap">{JSON.stringify(args, null, 2)}</pre></ScrollArea>
+    </details>
+  </div>;
+}
 
 /** What a browser call was given, in words: its prompt or code, not its JSON. */
 function said(input: unknown): string | null {
@@ -31,8 +79,8 @@ function BrowserCall({ ask, title }: { ask: Extract<ChatAsk, { kind: "device" }>
       </ScrollArea>
       : null}
     <details className="text-xs text-muted-foreground">
-      <summary className="cursor-pointer select-none">Arguments</summary>
-      <pre className="mt-1 break-words whitespace-pre-wrap">{JSON.stringify(ask.arguments, null, 2)}</pre>
+      <summary className="inline-flex min-h-10 cursor-pointer items-center select-none">Arguments</summary>
+      <CallDetails args={ask.arguments} />
     </details>
   </section>;
 }
@@ -45,7 +93,7 @@ export function AskCard({ ask, onReply }: { ask: ChatAsk; onReply: (reply: ChatR
     setSending(true);
     void onReply(value).finally(() => setSending(false));
   };
-  const title = ask.kind === "question" ? ask.question : ask.kind === "device" ? `${BROWSER_TOOLS[ask.tool] ? "In this browser" : "On your computer"}: ${BROWSER_TOOLS[ask.tool] ?? ask.tool.replace("local_", "").replaceAll("_", " ")}` : `Tara wants to run ${ask.tool.replace("__", ".")}`;
+  const title = ask.kind === "question" ? ask.question : ask.kind === "device" ? `${BROWSER_TOOLS[ask.tool] ? "In this browser" : "On your computer"}: ${BROWSER_TOOLS[ask.tool] ?? ask.tool.replace("local_", "").replaceAll("_", " ")}` : friendlyTool(ask.tool);
 
   if (ask.kind === "device" && BROWSER_TOOLS[ask.tool]) return <BrowserCall ask={ask} title={title} />;
 
@@ -53,17 +101,20 @@ export function AskCard({ ask, onReply }: { ask: ChatAsk; onReply: (reply: ChatR
   if (ask.kind !== "device" && ask.state !== "open") {
     return <details aria-label={title} className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-muted-foreground">
       <summary className="cursor-pointer break-words select-none">
-        <span className="font-medium text-foreground">{ask.kind === "question" ? ask.question : ask.tool.replace("__", ".")}</span>
+        <span className="font-medium text-foreground">{ask.kind === "question" ? ask.question : friendlyTool(ask.tool)}</span>
         {` · ${outcome[ask.state]}${ask.answer ? `: ${ask.answer}` : ""}`}
       </summary>
-      {ask.kind !== "question" ? <ScrollArea className="mt-2 max-h-60 rounded-lg bg-muted/50"><pre className="p-3 text-xs break-words whitespace-pre-wrap">{JSON.stringify(ask.arguments, null, 2)}</pre></ScrollArea> : null}
+      {ask.kind !== "question" ? <div className="mt-2"><CallDetails args={ask.arguments} /></div> : null}
     </details>;
   }
 
   return <section aria-label={title} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
-    <p className="font-medium break-words whitespace-pre-wrap">{title}</p>
+    <div className="space-y-0.5">
+      <p className="font-medium break-words whitespace-pre-wrap">{title}</p>
+      {ask.kind !== "question" ? <p className="text-xs text-muted-foreground">Tara asks to run this with the details below.</p> : null}
+    </div>
     {/* All of it, so nobody says yes to what they cannot see. */}
-    {ask.kind !== "question" ? <ScrollArea className="max-h-60 rounded-lg bg-muted/50"><pre className="p-3 text-xs break-words whitespace-pre-wrap">{JSON.stringify(ask.arguments, null, 2)}</pre></ScrollArea> : null}
+    {ask.kind !== "question" ? <CallDetails args={ask.arguments} /> : null}
     {ask.kind === "device"
       ? <p className="text-muted-foreground">{BROWSER_TOOLS[ask.tool]
         ? (ask.state === "open" ? "Running in the browser tab this was sent from." : ask.state === "missed" ? outcome.missed : "Done in the browser.")

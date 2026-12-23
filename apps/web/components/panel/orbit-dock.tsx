@@ -101,7 +101,8 @@ export function OrbitRail({ tabs, active, unseen, onLaunch, onHome, onCloseAll, 
               <span className="grid size-9 place-items-center text-current"><Icon className="size-[18px]" strokeWidth={2} aria-hidden="true" /></span>
             </button>
             {fresh ? <span className="pointer-events-none absolute bottom-0 right-2 size-2.5 rounded-full border-2 border-background bg-accent" /> : null}
-            <button type="button" aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(app)} className={`invisible absolute top-0 right-0.5 grid size-4 place-items-center rounded-full border border-border bg-background text-foreground outline-none group-focus-within:visible group-hover:visible focus-visible:ring-2 focus-visible:ring-ring ${shown ? "[@media(hover:none)]:visible" : ""}`}><X className="size-2.5" aria-hidden="true" /></button>
+            {/* On touch there is no hover, and a 16px target is too small to hit beside an app's icon: closing moves to the ⋯ menu (Close, for the app shown). */}
+            <button type="button" aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(app)} className="invisible absolute top-0 right-0.5 grid size-4 place-items-center rounded-full border border-border bg-background text-foreground outline-none group-focus-within:visible group-hover:visible focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:hidden"><X className="size-2.5" aria-hidden="true" /></button>
           </li>;
         })}
       </ul>
@@ -114,6 +115,7 @@ export function OrbitRail({ tabs, active, unseen, onLaunch, onHome, onCloseAll, 
         </DropdownMenuTrigger>
         <DropdownMenuContent side={side === "right" ? "left" : "right"} align="end">
           <DropdownMenuItem onClick={onSwap}><ArrowLeftRight aria-hidden="true" />{side === "right" ? "Move to the left" : "Move to the right"}</DropdownMenuItem>
+          {active ? <DropdownMenuItem onClick={() => onClose(active)}><X aria-hidden="true" />Close {ORBIT_APPS[active].name}</DropdownMenuItem> : null}
           <DropdownMenuItem onClick={toggle}><Hide aria-hidden="true" />{expanded ? "Hide Orbit" : "Open Orbit"}</DropdownMenuItem>
           {tabs.length ? <>
             <DropdownMenuSeparator />
@@ -158,13 +160,14 @@ export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onC
         const { name, icon: Icon } = ORBIT_APPS[app];
         const fresh = app === "artifacts" && unseen;
         const shown = active === app;
-        return <div key={app} ref={shown ? shownTab : undefined} role="presentation" className={`group flex h-8 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground/80"}`}>
+        return <div key={app} ref={shown ? shownTab : undefined} role="presentation" className={`group flex h-8 [@media(hover:none)]:h-10 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground/80"}`}>
           <button type="button" role="tab" aria-selected={shown} aria-label={fresh ? `${name}, something new` : name} title={name} onClick={() => onLaunch(app)} className="flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <span className={`orbit-icon orbit-icon-${app} grid size-4 shrink-0 place-items-center transition-opacity ${shown ? "" : "opacity-65 group-hover:opacity-100"}`}><Icon className="size-3.5" strokeWidth={1.75} aria-hidden="true" /></span>
             <span className="orbit-tab-label truncate text-xs">{name}</span>
             {fresh ? <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" /> : null}
           </button>
-          <button type="button" aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(app)} className={`grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
+          {/* The icon stays 20px; on touch the tab is 40px tall and the hit area is 40px square (the ::before). */}
+          <button type="button" aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(app)} className={`relative grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none before:absolute before:-inset-2.5 before:content-[''] hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:visible ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
             <X className="size-3" aria-hidden="true" />
           </button>
         </div>;

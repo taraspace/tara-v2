@@ -52,6 +52,17 @@ background**: no `sleep`, no watch command that holds the reply, no polling loop
 command, carry on with the next piece of work or end the turn, and report the result when it arrives. Until then say
 "not deployed yet" or "checks still running"; never say either passed before it has.
 
+## Build server is throwaway
+
+Cargo on the 16-thread dev laptop freezes it, so the full check may run on a rented machine instead. It is **only
+for a run, never kept**: create it (DigitalOcean `doctl`, `s-8vcpu-16gb-amd` in `sgp1`, Ubuntu 24.04, name
+`tara-build`, tag `tara-build`) when the person asks, send the branch with `git bundle` (no push needed; CI does not
+run on a branch push, only on `main` and pull requests), run `scripts/check.sh` there in the background, and
+**delete the machine as soon as the check is done** (`doctl compute droplet delete tara-build --force`), then
+confirm `doctl compute droplet list` is empty. A machine left running bills by the hour; say so if one is found. Never
+copy `.env*` files or real keys to it; its database tests use a throwaway Postgres on the machine itself, never Neon
+or production. Use no AWS for this (the person said so). The person uses it only now and then.
+
 ## Layout
 
 `apps/web` (Next.js, screens only), `apps/hq` (staff screens, its own deployment, see `docs/hq.md`), `apps/cli` (CLI and TUI), `packages/ui` (`@tara/ui`: tokens, primitives, brand and the chat's drawing, shared by web and desktop), `apps/desktop` (Tauri, see Desktop; its Rust shell is its own
@@ -376,8 +387,8 @@ runners off (no GitHub App or EC2 keys), MCP does not offer them, akmrouter's AP
 
 Tara can run commands on a person's server (`run_on_server`, `crates/cloud/src/ssh.rs`) with Lightsail's short-lived
 key and certificate, so no private key is stored and a server needs no key of the person's. It asks first; commands
-and output are never logged. Tara also makes, lists and revokes API keys in chat (`create_api_key` asks first; the
-secret enters the chat's history). Gaps: no host key pinning when Lightsail sends none, no file upload but heredocs.
+and output are never logged. Tara has no tool for API keys (made, listed and revoked only from the person's own screens, so a key
+never enters a chat's history; issue #141). Gaps: no host key pinning when Lightsail sends none, no file upload but heredocs.
 
 ## Connectors
 

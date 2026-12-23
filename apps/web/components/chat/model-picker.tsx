@@ -29,8 +29,9 @@ const remember = (id: string) => {
 /**
  * Chooses which model the next message uses. A short menu above the composer: the
  * default and the models this browser used last (up to four, keys 1-4), then Effort
- * for the current model and "More models" for the whole list with search. Hidden
- * until the list loads, so a failed load never blocks chatting.
+ * for the current model and "More models" for the whole list with search. Stays visible
+ * while the list loads or after it fails: the menu then says so and offers Retry, and
+ * a failed load never blocks chatting (the model in use still sends).
  */
 export function ModelPicker({ disabled, className }: { disabled?: boolean; className?: string }) {
   const sidebar = useSidebar();
@@ -43,6 +44,10 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
   const setLevels = useWorkspaceStore((state) => state.setLevels);
   // Paint from the last list this browser saw; the effect below refreshes it in the background.
   const [models, setModels] = useState<Model[]>(cachedModels);
+  // Whether the list is being fetched, why the last fetch failed (null when it did not), and a counter Retry bumps to fetch again.
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -59,6 +64,10 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
     const controller = new AbortController();
     listModels(undefined, controller.signal).then(
       (list) => {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        // An empty list keeps whatever was cached and says so, so the picker never goes blank.
+        if (list.length === 0) { setError("No models are available right now."); return; }
         cacheModels(list);
         setModels(list);
         setLevels(list);
@@ -66,10 +75,14 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
         const saved = useWorkspaceStore.getState().model;
         if (list[0] && !list.some((other) => other.id === saved)) setModel(list[0].id);
       },
-      () => {},
+      () => {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        setError("Couldn't load models.");
+      },
     );
     return () => controller.abort();
-  }, [signedIn, setModel, setLevels]);
+  }, [signedIn, setModel, setLevels, attempt]);
 
   // A click or tap anywhere else closes the menu.
   useEffect(() => {
@@ -79,7 +92,8 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
-  if (!signedIn || models.length === 0 || !model) return null;
+  if (!signedIn) return null;
+  const hasModels = models.length > 0;
   const current = models.find((other) => other.id === model);
   const flat = filtered(models, query);
   const searchable = models.length > 6;
@@ -122,6 +136,10 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       if (view === "main") close(); else { setView("main"); setActive(0); }
       return;
     }
+    // Retry is a real button: Enter must reach it, not be taken as a menu choice.
+    if ((event.target as HTMLElement).dataset?.retry !== undefined) return;
+    // With no list there is nothing to choose; only Escape and Retry work.
+    if (!hasModels) return;
     if (view === "main" && /^[1-4]$/.test(event.key) && featured[Number(event.key) - 1]) {
       event.preventDefault(); choose(featured[Number(event.key) - 1].id); return;
     }
@@ -140,6 +158,14 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
     else { setView("more"); setQuery(""); setActive(0); }
   };
   const row = (on: boolean) => `flex w-full cursor-pointer items-center rounded-lg text-left outline-none ${compact ? "min-h-8 gap-1.5 px-2 py-1 text-xs" : "min-h-10 gap-2 px-3 py-2 text-sm"} ${on ? "bg-accent/15 text-foreground" : ""}`;
+  // Without a model yet (the list has not loaded, or failed) the trigger stays visible but cannot send a choice.
+  const retry = () => { setLoading(true); setError(null); setAttempt((count) => count + 1); };
+  // Shown while the list loads or when it failed; with a cached list, a failure keeps the list usable and offers Retry.
+  const status = loading && !hasModels ? <p role="status" className={`text-muted-foreground ${compact ? "px-2 py-2 text-xs" : "px-3 py-2.5 text-sm"}`}>Loading models…</p>
+    : error ? <div role="alert" className={`flex items-center justify-between gap-2 border-b border-border text-destructive ${compact ? "px-2 py-1.5 text-xs" : "px-3 py-2 text-sm"}`}>
+      <span className="min-w-0">{error}</span>
+      <button type="button" data-retry="" disabled={loading} onClick={retry} className={`shrink-0 rounded-md border border-border bg-card px-2 font-medium text-foreground hover:bg-muted disabled:opacity-50 ${compact ? "h-6 text-[11px]" : "h-7 text-xs"}`}>{loading ? "Retrying…" : "Retry"}</button>
+    </div> : null;
   const back = (label: string) => <button type="button" onClick={() => { setView("main"); setActive(0); }} className={`flex w-full shrink-0 items-center gap-1.5 border-b border-border text-muted-foreground hover:text-foreground ${compact ? "h-8 px-2 text-[11px]" : "h-9 px-2.5 text-xs"}`}>
     <ChevronLeft className="size-3.5" aria-hidden="true" />{label}
   </button>;
@@ -148,19 +174,20 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
     <button
       ref={button}
       type="button"
-      disabled={disabled}
+      disabled={disabled || !model}
       aria-haspopup="menu"
       aria-expanded={open}
-      aria-label={current ? `Model: ${current.id} by ${current.owned_by}` : `Model: ${model}`}
+      aria-label={current ? `Model: ${current.id} by ${current.owned_by}` : model ? `Model: ${model}` : loading ? "Model: loading" : "Model: none available"}
       onClick={() => (open ? close() : show())}
       onKeyDown={(event) => { if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); show(); } }}
       className="inline-flex h-8 max-w-[46vw] items-center gap-1 rounded-full border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:border-accent/60 aria-expanded:text-foreground sm:max-w-[220px]"
     >
-      <span className="truncate font-medium text-foreground/90">{model}</span>
+      <span className="truncate font-medium text-foreground/90">{model ?? (loading ? "Loading…" : "No model")}</span>
       {current?.owned_by ? <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground @lg:inline">· {current.owned_by}</span> : null}
       <ChevronDown className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
     {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className={`absolute right-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150 ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
+      {status}
       {view === "main" ? <div role="menu" aria-label="Model" className={compact ? "p-1" : "p-1.5"}>
         {featured.map((option, index) => <button
           key={option.id}
@@ -177,6 +204,7 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
             {option.id === model ? <Check className="size-4 text-accent" aria-hidden="true" /> : <span className="hidden sm:inline">{index + 1}</span>}
           </span>
         </button>)}
+        {hasModels ? <>
         <div className="my-1 h-px bg-border" />
         {levels.length ? <button type="button" role="menuitem" onClick={() => { setView("effort"); setActive(0); }} onPointerMove={() => setActive(featured.length)} className={row(active === featured.length)}>
           <span className="font-medium">Effort</span>
@@ -186,6 +214,7 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
           <span className="font-medium">More models</span>
           <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
         </button>
+        </> : null}
       </div> : null}
       {view === "effort" ? <>
         {back(`Effort · ${current?.id ?? ""}`)}

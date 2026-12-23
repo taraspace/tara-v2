@@ -273,6 +273,16 @@ jobs:
             target/
           key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+  # Migrations are hashed by every database that has run them, so they are never edited once merged, and always LF.
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - run: bash scripts/check-migrations.sh
+
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 5

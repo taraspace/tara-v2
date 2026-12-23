@@ -2,6 +2,7 @@
 
 /** Branch, changes, commit, pull and pull request for a Code project kept on GitHub. Every rule is the core's
  * (`crates/code/src/git.rs`); this only asks and shows. Nothing here needs a running machine. */
+import { confirmAction } from "@/components/confirm-host";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { ArrowDownToLine, GitBranch, GitCommitHorizontal, GitPullRequest } from "lucide-react";
@@ -91,7 +92,7 @@ export function BranchMenu({ git, current }: { git: Git; current: string }) {
   const go = async (to: string) => {
     let discard = false;
     if (pending > 0) {
-      if (!window.confirm(`${pending} changed files are not committed and will be replaced by ${to}. Switch anyway?`)) return;
+      if (!(await confirmAction({ title: `Switch to ${to}?`, description: `${pending} changed files are not committed and will be replaced.`, confirm: "Switch anyway", destructive: true }))) return;
       discard = true;
     }
     setOpen(false);
@@ -142,8 +143,8 @@ export function ChangesPanel({ git, branch }: { git: Git; branch: string }) {
     event.preventDefault();
     if (await git.commit(message)) setMessage("");
   };
-  const pull = () => {
-    if (count > 0 && !window.confirm(`Pulling replaces the project's files with ${branch} from GitHub, so ${count} uncommitted changes are lost. Pull anyway?`)) return;
+  const pull = async () => {
+    if (count > 0 && !(await confirmAction({ title: "Pull from GitHub?", description: `Pulling replaces the project's files with ${branch} from GitHub, so ${count} uncommitted changes are lost.`, confirm: "Pull anyway", destructive: true }))) return;
     void git.pull();
   };
 

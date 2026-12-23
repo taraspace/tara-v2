@@ -3,6 +3,7 @@
 /** A project's files in the editor VS Code is built on (Monaco). The files are the project's own, kept by the core
  * (`crates/files`), so they open with no machine running; a machine, when there is one, only adds the page and the
  * terminal, and a save is written to it too so what runs is what you see. */
+import { confirmAction } from "@/components/confirm-host";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Editor from "@monaco-editor/react";
@@ -115,7 +116,7 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
   };
 
   const choose = async (path: string) => {
-    if (text !== saved && !window.confirm("Leave without saving this file?")) return;
+    if (text !== saved && !(await confirmAction({ title: "Leave without saving?", description: "This file has changes you have not saved.", confirm: "Leave", destructive: true }))) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -147,7 +148,8 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
   }, [open, text, saved, projectId, sandboxId]);
 
   const remove = async () => {
-    if (!open || !projectId || !window.confirm(`Delete ${open}? Tara keeps no copy.`)) return;
+    if (!open || !projectId) return;
+    if (!(await confirmAction({ title: `Delete ${open}?`, description: "Tara keeps no copy.", confirm: "Delete file", destructive: true }))) return;
     setBusy(true);
     setError(undefined);
     try {
