@@ -1,36 +1,29 @@
-# The Rust core. Built on the machine it runs on (or in the deploy workflow), never in CI.
+# The Rust core. Built in GitHub Actions (images.yml), or on the machine it runs on.
 # The same Rust as rust-toolchain.toml: move both together.
+#
+# COMPILED is where compiling starts: `build` (nothing compiled yet), or an image of the `compile` stage below, kept
+# by core-build.yml, so only the crates that changed since then are compiled again.
+ARG COMPILED=build
+
 FROM rust:1.100.1-slim-bookworm AS build
 # ring (TLS and SSH) needs a C toolchain.
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake clang pkg-config perl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake clang pkg-config perl rsync && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 
-# Step 1: the same workspace with every source file emptied, so the dependencies (most of the build time) are
-# compiled once and kept as their own layer. It changes only when a Cargo.toml or Cargo.lock does.
-FROM build AS stubs
-COPY Cargo.toml Cargo.lock rustfmt.toml ./
-COPY crates crates
-COPY services/core services/core
-RUN find crates services/core -name '*.rs' | while read -r f; do \
-      case "$f" in \
-        */src/main.rs|*/src/bin/*.rs) echo 'fn main() {}' > "$f" ;; \
-        */src/lib.rs) : > "$f" ;; \
-        *) rm "$f" ;; \
-      esac; \
-    done \
- && find crates services/core -type f ! -name '*.rs' ! -name Cargo.toml -delete
-
-FROM build AS compile
-COPY --from=stubs /src /src
-RUN cargo build --release --locked -p tara-core
-
-# Step 2: the real sources. Touched so cargo sees them as newer than the empty ones it just built.
-COPY crates crates
-COPY services/core services/core
+FROM scratch AS sources
+COPY Cargo.toml Cargo.lock rustfmt.toml /
+COPY crates /crates
+COPY services/core /services/core
 # Files the crates read at build: the sign-in tables (for tests) and the chat style settings.
-COPY services/api/drizzle services/api/drizzle
-COPY packages/sdk/src/thread-style.json packages/sdk/src/thread-style.json
-RUN find crates services/core -type f \( -name '*.rs' -o -name Cargo.toml \) -exec touch {} + \
+COPY services/api/drizzle /services/api/drizzle
+COPY packages/sdk/src/thread-style.json /packages/sdk/src/thread-style.json
+
+FROM ${COMPILED} AS compile
+# Cargo rebuilds what has a newer date. rsync compares contents (-c) and writes only the files that differ, dated now,
+# so an unchanged crate keeps its date and is not compiled again. A folder a macro reads (migrations) needs a build.rs
+# that watches it, or a new file in it goes unnoticed.
+RUN --mount=type=bind,from=sources,target=/new \
+    rsync -rc --delete --exclude=/target /new/ /src/ \
  && cargo build --release --locked -p tara-core && cp target/release/tara-core /tara-core
 
 FROM debian:bookworm-slim
