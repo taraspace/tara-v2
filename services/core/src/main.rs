@@ -255,7 +255,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_auth(auth.clone())
     .with_secret(format!("unslop-links:{api_key}").into_bytes());
     let ads = tara_ads::Ads::new(db.clone()).with_auth(auth.clone());
-    // The `tarafold` program (TARAFOLD_BIN) does the work; without it the app lists but refuses to run.
+    // The `tarafold` program (TARAFOLD_BIN) does the work; without it the app is off and not listed.
     let tarafold = tara_tarafold::Tarafold::new(db.clone(), var("TARAFOLD_BIN").map(|path| tara_tarafold::program(path.into())));
     tokio::spawn(tarafold.clone().work());
     // The `pentool` program (PENTOOL_BIN) draws designs, which are kept in the person's own files.

@@ -811,7 +811,11 @@ struct Search {
 
 async fn list(State(apps): State<Apps>, headers: HeaderMap, Query(query): Query<Search>) -> Result<Json<Value>> {
     apps.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_MANIFEST)).await?;
-    let mut found: Vec<Value> = search(&query.q).into_iter().map(|app| json!(app)).collect();
+    let mut found: Vec<Value> = search(&query.q)
+        .into_iter()
+        .filter(|app| app.app != "tarafold" || apps.services.tarafold.available())
+        .map(|app| json!(app))
+        .collect();
     let words: Vec<String> = query.q.split_whitespace().map(str::to_lowercase).collect();
     for app in apps.services.factory.published() {
         let text = format!(
@@ -873,7 +877,8 @@ impl Apps {
             "interpreter" => (Kind::Interpreter, actions!(services.interpreter.specs())),
             "unslop" => (Kind::Unslop, actions!(services.unslop.specs())),
             "ads" => (Kind::Ads, actions!(services.ads.specs())),
-            "tarafold" => (Kind::Tarafold, actions!(services.tarafold.specs())),
+            // Off without its program: Tara runs the engine in a sandbox instead (`TARAFOLD` in chat_tools.rs).
+            "tarafold" if services.tarafold.available() => (Kind::Tarafold, actions!(services.tarafold.specs())),
             "design" => (Kind::Design, actions!(services.design.specs())),
             "lsi" => (Kind::Lsi, actions!(services.lsi.specs())),
             "argus" => (Kind::Argus, actions!(services.argus.specs())),
