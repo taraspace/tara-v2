@@ -255,6 +255,12 @@ async fn a_person_acts_through_the_contract() {
     let (_, none) = call(&app, Some(&owner), "GET", "/v1/apps?q=rockets", &[], None).await;
     assert_eq!(none["apps"], json!([]));
     assert_eq!(call(&app, Some(&owner), "GET", "/v1/apps/paint", &[], None).await.0, StatusCode::NOT_FOUND);
+    // Tarafold has no program here, so it is off: not listed, not described, not run.
+    let (_, off) = call(&app, Some(&owner), "GET", "/v1/apps?q=tarafold", &[], None).await;
+    assert_eq!(off["apps"], json!([]));
+    assert_eq!(call(&app, Some(&owner), "GET", "/v1/apps/tarafold", &[], None).await.0, StatusCode::NOT_FOUND);
+    let refused = call(&app, Some(&owner), "POST", "/v1/apps/tarafold/datasets", &[], Some(json!({}))).await.0;
+    assert_eq!(refused, StatusCode::NOT_FOUND);
     let (status, spaces) = call(&app, Some(&owner), "GET", "/v1/apps/spaces", &[], None).await;
     assert_eq!(status, StatusCode::OK);
     let actions: Vec<&str> = spaces["actions"].as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
