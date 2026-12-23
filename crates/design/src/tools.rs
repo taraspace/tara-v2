@@ -1,11 +1,15 @@
 //! The Design app's actions, for Tara and for screens alike. Changing a design needs no yes (it is the person's own
 //! and can be undone once); deleting one does.
+use pentool::{Format, GUIDE, Options};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
-use crate::{Design, MAX_CANVAS, MAX_OPERATIONS, PICTURE_CHARGE};
+use crate::{Design, MAX_CANVAS, MAX_OPERATIONS, PICTURE_CHARGE, Target};
+
+/// The longest side of an exported picture.
+const MAX_EXPORT: u32 = 8192;
 
 pub struct Spec {
     pub name: &'static str,
@@ -25,8 +29,6 @@ fn spec(name: &'static str, description: String, properties: Value, required: &[
     }
 }
 
-const DRAW: &str = "operations is a JSON array applied all or none. Colours are plain 6-digit hex only, like #ff2a6d: rgba(), 8-digit hex, names and gradients are dropped to none and the shape shows nothing, so for a soft glow stack a few flat hex shapes that step from the background colour toward the bright one. Types: put-shape ({type, shape, id, layer, fill, stroke, stroke_width}; rect|rrect take x, y, width, height, radius; ellipse takes cx, cy, radius_x, radius_y; line takes x1, y1, x2, y2), put-path ({id, layer, d, fill}), put-text ({id, layer, content, x, y, font_family, font_size, font_weight, fill}), create-group, set-style, reparent, add-page, set-property. A new design has one layer named layer-1. Files and links cannot be used.";
-
 impl Design {
     pub fn specs(&self) -> Vec<Spec> {
         let name = json!({"type": "string", "maxLength": 60, "description": "Letters, digits, - and _"});
@@ -34,9 +36,11 @@ impl Design {
         vec![
             spec(
                 "create_design",
-                format!("Make a new vector design (a canvas of up to {MAX_CANVAS} pixels each way), optionally with first operations. {DRAW}"),
-                json!({"name": name, "width": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "height": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "operations": operations}),
-                &["name"],
+                format!(
+                    "Make a new design: the canvas (up to {MAX_CANVAS} pixels each way; pick a size that fits what was asked, such as 1080x1080 for a post, 1080x1920 for a story, 1240x1754 for an A4 page) is made, saved and opened on the person's screen at once. Do this yourself as soon as they describe something to design. operations are the ones edit_design describes, so load that tool with this one."
+                ),
+                json!({"name": {"type": "string", "maxLength": 60, "description": "Letters, digits, - and _; a free one is picked if left out"}, "width": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "height": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "operations": operations}),
+                &[],
                 false,
             ),
             spec("list_designs", "The person's designs.".into(), json!({}), &[], false),
@@ -49,7 +53,9 @@ impl Design {
             ),
             spec(
                 "edit_design",
-                format!("Change a design. The one before is kept so undo_design can go back once. {DRAW}"),
+                format!(
+                    "Change a design; it is saved and shown at once. The answer has each changed object's box, so check that things sit where you meant. The person may be editing too: send only what you change. The one before is kept so undo_design can go back once.\n{GUIDE}"
+                ),
                 json!({"name": name, "operations": operations}),
                 &["name", "operations"],
                 false,
@@ -71,6 +77,23 @@ impl Design {
                 &["name"],
                 false,
             ),
+            spec(
+                "export_design",
+                format!(
+                    "Save a design as a finished file in the person's Spaces: png, jpg, webp, svg (words become shapes) or pdf (every page, sharp at any size). Costs {PICTURE_CHARGE} units."
+                ),
+                json!({
+                    "name": name,
+                    "format": {"type": "string", "enum": ["png", "jpg", "webp", "svg", "pdf"]},
+                    "maxSize": {"type": "integer", "minimum": 16, "maximum": MAX_EXPORT, "description": "The longest side in pixels; the canvas size if left out. Not for svg and pdf."},
+                    "transparent": {"type": "boolean", "description": "Leave the background out (not for jpg)."},
+                    "page": {"type": "string", "description": "A page's id; the first page (every page for pdf) if left out."},
+                    "space": {"type": "string", "description": "A Space's address (slug) from list_spaces; the private 'Sandbox files' Space if left out."},
+                    "saveAs": {"type": "string", "description": "The file's name; the design's name if left out."}
+                }),
+                &["name", "format"],
+                false,
+            ),
             spec("delete_design", "Delete a design for good.".into(), json!({"name": name}), &["name"], true),
         ]
     }
@@ -81,16 +104,20 @@ impl Design {
                 let input: Create = parse(arguments)?;
                 self.create(
                     account,
-                    &input.name,
+                    input.name.as_deref(),
                     (input.width.unwrap_or(1080), input.height.unwrap_or(1080)),
                     input.operations.as_ref(),
                 )
                 .await?
             }
-            "list_designs" => json!({"designs": self.list(account).await?, "available": self.available()}),
+            "list_designs" => json!({"designs": self.list(account).await?, "available": true}),
             "read_design" => {
                 let input: Read = parse(arguments)?;
-                self.read(account, &input.name, input.full.unwrap_or(false)).await?
+                if input.full.unwrap_or(false) {
+                    self.read_full(account, &input.name, input.has.into_iter().take(1000).collect()).await?
+                } else {
+                    self.read(account, &input.name).await?
+                }
             }
             "edit_design" => {
                 let input: Edit = parse(arguments)?;
@@ -100,6 +127,22 @@ impl Design {
             "render_design" => {
                 let input: Render = parse(arguments)?;
                 self.picture(account, &input.name, input.max_size, once).await?
+            }
+            "export_design" => {
+                let input: Export = parse(arguments)?;
+                let mut options = Options::new(Format::named(&input.format).map_err(|said| bad(&said))?);
+                options.page = input.page;
+                options.edge = input.max_size.map(|edge| edge.clamp(16, MAX_EXPORT));
+                options.transparent = input.transparent.unwrap_or(false);
+                let to = if input.screen.unwrap_or(false) {
+                    Target::Screen
+                } else {
+                    let stem = input.save_as.as_deref().unwrap_or(&input.name).replace(['/', '\\'], "-");
+                    let ending = format!(".{}", input.format.to_ascii_lowercase());
+                    let file = if stem.to_ascii_lowercase().ends_with(&ending) { stem } else { stem + &ending };
+                    Target::Space { space: input.space, file }
+                };
+                self.export(account, &input.name, options, to, once).await?
             }
             "delete_design" => self.remove(account, &parse::<Named>(arguments)?.name).await?,
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
@@ -111,12 +154,14 @@ fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
     serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
-/// `full` is for screens (the editor opens the whole file); it is not in the schema Tara sees.
+/// `full` and `has` are for screens (the editor opens the whole file); they are not in the schema Tara sees.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Read {
     name: String,
     full: Option<bool>,
+    #[serde(default)]
+    has: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -128,7 +173,7 @@ struct Named {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Create {
-    name: String,
+    name: Option<String>,
     width: Option<u32>,
     height: Option<u32>,
     operations: Option<Value>,
@@ -146,4 +191,18 @@ struct Edit {
 struct Render {
     name: String,
     max_size: Option<u32>,
+}
+
+/// `screen` hands the file back instead of saving it, for a download button; it is not in the schema Tara sees.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Export {
+    name: String,
+    format: String,
+    max_size: Option<u32>,
+    transparent: Option<bool>,
+    page: Option<String>,
+    space: Option<String>,
+    save_as: Option<String>,
+    screen: Option<bool>,
 }

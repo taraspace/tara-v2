@@ -73,7 +73,7 @@ none. Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
 | Change the database | A new migration, never an edit to an applied one ([AGENTS.md, Database](AGENTS.md#database)) |
 | Add a route | Say who may call it, and test who may not |
 | Change money, keys or the model gateway | It belongs to the core. Talk to a maintainer first. |
-| Work on an engine (`pentool/`, `tarafold/`, ...) | It has its own workspace and checks (`scripts/check-engines.sh`) |
+| Work on an engine (`tarafold/`, `ringos/`, ...) | It has its own workspace and checks (`scripts/check-engines.sh`) |
 | Change how it deploys | [docs/deploy.md](docs/deploy.md) and `deploy/` |
 
 A change is finished when it works on web, CLI and desktop, or the gap is written into its AGENTS.md section.

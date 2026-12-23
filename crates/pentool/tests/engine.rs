@@ -1,0 +1,420 @@
+//! What a person can ask for works, what they cannot is refused, and nothing changes when it is.
+use std::sync::Arc;
+use std::time::Duration;
+
+use pentool::{Deadline, Doc, Format, Options, Pictures, Step, edit_photo};
+use serde_json::{Value, json};
+
+fn soon() -> Deadline {
+    Deadline::after(Duration::from_secs(60))
+}
+
+fn options(format: Format) -> Options {
+    Options {
+        format,
+        page: None,
+        edge: None,
+        transparent: false,
+        quality: 90,
+    }
+}
+
+fn made(operations: Value) -> Doc {
+    let mut doc = Doc::new(400, 300).unwrap();
+    doc.apply(operations.as_array().unwrap(), &soon()).unwrap();
+    doc
+}
+
+fn refused(doc: &mut Doc, operation: Value) -> String {
+    let before = doc.to_json();
+    let error = doc
+        .apply(
+            &[
+                json!({"type": "put-shape", "id": "extra", "shape": "circle", "cx": 5, "cy": 5, "r": 5}),
+                operation,
+            ],
+            &soon(),
+        )
+        .unwrap_err();
+    assert_eq!(doc.to_json(), before, "a refused batch changed the design");
+    error
+}
+
+fn pixels(doc: &Doc, pictures: &Pictures) -> image::RgbaImage {
+    let drawn = doc.draw(&options(Format::Png), pictures, &soon()).unwrap();
+    image::load_from_memory(&drawn.bytes).unwrap().into_rgba8()
+}
+
+fn photo(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 90]));
+    let mut out = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+fn everything() -> Doc {
+    made(json!([
+        {"type": "set-style", "name": "brand", "value": "#ff0000"},
+        {"type": "put-shape", "id": "box", "shape": "rect", "x": 10, "y": 10, "width": 100, "height": 60, "radius": 8, "fill": "$brand", "shadow": {"blur": 6, "y": 3}},
+        {"type": "put-shape", "id": "dot", "shape": "circle", "cx": 200, "cy": 60, "r": 30, "fill": "rgba(0,0,255,0.5)"},
+        {"type": "put-shape", "id": "star", "shape": "star", "x": 250, "y": 20, "width": 80, "height": 80, "fill": {"type": "linear", "angle": 90, "stops": [{"offset": 0, "color": "gold"}, {"offset": 1, "color": "#f00"}]}},
+        {"type": "put-shape", "id": "arrow", "shape": "arrow", "x1": 20, "y1": 150, "x2": 120, "y2": 150, "stroke": "#000", "strokeWidth": 4},
+        {"type": "put-path", "id": "wave", "d": "M150 150 q 20 -30 40 0 t 40 0", "stroke": "#080", "stroke_width": 3, "fill": "none"},
+        {"type": "put-text", "id": "title", "text": "Hello မြန်မာ ไทย", "x": 20, "y": 220, "size": 28, "weight": "bold"},
+        {"type": "put-text", "id": "box-text", "content": "These words wrap in a narrow box", "x": 250, "top": 180, "width": 120, "height": 60, "fit": true, "size": 30},
+        {"type": "put-svg", "id": "logo", "svg": "<svg viewBox='0 0 10 10' xmlns='http://www.w3.org/2000/svg'><rect width='10' height='10' fill='#0f0'/></svg>", "x": 340, "y": 250, "width": 40, "height": 40}
+    ]))
+}
+
+#[test]
+fn every_format_draws_and_the_design_survives_saving() {
+    let doc = everything();
+    let again = Doc::parse(&doc.to_json()).unwrap();
+    assert_eq!(again.to_json(), doc.to_json());
+    let none = Pictures::new();
+    for (format, start) in [
+        (Format::Png, &b"\x89PNG"[..]),
+        (Format::Jpeg, b"\xff\xd8"),
+        (Format::Webp, b"RIFF"),
+        (Format::Pdf, b"%PDF"),
+        (Format::Svg, b"<svg"),
+    ] {
+        let first = doc.draw(&options(format), &none, &soon()).unwrap();
+        assert!(first.bytes.starts_with(start), "{format:?}");
+        // The PDF writer numbers its objects in no fixed order; every picture is the same to the byte.
+        let second = again.draw(&options(format), &none, &soon()).unwrap();
+        assert!(format == Format::Pdf || first.bytes == second.bytes, "{format:?} is not the same twice");
+    }
+    let picture = pixels(&doc, &none);
+    assert_eq!(picture.dimensions(), (400, 300));
+    assert_eq!(picture.get_pixel(60, 40).0, [255, 0, 0, 255]);
+    assert_eq!(picture.get_pixel(200, 60).0[2], 255);
+    assert_eq!(picture.get_pixel(360, 270).0, [0, 255, 0, 255]);
+    let ink = picture
+        .enumerate_pixels()
+        .filter(|(x, y, p)| *x < 240 && (195..230).contains(y) && p[0] < 100)
+        .count();
+    assert!(ink > 300, "the words were not drawn");
+}
+
+#[test]
+fn putting_again_changes_only_what_is_sent() {
+    let mut doc = everything();
+    doc.apply(
+        json!([{"type": "put-shape", "id": "box", "shape": "rect", "fill": "#0000ff"}])
+            .as_array()
+            .unwrap(),
+        &soon(),
+    )
+    .unwrap();
+    let doc: Value = serde_json::from_str(&doc.to_json()).unwrap();
+    let first = &doc["pages"][0]["layers"][0]["nodes"][0];
+    assert_eq!((&first["id"], &first["width"], &first["radius_x"]), (&json!("box"), &json!(100), &json!(8)));
+    assert_eq!(first["style"]["fill"]["fallback"], "#0000ff");
+    assert!(first["shadow"].is_object());
+    assert_eq!(doc["revision"], 2);
+}
+
+fn area(doc: &mut Doc, id: &str) -> (f64, f64, f64, f64) {
+    let done = doc.apply(&[json!({"type": "set", "id": id, "visible": true})], &soon()).unwrap();
+    let c = &done.changed[0];
+    (c.x, c.y, c.width, c.height)
+}
+
+#[test]
+fn moving_turning_grouping_and_ordering() {
+    let mut doc = everything();
+    let run = |doc: &mut Doc, ops: Value| doc.apply(ops.as_array().unwrap(), &soon()).unwrap();
+    run(&mut doc, json!([{"type": "place", "id": "box", "x": 0, "y": 0, "width": 50}]));
+    assert_eq!(area(&mut doc, "box"), (0.0, 0.0, 50.0, 30.0));
+    run(&mut doc, json!([{"type": "rotate", "id": "box", "degrees": 90}]));
+    assert_eq!(area(&mut doc, "box"), (10.0, -10.0, 30.0, 50.0));
+    // A turned shape stays where it is when its size changes back and forth.
+    run(&mut doc, json!([{"type": "set", "id": "box", "rotate": 0}]));
+    assert_eq!(area(&mut doc, "box"), (0.0, 0.0, 50.0, 30.0));
+    run(
+        &mut doc,
+        json!([{"type": "create-group", "id": "g", "ids": ["dot", "box"]}, {"type": "move", "ids": ["g"], "dx": 10, "dy": 5}]),
+    );
+    assert_eq!(area(&mut doc, "box"), (10.0, 5.0, 50.0, 30.0));
+    run(
+        &mut doc,
+        json!([{"type": "rotate", "id": "g", "degrees": 180}, {"type": "rotate", "id": "g", "degrees": 180}, {"type": "reparent", "id": "box", "layer": "layer-1"}]),
+    );
+    let (x, y, w, h) = area(&mut doc, "box");
+    assert!((x - 10.0).abs() < 0.02 && (y - 5.0).abs() < 0.02 && (w - 50.0).abs() < 0.02 && (h - 30.0).abs() < 0.02);
+    run(
+        &mut doc,
+        json!([{"type": "ungroup", "id": "g"}, {"type": "order", "id": "title", "to": "back"}, {"type": "duplicate", "id": "logo", "new_id": "logo-b"}, {"type": "delete", "ids": ["star", "gone"]}]),
+    );
+    let value: Value = serde_json::from_str(&doc.to_json()).unwrap();
+    let ids: Vec<&str> = value["pages"][0]["layers"][0]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["id"].as_str())
+        .collect();
+    assert_eq!(ids[0], "title");
+    assert!(ids.contains(&"logo-b") && !ids.contains(&"star") && !ids.contains(&"g"));
+    run(
+        &mut doc,
+        json!([{"type": "align", "ids": ["dot"], "horizontal": "center", "vertical": "middle"}]),
+    );
+    let (x, y, w, h) = area(&mut doc, "dot");
+    assert_eq!((x + w / 2.0, y + h / 2.0), (200.0, 150.0));
+    run(
+        &mut doc,
+        json!([{"type": "arrange", "ids": ["box", "dot", "logo"], "direction": "row", "gap": 10, "x": 0, "y": 0}]),
+    );
+    assert_eq!(area(&mut doc, "dot").0, 60.0);
+}
+
+#[test]
+fn a_style_repaints_what_follows_it_and_pages_are_their_own() {
+    let mut doc = everything();
+    doc.apply(json!([{"type": "set-style", "name": "brand", "value": "#00ff00"}, {"type": "add-page", "id": "two", "background": "#123456"}, {"type": "put-shape", "id": "b2", "page": "two", "shape": "rect", "x": 0, "y": 0, "width": 9, "height": 9, "fill": "#fff"}]).as_array().unwrap(), &soon()).unwrap();
+    assert_eq!(pixels(&doc, &Pictures::new()).get_pixel(60, 40).0, [0, 255, 0, 255]);
+    let two = doc
+        .draw(
+            &Options {
+                page: Some("two".into()),
+                ..options(Format::Png)
+            },
+            &Pictures::new(),
+            &soon(),
+        )
+        .unwrap();
+    assert_eq!(
+        image::load_from_memory(&two.bytes).unwrap().into_rgba8().get_pixel(100, 100).0,
+        [0x12, 0x34, 0x56, 255]
+    );
+    let pdf = doc.draw(&options(Format::Pdf), &Pictures::new(), &soon()).unwrap().bytes;
+    assert!(String::from_utf8_lossy(&pdf).contains("/Count 2"));
+}
+
+#[test]
+fn bad_operations_are_refused_whole_and_say_why() {
+    let mut doc = everything();
+    for (operation, says) in [
+        (json!({"type": "explode"}), "is not an operation"),
+        (json!({"type": "put-shape", "id": "n", "shape": "rect", "x": 1}), "missing"),
+        (json!({"type": "put-shape", "id": "n", "shape": "blob"}), "not a shape"),
+        (json!({"type": "set", "id": "nobody", "fill": "#fff"}), "There is no object"),
+        (json!({"type": "set", "id": "box", "colr": "#fff"}), "it takes"),
+        (json!({"type": "set", "id": "box", "fill": "notacolour"}), ""),
+        (json!({"type": "set", "id": "box", "fill": "$nope"}), "no style"),
+        (json!({"type": "set", "id": "box", "fill": "url(#x)"}), ""),
+        (json!({"type": "set", "id": "box", "blend": "x;y"}), "blend"),
+        (json!({"type": "set", "id": "box", "opacity": 5}), "opacity"),
+        (json!({"type": "set", "id": "box", "x": 1e9}), "number"),
+        (json!({"type": "put-path", "id": "p", "d": "hello"}), ""),
+        (
+            json!({"type": "put-text", "id": "t", "content": "x", "x": 0, "y": 0, "layer": "none"}),
+            "layer-1",
+        ),
+        (
+            json!({"type": "put-svg", "id": "s", "svg": "<svg xmlns='http://www.w3.org/2000/svg'><image href='http://x/y.png'/></svg>"}),
+            "",
+        ),
+        (json!({"type": "put-svg", "id": "s", "svg": "<!DOCTYPE x [<!ENTITY a 'b'>]><svg/>"}), ""),
+        (json!({"type": "set-canvas", "width": 100000}), "canvas"),
+        (json!({"type": "delete-page", "id": "page-1"}), "at least one"),
+        (json!({"type": "rename", "id": "dot", "new_id": "box"}), ""),
+        (json!("text"), ""),
+    ] {
+        let error = refused(&mut doc, operation.clone());
+        assert!(error.contains(says), "{operation}: {error}");
+    }
+    for source in [
+        "",
+        "{}",
+        "[]",
+        r#"{"format":"pentool","version":3,"pages":[]}"#,
+        r#"{"format":"pentool","version":4,"pages":[]}"#,
+    ] {
+        assert!(Doc::parse(source).is_err());
+    }
+    let late = Deadline::after(Duration::ZERO);
+    assert!(doc.draw(&options(Format::Png), &Pictures::new(), &late).is_err());
+}
+
+#[test]
+fn a_group_cannot_go_inside_itself() {
+    let mut doc = made(json!([
+        {"type": "create-group", "id": "a"}, {"type": "create-group", "id": "b", "group": "a"},
+        {"type": "put-shape", "id": "s", "shape": "rect", "x": 0, "y": 0, "width": 5, "height": 5, "group": "b"}
+    ]));
+    refused(&mut doc, json!({"type": "reparent", "id": "a", "group": "b"}));
+    refused(&mut doc, json!({"type": "reparent", "id": "a", "group": "a"}));
+}
+
+#[test]
+fn pictures_are_laid_in_and_a_missing_one_is_told() {
+    let doc = made(json!([{"type": "put-image", "id": "p", "picture": "cat.png", "x": 0, "y": 0, "width": 400, "height": 300, "radius": 20}]));
+    assert_eq!(doc.pictures(), ["cat.png"]);
+    let have = Pictures::from([("cat.png".to_owned(), Arc::new(photo(3000, 2000)))]);
+    let picture = pixels(&doc, &have);
+    assert_eq!(picture.get_pixel(1, 1).0, [255, 255, 255, 255]);
+    assert_ne!(picture.get_pixel(200, 150).0, [255, 255, 255, 255]);
+    assert!(!doc.draw(&options(Format::Png), &Pictures::new(), &soon()).unwrap().notes.is_empty());
+    let broken = Pictures::from([("cat.png".to_owned(), Arc::new(b"not a picture".to_vec()))]);
+    let _ = doc.draw(&options(Format::Png), &broken, &soon());
+}
+
+fn steps(value: Value) -> Vec<Step> {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn photo_steps_run_in_order_and_twice_the_same() {
+    let all = steps(json!([
+        {"op": "crop", "x": 0, "y": 0, "width": 0.5, "height": 1}, {"op": "rotate", "degrees": 90}, {"op": "auto"}, {"op": "brightness", "brightness": 10, "contrast": 20},
+        {"op": "levels", "black": 5, "white": 250, "gamma": 1.1}, {"op": "temperature", "temperature": 20}, {"op": "hue", "hue": 30, "saturation": 10}, {"op": "sepia"},
+        {"op": "exposure", "stops": 0.5}, {"op": "tone", "highlights": -40, "shadows": 30, "whites": 5, "blacks": -5}, {"op": "vibrance", "vibrance": 40},
+        {"op": "curves", "points": [[0, 0], [128, 150], [255, 255]], "channel": "red"}, {"op": "color", "range": "blue", "hue": -10, "saturation": 40, "lightness": 10},
+        {"op": "invert"}, {"op": "grayscale"}, {"op": "blur", "radius": 2}, {"op": "sharpen", "radius": 1, "amount": 80}, {"op": "vignette", "amount": 30},
+        {"op": "flip", "direction": "horizontal"}, {"op": "resize", "width": 100}, {"op": "text", "content": "Hi မြန်မာ", "x": 5, "y": 5, "size": 20, "color": "#ffffff"},
+        {"op": "round", "radius": 0.1}, {"op": "opacity", "opacity": 0.9}
+    ]));
+    let source = photo(200, 100);
+    let one = edit_photo(&source, &all, 4096, Format::Png, &soon()).unwrap();
+    assert_eq!((one.width, one.height), (100, 100));
+    assert_eq!(one.bytes, edit_photo(&source, &all, 4096, Format::Png, &soon()).unwrap().bytes);
+    let tilted = edit_photo(&source, &steps(json!([{"op": "rotate", "degrees": 45}])), 4096, Format::Png, &soon()).unwrap();
+    assert!(tilted.width > 200);
+    let small = edit_photo(&photo(1000, 500), &steps(json!([{"op": "invert"}])), 256, Format::Jpeg, &soon()).unwrap();
+    assert_eq!((small.width, small.height), (256, 128));
+}
+
+#[test]
+fn a_blur_keeps_a_flat_picture_flat_and_grey_is_grey() {
+    let flat = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 100, 50]));
+    let mut out = std::io::Cursor::new(vec![]);
+    flat.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    for radius in [0.3, 1.0, 7.5, 50.0] {
+        let done = edit_photo(out.get_ref(), &steps(json!([{"op": "blur", "radius": radius}])), 4096, Format::Png, &soon()).unwrap();
+        assert!(
+            image::load_from_memory(&done.bytes)
+                .unwrap()
+                .into_rgb8()
+                .pixels()
+                .all(|p| p.0 == [200, 100, 50]),
+            "{radius}"
+        );
+    }
+    let grey = edit_photo(out.get_ref(), &steps(json!([{"op": "grayscale"}])), 4096, Format::Png, &soon()).unwrap();
+    let p = image::load_from_memory(&grey.bytes).unwrap().into_rgb8().get_pixel(3, 3).0;
+    assert!(p[0] == p[1] && p[1] == p[2]);
+}
+
+/// One flat colour through one step.
+fn shade(colour: [u8; 3], step: Value) -> [i32; 3] {
+    let mut out = std::io::Cursor::new(vec![]);
+    image::RgbImage::from_pixel(2, 2, image::Rgb(colour))
+        .write_to(&mut out, image::ImageFormat::Png)
+        .unwrap();
+    let done = edit_photo(out.get_ref(), &steps(json!([step])), 4096, Format::Png, &soon()).unwrap();
+    image::load_from_memory(&done.bytes).unwrap().into_rgb8().get_pixel(0, 0).0.map(i32::from)
+}
+
+#[test]
+fn fine_controls_change_only_their_own_part() {
+    // Shadows lift the dark grey much and the light one hardly; highlights the other way round.
+    let lift = |grey: u8, step: Value| shade([grey; 3], step)[0] - i32::from(grey);
+    let (dark, light) = (
+        lift(50, json!({"op": "tone", "shadows": 100})),
+        lift(220, json!({"op": "tone", "shadows": 100})),
+    );
+    assert!(dark > 20 && (0..4).contains(&light), "{dark} {light}");
+    let (dark, light) = (
+        lift(50, json!({"op": "tone", "highlights": -100})),
+        lift(205, json!({"op": "tone", "highlights": -100})),
+    );
+    assert!((-4..=0).contains(&dark) && light < -20, "{dark} {light}");
+    // The strongest settings never turn a lighter grey into a darker one.
+    for (a, b) in [(100, 100), (-100, -100), (100, -100), (-100, 100)] {
+        let all: Vec<i32> = (0..=255)
+            .step_by(15)
+            .map(|v| shade([v; 3], json!({"op": "tone", "shadows": a, "highlights": b, "whites": a, "blacks": b}))[0])
+            .collect();
+        assert!(all.is_sorted(), "{a} {b} {all:?}");
+    }
+    // One colour range: the blue moves, the red and the grey do not.
+    let bluer = json!({"op": "color", "range": "blue", "saturation": 80, "lightness": -30});
+    assert_ne!(shade([90, 120, 200], bluer.clone()), [90, 120, 200]);
+    assert_eq!(shade([200, 60, 50], bluer.clone()), [200, 60, 50]);
+    assert_eq!(shade([128, 128, 128], bluer), [128, 128, 128]);
+    // Turning a pure red a third of the wheel is a pure green.
+    assert_eq!(shade([255, 0, 0], json!({"op": "color", "range": "red", "hue": 120})), [0, 255, 0]);
+    // A step set to nothing changes nothing.
+    for still in [
+        json!({"op": "exposure", "stops": 0}),
+        json!({"op": "tone"}),
+        json!({"op": "vibrance", "vibrance": 0}),
+        json!({"op": "curves", "points": [[0, 0], [255, 255]]}),
+        json!({"op": "color", "range": "orange"}),
+    ] {
+        assert_eq!(shade([201, 120, 37], still.clone()), [201, 120, 37], "{still}");
+    }
+    assert_eq!(
+        shade(
+            [100, 100, 100],
+            json!({"op": "curves", "points": [[0, 0], [100, 180], [255, 255]], "channel": "green"})
+        ),
+        [100, 180, 100]
+    );
+}
+
+#[test]
+fn a_part_left_out_changes_nothing() {
+    for (short, whole) in [
+        (
+            json!({"op": "brightness", "contrast": 18}),
+            json!({"op": "brightness", "brightness": 0, "contrast": 18}),
+        ),
+        (json!({"op": "hue", "saturation": -18}), json!({"op": "hue", "hue": 0, "saturation": -18})),
+        (
+            json!({"op": "levels", "black": 20}),
+            json!({"op": "levels", "black": 20, "white": 255, "gamma": 1}),
+        ),
+        (
+            json!({"op": "temperature", "tint": 9}),
+            json!({"op": "temperature", "temperature": 0, "tint": 9}),
+        ),
+    ] {
+        assert_eq!(shade([200, 90, 40], short), shade([200, 90, 40], whole));
+    }
+}
+
+#[test]
+fn bad_photo_steps_are_refused() {
+    let source = photo(20, 20);
+    for bad in [
+        json!([]),
+        json!([{"op": "crop", "x": 0.6, "y": 0, "width": 0.6, "height": 1}]),
+        json!([{"op": "blur", "radius": 5000}]),
+        json!([{"op": "resize"}]),
+        json!([{"op": "exposure", "stops": 9}]),
+        json!([{"op": "tone", "shadows": 101}]),
+        json!([{"op": "curves", "points": [[0, 0]]}]),
+        json!([{"op": "curves", "points": [[10, 0], [10, 50]]}]),
+        json!([{"op": "resize", "width": 999999}]),
+        json!([{"op": "text", "content": "", "x": 0, "y": 0, "size": 20, "color": "#fff"}]),
+        json!([{"op": "text", "content": "a", "x": 0, "y": 0, "size": 20, "color": "<svg>"}]),
+        Value::Array(vec![json!({"op": "invert"}); 25]),
+    ] {
+        assert!(edit_photo(&source, &steps(bad.clone()), 4096, Format::Png, &soon()).is_err(), "{bad}");
+    }
+    assert!(serde_json::from_value::<Step>(json!({"op": "blur", "radius": 1, "file": "/etc/passwd"})).is_err());
+    assert!(edit_photo(b"nonsense", &steps(json!([{"op": "invert"}])), 4096, Format::Png, &soon()).is_err());
+    assert!(edit_photo(&source[..40], &steps(json!([{"op": "invert"}])), 4096, Format::Png, &soon()).is_err());
+}
+
+#[test]
+fn parts_give_the_editor_each_object() {
+    let doc = everything();
+    let parts = doc.parts(None, &Pictures::new(), &soon()).unwrap();
+    // The flat box-like ones (dot, arrow, wave) are drawn by the editor itself.
+    assert_eq!(parts.len(), 5);
+    assert!(parts.iter().all(|part| part.width > 0.0 && part.svg.contains("<svg")));
+}

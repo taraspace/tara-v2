@@ -7,7 +7,7 @@ has not run on GitHub yet.
 ## One repository
 
 TaraSpace v2 stays one repository. We manage it with rules on `main` and an owner for each folder.
-Your other projects (pentool, taraference and so on) stay in their own repositories.
+Your other projects (taraference and so on) stay in their own repositories.
 
 ## Shipping a change
 

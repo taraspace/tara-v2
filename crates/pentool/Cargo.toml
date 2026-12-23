@@ -1,0 +1,18 @@
+[package]
+name = "pentool"
+version = "1.0.0"
+description = "Tara's picture engine: one lean design format, one set of operations, one renderer"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# These move together: usvg reads the scene, resvg paints it, svg2pdf (on pdf-writer) writes it.
+pdf-writer = "0.12"
+resvg = "0.45.1"
+svg2pdf = "0.13"
+svgtypes = "0.15"
+serde.workspace = true
+serde_json.workspace = true
+ttf-parser = "0.25"

@@ -76,7 +76,7 @@ export default async function LanguagesPage() {
               </ul>
               <p className="mt-4 text-sm leading-6 text-muted-foreground">
                 Share of bytes of code in the repository, as GitHub counts them. The engines brought in from their own
-                repos (pentool, taraference, ringos, taralab) are included.
+                repos (taraference, ringos, taralab) are included.
               </p>
             </>
           ) : (

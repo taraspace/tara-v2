@@ -1,8 +1,9 @@
 /**
  * The Images editor's engine: plain canvas work with no React and no network. Every edit here happens in the
  * person's browser, so a brush stroke, a crop or a colour change never reaches a server; only the AI tools do.
- * The brush dabs come from pentool Studio's paint overlay (`pentool/web-ui/src/workspaces/PaintOverlay.tsx`).
  */
+import type { PenStep } from "@/lib/images/client";
+import { applySteps } from "@/lib/images/look";
 
 export type Pt = { x: number; y: number };
 export type Box = { x: number; y: number; width: number; height: number };
@@ -38,17 +39,60 @@ export async function canvasFromBase64(picture: string, format: string): Promise
   return canvasFromBlob(new Blob([bytes], { type: format === "jpg" ? "image/jpeg" : `image/${format}` }));
 }
 
+/** The picture on white, for JPEG, which has no transparency. */
+const onWhite = (canvas: HTMLCanvasElement) => {
+  const flat = canvasOf(canvas.width, canvas.height);
+  const draw = context(flat);
+  draw.fillStyle = "#fff";
+  draw.fillRect(0, 0, flat.width, flat.height);
+  draw.drawImage(canvas, 0, 0);
+  return flat;
+};
+
+/** `svg` and `vector` (a PDF) come from the core; the others are made here. */
+export type ExportFormat = "png" | "jpg" | "pdf" | "svg" | "vector";
+export const exportBlob = (canvas: HTMLCanvasElement, format: "png" | "jpg") =>
+  format === "png" ? blobOf(canvas) : blobOf(onWhite(canvas), "image/jpeg", 0.92);
+
+/** What Save sends: a PNG, or the best JPEG that fits when the PNG is over the core's 8 MB. */
+export const KEEP_LIMIT = 8 * 1024 * 1024;
+export async function keepBlob(canvas: HTMLCanvasElement, limit = KEEP_LIMIT): Promise<Blob> {
+  const png = await blobOf(canvas);
+  if (png.size <= limit) return png;
+  const flat = onWhite(canvas);
+  for (const quality of [0.92, 0.85, 0.75, 0.6]) {
+    const jpeg = await blobOf(flat, "image/jpeg", quality);
+    if (jpeg.size <= limit) return jpeg;
+  }
+  throw new Error("This picture is too large to save. Make it smaller first, or export it to your computer.");
+}
+
+/** A file name from what the person wrote, safe on every system. Letters of any language are kept. */
+export const fileNameOf = (words: string, format: ExportFormat) => {
+  const name = words.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").slice(0, 48).replace(/^-+|-+$/g, "");
+  return `${name || "tara-picture"}.${format}`;
+};
+
+/** Hands a file to the browser's downloads. */
+export function downloadBlob(blob: Blob, name: string) {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(blob);
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // A large file on a slow disk is still being read for a while after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** The picture as base64 for the core: PNG, or a JPEG on white when that would be over the 5 MB limit. */
 export async function base64Of(canvas: HTMLCanvasElement): Promise<{ picture: string; format: string }> {
   let blob = await blobOf(canvas);
   let format = "png";
   if (blob.size > 4_500_000) {
-    const flat = canvasOf(canvas.width, canvas.height);
-    const draw = context(flat);
-    draw.fillStyle = "#fff";
-    draw.fillRect(0, 0, flat.width, flat.height);
-    draw.drawImage(canvas, 0, 0);
-    blob = await blobOf(flat, "image/jpeg", 0.92);
+    blob = await exportBlob(canvas, "jpg");
     format = "jpg";
   }
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -57,43 +101,58 @@ export async function base64Of(canvas: HTMLCanvasElement): Promise<{ picture: st
   return { picture: btoa(text), format };
 }
 
-/** Undo and redo as compressed PNGs, so forty steps of a large picture stay small. */
-export class History {
-  private stack: Blob[] = [];
+/** One picture in the history: its canvas until the PNG is ready, then only the PNG. */
+type Kept = { canvas: HTMLCanvasElement | null; blob: Blob | null };
+
+/**
+ * Undo and redo. Pictures are kept as compressed PNGs, so forty steps of a large picture stay small; `L` is what lies
+ * above the picture (shapes, layers), kept as it is. Steps are recorded at once and packed in the background, so an
+ * undo right after an edit finds it.
+ */
+export class History<L> {
+  private stack: { picture: Kept; layers: L }[] = [];
   private at = -1;
-  private chain: Promise<unknown> = Promise.resolve();
+  private dropped = 0;
+
+  constructor(private readonly pack: (canvas: HTMLCanvasElement) => Promise<Blob> = blobOf, private readonly unpack: (blob: Blob) => Promise<HTMLCanvasElement> = canvasFromBlob) {}
 
   get length() { return this.stack.length; }
   get canUndo() { return this.at > 0; }
   get canRedo() { return this.at < this.stack.length - 1; }
-  /** Edits made since the picture was opened or last saved (for the "not saved" note). */
-  get steps() { return this.at; }
+  /** Edits made since the picture was opened. */
+  get steps() { return this.at + this.dropped; }
+  get layers(): L | null { return this.stack[this.at]?.layers ?? null; }
 
-  push(canvas: HTMLCanvasElement): Promise<void> {
-    const job = this.chain.then(async () => {
-      const blob = await blobOf(canvas);
-      this.stack = this.stack.slice(0, this.at + 1);
-      this.stack.push(blob);
-      if (this.stack.length > HISTORY) this.stack.shift();
-      this.at = this.stack.length - 1;
-    });
-    this.chain = job.catch(() => undefined);
-    return job;
+  private add(picture: Kept, layers: L) {
+    this.stack = this.stack.slice(0, this.at + 1);
+    this.stack.push({ picture, layers });
+    if (this.stack.length > HISTORY) { this.stack.shift(); this.dropped++; }
+    this.at = this.stack.length - 1;
   }
 
-  async move(by: -1 | 1): Promise<HTMLCanvasElement | null> {
-    await this.chain;
-    const next = this.at + by;
-    if (next < 0 || next >= this.stack.length) return null;
-    this.at = next;
-    return canvasFromBlob(this.stack[next]!);
+  /** A new picture. The canvas must not be drawn on afterwards. */
+  push(canvas: HTMLCanvasElement, layers: L): void {
+    const picture: Kept = { canvas, blob: null };
+    this.add(picture, layers);
+    // If it cannot be packed (out of memory), the canvas itself stays, so the step is not lost.
+    this.pack(canvas).then((blob) => { picture.blob = blob; picture.canvas = null; }, () => undefined);
   }
 
-  async jump(to: number): Promise<HTMLCanvasElement | null> {
-    await this.chain;
-    if (to < 0 || to >= this.stack.length) return null;
-    this.at = to;
-    return canvasFromBlob(this.stack[to]!);
+  /** The same picture with other things above it. */
+  layer(layers: L): void {
+    const now = this.stack[this.at];
+    if (now) this.add(now.picture, layers);
+  }
+
+  /** Steps back or forward. `canvas` is null when only the layers differ; the whole answer is null when there is nothing to do, or a newer step came first. */
+  async move(by: -1 | 1): Promise<{ canvas: HTMLCanvasElement | null; layers: L } | null> {
+    const from = this.stack[this.at];
+    const next = this.stack[this.at + by];
+    if (!from || !next) return null;
+    const canvas = from.picture === next.picture ? null : next.picture.canvas ?? await this.unpack(next.picture.blob!);
+    if (this.stack[this.at] !== from || this.stack[this.at + by] !== next) return null;
+    this.at += by;
+    return { canvas, layers: next.layers };
   }
 }
 
@@ -157,24 +216,63 @@ export function dabs(draw: CanvasRenderingContext2D, points: Pt[], brush: Brush,
   }
 }
 
+/** The smallest of 1, 1/2, 1/4 and 1/8 that still has at least one pixel for each one on screen. */
+export function shrinkFor(scale: number): number {
+  let part = 1;
+  while (part > 0.125 && part / 2 >= scale) part /= 2;
+  return part;
+}
+
+const smaller = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** The picture at about the size it is shown, halved step by step and kept. Pictures are replaced, never painted on, so a copy stays right. */
+export function forScreen(canvas: HTMLCanvasElement, scale: number): HTMLCanvasElement {
+  if (shrinkFor(scale) === 1 || Math.min(canvas.width, canvas.height) < 2) return canvas;
+  let half = smaller.get(canvas);
+  if (!half) {
+    half = canvasOf(canvas.width / 2, canvas.height / 2);
+    const draw = context(half);
+    draw.imageSmoothingQuality = "high";
+    draw.drawImage(canvas, 0, 0, half.width, half.height);
+    smaller.set(canvas, half);
+  }
+  return shrinkFor(scale) === 0.5 ? half : forScreen(half, Math.max(scale * 2, 0.25));
+}
+
 /** One stroke being drawn: dabs go to a scratch layer, and the layer is laid on the picture at the stroke's opacity. */
 export class Stroke {
   readonly layer: HTMLCanvasElement;
   readonly points: Pt[] = [];
   private from = 0;
-  constructor(private target: HTMLCanvasElement, private brush: Brush, private erase: boolean, private clip: Box | null) {
+  /** The part of full size at which the stroke is shown while it is drawn. */
+  readonly shown: number;
+  private small: HTMLCanvasElement | null = null;
+  constructor(target: HTMLCanvasElement, private brush: Brush, private erase: boolean, private clip: Box | null, onScreen = 1) {
     this.layer = canvasOf(target.width, target.height);
+    this.shown = shrinkFor(onScreen);
+    if (this.shown < 1) {
+      this.small = canvasOf(target.width * this.shown, target.height * this.shown);
+      context(this.small).scale(this.small.width / target.width, this.small.height / target.height);
+    }
   }
 
   add(point: Pt) {
     this.points.push(point);
-    const draw = context(this.layer);
-    dabs(draw, this.points.slice(Math.max(0, this.from - 1)), this.brush, true);
+    const fresh = this.points.slice(Math.max(0, this.from - 1));
+    dabs(context(this.layer), fresh, this.brush, true);
+    if (this.small) dabs(context(this.small), fresh, this.brush, true);
     this.from = this.points.length;
   }
 
-  /** The picture with the stroke laid over it, for showing while the pointer is down. */
-  paintOnto(draw: CanvasRenderingContext2D) {
+  /** Lays the stroke over a canvas that is `shown` of the picture's size, while the pointer is down. */
+  show(draw: CanvasRenderingContext2D) {
+    draw.save();
+    draw.scale(draw.canvas.width / this.layer.width, draw.canvas.height / this.layer.height);
+    this.paintOnto(draw, this.small ?? this.layer);
+    draw.restore();
+  }
+
+  /** Lays the stroke over the picture at full size. */
+  paintOnto(draw: CanvasRenderingContext2D, layer = this.layer) {
     draw.save();
     if (this.clip) {
       draw.beginPath();
@@ -183,70 +281,55 @@ export class Stroke {
     }
     draw.globalAlpha = this.brush.opacity;
     draw.globalCompositeOperation = this.erase ? "destination-out" : "source-over";
-    draw.drawImage(this.layer, 0, 0);
+    draw.drawImage(layer, 0, 0, this.layer.width, this.layer.height);
     draw.restore();
-  }
-
-  commit() {
-    this.paintOnto(context(this.target));
   }
 }
 
 // ---------------------------------------------------------------------------------------------- adjust
 
-export type Adjust = { brightness: number; contrast: number; saturation: number; hue: number; blur: number; grayscale: number; sepia: number };
-export const NEUTRAL: Adjust = { brightness: 0, contrast: 0, saturation: 0, hue: 0, blur: 0, grayscale: 0, sepia: 0 };
-export const changed = (a: Adjust) => (Object.keys(NEUTRAL) as (keyof Adjust)[]).some((key) => a[key] !== NEUTRAL[key]);
-
-/** `ctx.filter` text for the sliders (each -100..100 around neutral, blur in pixels, grayscale and sepia 0..100). */
-export function filterOf(a: Adjust): string {
-  return [
-    `brightness(${1 + a.brightness / 100})`,
-    `contrast(${1 + a.contrast / 100})`,
-    `saturate(${1 + a.saturation / 100})`,
-    `hue-rotate(${a.hue}deg)`,
-    a.blur ? `blur(${a.blur}px)` : "",
-    a.grayscale ? `grayscale(${a.grayscale / 100})` : "",
-    a.sepia ? `sepia(${a.sepia / 100})` : "",
-  ].filter(Boolean).join(" ");
-}
-
-/** Whether this browser's canvas can filter (Safari before 18 cannot, so the sliders would show nothing). */
-export const filters = () => typeof document !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
-
-export function adjusted(source: HTMLCanvasElement, a: Adjust): HTMLCanvasElement {
+/** A copy with the steps done on it. `scale` is its size beside the real picture (1 unless it is a preview). */
+export function withSteps(source: HTMLCanvasElement, steps: PenStep[], scale = 1): HTMLCanvasElement {
   const out = canvasOf(source.width, source.height);
-  const draw = context(out);
-  draw.filter = filterOf(a);
+  const draw = out.getContext("2d", { willReadFrequently: true })!;
   draw.drawImage(source, 0, 0);
+  const pixels = draw.getImageData(0, 0, out.width, out.height);
+  applySteps(pixels, steps, scale);
+  draw.putImageData(pixels, 0, 0);
   return out;
 }
 
-/** A 3x3 sharpening pass; `amount` 0..1. Edges copy their neighbours so the border does not darken. */
-export function sharpened(source: HTMLCanvasElement, amount: number): HTMLCanvasElement {
-  const { width, height } = source;
-  const out = canvasOf(width, height);
-  const from = context(source).getImageData(0, 0, width, height);
-  const to = context(out).createImageData(width, height);
-  const a = from.data;
-  const b = to.data;
-  const k = amount;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const at = (y * width + x) * 4;
-      for (let c = 0; c < 3; c++) {
-        const n = a[(Math.max(0, y - 1) * width + x) * 4 + c]!;
-        const s = a[(Math.min(height - 1, y + 1) * width + x) * 4 + c]!;
-        const w = a[(y * width + Math.max(0, x - 1)) * 4 + c]!;
-        const e = a[(y * width + Math.min(width - 1, x + 1)) * 4 + c]!;
-        const v = a[at + c]! * (1 + 4 * k) - (n + s + w + e) * k;
-        b[at + c] = v < 0 ? 0 : v > 255 ? 255 : v;
-      }
-      b[at + 3] = a[at + 3]!;
-    }
+/** The picture's colour when it is all one solid colour, as #rrggbb, else null. */
+export function plainColour(canvas: HTMLCanvasElement): string | null {
+  // A small copy settles most photos without reading every pixel.
+  for (const one of [scaled(canvas, Math.min(1, 64 / Math.max(canvas.width, canvas.height))), canvas]) {
+    const { data } = context(one).getImageData(0, 0, one.width, one.height);
+    const all = new Uint32Array(data.buffer);
+    if (data[3] !== 255 || all.some((pixel) => pixel !== all[0])) return null;
+    if (one === canvas) return `#${[data[0]!, data[1]!, data[2]!].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
   }
-  context(out).putImageData(to, 0, 0);
-  return out;
+  return null;
+}
+
+/** A one-page PDF that holds one JPEG, at 96 pixels to the inch. */
+export function pdfOf(jpeg: Uint8Array<ArrayBuffer>, width: number, height: number): Blob {
+  const w = +(width * 0.75).toFixed(2), h = +(height * 0.75).toFixed(2);
+  const draw = `q ${w} 0 0 ${h} 0 0 cm /P Do Q`;
+  const objects = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Contents 4 0 R/Resources<</XObject<</P 5 0 R>>>>>>`,
+    `<</Length ${draw.length}>>stream\n${draw}\nendstream`,
+  ];
+  let head = "%PDF-1.4\n";
+  const at: number[] = [];
+  objects.forEach((object, i) => { at.push(head.length); head += `${i + 1} 0 obj${object}\nendobj\n`; });
+  at.push(head.length);
+  head += `5 0 obj<</Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpeg.length}>>stream\n`;
+  const tail = "\nendstream\nendobj\n";
+  const table = head.length + jpeg.length + tail.length;
+  const end = `xref\n0 6\n0000000000 65535 f \n${at.map((v) => `${String(v).padStart(10, "0")} 00000 n \n`).join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${table}\n%%EOF`;
+  return new Blob([head, jpeg, tail + end], { type: "application/pdf" });
 }
 
 /** The same picture drawn at `scale` (1 or less keeps it sharp; smoothing is high quality). Never smaller than 1 px. */
@@ -429,4 +512,17 @@ export function boxOfRatio(width: number, height: number, ratio: number): Box {
   const w = Math.min(width, height * ratio);
   const h = w / ratio;
   return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
+}
+
+/** Black or white, whichever shows on this part of the picture. See-through counts as white, as in a JPEG. */
+export function readableOn(canvas: HTMLCanvasElement, box: Box): string {
+  const small = canvasOf(8, 8);
+  const draw = context(small);
+  draw.fillStyle = "#ffffff";
+  draw.fillRect(0, 0, 8, 8);
+  draw.drawImage(canvas, box.x, box.y, box.width, box.height, 0, 0, 8, 8);
+  const { data } = draw.getImageData(0, 0, 8, 8);
+  let light = 0;
+  for (let i = 0; i < data.length; i += 4) light += data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+  return light / 64 > 140 ? "#111111" : "#ffffff";
 }

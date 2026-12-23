@@ -582,6 +582,9 @@ pub fn screen_run(arguments: &Value) -> std::result::Result<Value, String> {
     }
 }
 
+/// The longest `adjust_picture` steps the editor is sent.
+pub const MAX_SHOWN_STEPS: usize = 4000;
+
 /// Only changes show something; reading and listing leave the screen alone. An app with no screen yet shows nothing.
 pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
     if matches!(tool, "open_app" | "close_app") {
@@ -631,7 +634,11 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         // The paste form, filled in: `new:NAME:kind`. The value goes from there to the core, never into the chat.
         // Tara drew in a design: the Images app opens on it and follows it live.
         "create_design" | "edit_design" | "undo_design" => {
-            let name = arguments["name"].as_str().filter(|name| tara_design::name_ok(name).is_ok())?;
+            // Left out when Tara lets the design be named for her.
+            let name = arguments["name"]
+                .as_str()
+                .or(result["name"].as_str())
+                .filter(|name| tara_design::name_ok(name).is_ok())?;
             return Some(Show {
                 app: "images",
                 id: format!("design:{name}"),
@@ -658,6 +665,15 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
                     number("width")?.clamp(16, 4096),
                     number("height")?.clamp(16, 4096)
                 ),
+                action: None,
+            });
+        }
+        // Exact steps for the picture open in the editor, which runs them there.
+        "adjust_picture" => {
+            let steps = arguments["steps"].as_array().filter(|steps| !steps.is_empty())?;
+            return Some(Show {
+                app: "images",
+                id: format!("steps:{}", serde_json::to_string(steps).ok().filter(|text| text.len() <= MAX_SHOWN_STEPS)?),
                 action: None,
             });
         }
@@ -1155,6 +1171,8 @@ mod tests {
         assert_eq!(show("update_space", &json!({"space": "wall"}), &json!({"slug": "wall"})), space("wall"));
         assert_eq!(show("set_space_access", &json!({"space": "wall"}), &json!({"slug": "wall"})), space("wall"));
         assert_eq!(show("write_space_page", &json!({"space": "wall"}), &json!({"fileId": "x"})), space("wall"));
+        let look = show("adjust_picture", &json!({"steps": [{"op": "exposure", "stops": 0.5}]}), &json!({})).unwrap();
+        assert_eq!((look.app, look.id.as_str()), ("images", r#"steps:[{"op":"exposure","stops":0.5}]"#));
         assert_eq!(show("read_space", &json!({"space": "wall"}), &json!({"slug": "wall"})), None);
         assert_eq!(show("list_spaces", &json!({}), &json!({"spaces": []})), None);
         let thread = Some(Show {

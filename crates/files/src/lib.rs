@@ -167,6 +167,30 @@ impl Files {
         self.entry(account, root, &path).await
     }
 
+    /// Replaces a file only if it still holds `was` (`None`: only if it does not exist), keeping `was` under `keep` in
+    /// the same step. `None` back means somebody else wrote first: read again and redo the change on what is there.
+    pub async fn swap(&self, account: Uuid, root: Uuid, path: &str, was: Option<&str>, now: &str, keep: Option<&str>) -> Result<Option<Entry>> {
+        let path = check_path(path)?;
+        check_text(now)?;
+        let mut tx = self.db.begin().await?;
+        lock(&mut tx, account).await?;
+        let there: Option<String> = sqlx::query_scalar("SELECT content FROM core.file WHERE account_id = $1 AND root_id = $2 AND path = $3")
+            .bind(account)
+            .bind(root)
+            .bind(&path)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if there.as_deref() != was {
+            return Ok(None);
+        }
+        if let (Some(keep), Some(was)) = (keep, was) {
+            put(&mut tx, account, root, &check_path(keep)?, was).await?;
+        }
+        put(&mut tx, account, root, &path, now).await?;
+        tx.commit().await?;
+        self.entry(account, root, &path).await.map(Some)
+    }
+
     /// Changes one place in a file: `old` must be there exactly once.
     pub async fn edit(&self, account: Uuid, root: Uuid, path: &str, old: &str, new: &str) -> Result<Entry> {
         let path = check_path(path)?;

@@ -1,29 +1,41 @@
 "use client";
 
-import { confirmAction } from "@/components/confirm-host";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowDown, ArrowUp, BoxSelect, Brush, Check, Circle, Crop, Download, Eraser, Expand, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, ImagePlus, Maximize2, Minimize2, Minus, MousePointer2, Plus,
   PenTool, Redo2, RotateCcw, RotateCw, Save, SlidersHorizontal, Sparkles, Square, Trash2, Type, Undo2,
 } from "lucide-react";
 
+import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
 import { usePanelStore } from "@/stores/panel-store";
 import { Button } from "@tara/ui/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { Textarea } from "@tara/ui/ui/textarea";
 import { errorText } from "@/lib/api";
 import { dataBlob, toPicture as chatPicture, type Picture } from "@/lib/pictures";
 import {
-  base64Of, blobOf, canvasFromBlob, boxOfRatio, canvasFromBase64, canvasOf, changed, clampZoom, cleared, context, cropped, dragHandle, extended, filled, filterOf,
-  filters, fitView, flipped, fontOf, HANDLES, handleAt, History, inside, kept as keptBox, LARGEST, letterBox, lettered, NEUTRAL, normalised, RATIOS,
-  rotated, scaled, scaleFor, sharpened, sidesFor, Stroke, toPicture, zoomAt, adjusted, FONTS,
-  type Adjust, type Box, type Handle, type Lettering, type Pt, type View,
+  base64Of, blobOf, canvasFromBlob, downloadBlob, exportBlob, fileNameOf, keepBlob, boxOfRatio, canvasFromBase64, canvasOf, clampZoom, cleared, context, cropped, dragHandle, extended, filled,
+  fitView, flipped, fontOf, forScreen, HANDLES, handleAt, History, inside, kept as keptBox, LARGEST, letterBox, readableOn, lettered, normalised, RATIOS,
+  rotated, scaled, scaleFor, sidesFor, Stroke, toPicture, zoomAt, FONTS, withSteps, plainColour, pdfOf,
+  type Box, type ExportFormat, type Handle, type Lettering, type Pt, type View,
 } from "@/lib/images/editor";
-import { imagesClient, type EditInput, type Kept, type Tool } from "@/lib/images/client";
+import { changed, describeSteps, doneHere, lookSteps, NEUTRAL, type Look } from "@/lib/images/look";
+import { LookPanel, Slide } from "@/components/panel/image-look";
+import { imagesClient, type EditInput, type Kept, type PenStep, type Tool } from "@/lib/images/client";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
-import { boundsOf, designClient, watchDesign, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, textBox, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
+import { boundsOf, boxOf, designChanges, designClient, knownOf, mergeShapes as mergeBoth, wantsArt, watchDesign, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
+
+/** Told to Tara with the picture: which tool does what to it. */
+const HOW =
+  "To change the picture itself (light, contrast, shadows, colour, one colour range, black and white, sharpen, blur, crop, turn, resize) use adjust_picture with exact steps. " +
+  "To draw, add, move or restyle something on top, use edit_design (put-shape, put-path, put-text for new things; set, move, place, rotate, order, delete by id for what is there; read_design gives the ids). " +
+  "Never use a sandbox for this. I and anyone watching see each change live, so work in small visible steps.";
+
+/** Steps that change the frame or lie over everything, so the layers go into the picture first. */
+const WHOLE = new Set<PenStep["op"]>(["crop", "rotate", "flip", "resize", "round", "opacity", "text"]);
 
 type Mode = "hand" | "brush" | "eraser" | "select" | "crop" | "text" | "shapes" | "extend" | "shrink" | "adjust" | "ai";
 type ShapeTool = "pick" | Kind;
@@ -42,15 +54,15 @@ const AI: Spec[] = [
 ];
 
 const TOOL_LIST: { id: Mode; label: string; icon: typeof Hand; key: string }[] = [
-  { id: "hand", label: "Move view", icon: Hand, key: "H" },
+  { id: "hand", label: "Move", icon: Hand, key: "H" },
   { id: "brush", label: "Brush", icon: Brush, key: "B" },
   { id: "eraser", label: "Eraser", icon: Eraser, key: "E" },
   { id: "select", label: "Select", icon: BoxSelect, key: "M" },
   { id: "crop", label: "Crop", icon: Crop, key: "C" },
   { id: "text", label: "Text", icon: Type, key: "T" },
-  { id: "shapes", label: "Pentool", icon: PenTool, key: "V" },
+  { id: "shapes", label: "Shapes", icon: PenTool, key: "V" },
   { id: "extend", label: "Extend", icon: Expand, key: "X" },
-  { id: "shrink", label: "Shrink", icon: Minimize2, key: "R" },
+  { id: "shrink", label: "Resize", icon: Minimize2, key: "R" },
   { id: "adjust", label: "Adjust", icon: SlidersHorizontal, key: "A" },
   { id: "ai", label: "AI tools", icon: Sparkles, key: "I" },
 ];
@@ -59,8 +71,25 @@ const BRUSH_MODES: Mode[] = ["brush", "eraser"];
 const ACCENT = "#0a84ff";
 
 /** A generated picture laid above the photo: an editor layer only (a .pen cannot hold a photo). */
-type Pic = { id: string; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; visible: boolean; label: string };
+type Pic = { id: string; canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; visible: boolean; label: string;
+  /** Placed text keeps its words, and where its first line starts inside the layer, so it can be changed later. */
+  text?: { lettering: Lettering; dx: number; dy: number } };
 
+/** What lies above the picture in one undo step, and which picture the live design then belonged to. */
+type Layers = { shapes: Shape[]; pics: Pic[]; era: number };
+/** The red shown over the area painted for AI: small, as it is only for show, but drawn on in picture pixels. */
+function tintFor(doc: HTMLCanvasElement) {
+  const part = Math.min(1, 1400 / Math.max(doc.width, doc.height));
+  const canvas = canvasOf(doc.width * part, doc.height * part);
+  context(canvas).scale(canvas.width / doc.width, canvas.height / doc.height);
+  return canvas;
+}
+const NONE: { shapes: Shape[]; pics: Pic[] } = { shapes: [], pics: [] };
+/** Upscale takes about one megapixel: a larger picture is made to fit first. */
+const fitted = (canvas: HTMLCanvasElement) => {
+  const scale = scaleFor(canvas.width, canvas.height, 1_000_000);
+  return scale < 1 ? scaled(canvas, scale) : canvas;
+};
 type Drag =
   | { kind: "pic-move"; id: string; last: Pt }
   | { kind: "stroke" }
@@ -99,7 +128,7 @@ const round = (box: Box): Box => ({ x: Math.round(box.x), y: Math.round(box.y), 
  * core only when an AI tool is pressed (credit) or the picture is saved. Pieces are from pentool Studio's photo editor
  * (see `lib/images/editor.ts`). Nothing is saved to Spaces until Save.
  */
-export function ImageEditor({ bar, start, request, opening, placing, onOpen, onExit }: {
+export function ImageEditor({ bar, start, request, opening, placing, tuning, onOpen, onExit, onUnsaved }: {
   bar: HTMLElement | null;
   start: HTMLCanvasElement;
   /** Tara (or a link) opened an AI tool with words filled in. */
@@ -108,8 +137,12 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   opening?: { name: string; n: number } | null;
   /** Tara asked for a generated picture in a box on the design. */
   placing?: { prompt: string; x: number; y: number; width: number; height: number; n: number } | null;
+  /** Tara turned the Adjust dials (`adjust_picture`). */
+  tuning?: { steps: PenStep[]; n: number } | null;
   onOpen: () => void;
   onExit: () => void;
+  /** Told when there is work that would be lost if this editor closed. */
+  onUnsaved: (unsaved: boolean) => void;
 }) {
   const [doc, setDoc] = useState(start);
   const [mode, setMode] = useState<Mode>("brush");
@@ -121,25 +154,28 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const [ext, setExt] = useState<Box | null>(null);
   const [lettering, setLettering] = useState<Lettering>({ text: "Text", size: Math.max(24, Math.round(start.width / 18)), color: "#ffffff", bold: true, italic: false, font: FONTS[0] });
   const [textAt, setTextAt] = useState<Pt | null>(null);
-  const [adjust, setAdjust] = useState<Adjust>(NEUTRAL);
-  const [sharp, setSharp] = useState(0);
+  /** Until the person picks a text colour, a tap picks one that shows on what is underneath. */
+  const [colourPicked, setColourPicked] = useState(false);
+  /** The placed text being changed: hidden while its new words are on the picture. */
+  const [textId, setTextId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"style" | "layers" | "tara">("style");
+  const [adjust, setAdjust] = useState<Look>(NEUTRAL);
+  /** What Tara just did here, shown over the picture for whoever is watching. */
+  const [did, setDid] = useState<{ text: string; n: number } | null>(null);
   const [ai, setAi] = useState<Tool>("prompt");
   const [prompt, setPrompt] = useState("");
   const [find, setFind] = useState("");
   const [painted, setPainted] = useState(false);
   const [fill, setFill] = useState("#ffffff");
-  const [busy, setBusy] = useState<"ai" | "keep" | null>(null);
+  const [busy, setBusy] = useState<"ai" | "keep" | "export" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [savedAs, setSavedAs] = useState<{ kept: Kept; shapes: Shape[]; pics: Pic[] } | null>(null);
+  const [savedAs, setSavedAs] = useState<{ kept: Kept; shapes: Shape[]; pics: Pic[]; pending: string; jpeg: boolean } | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [edits, setEdits] = useState(0);
   const [shapes, setShapes] = useState<Shape[]>([]);
   const [pics, setPics] = useState<Pic[]>([]);
-  // "Saved" holds only while the layers are the ones that were saved; a change to the picture itself clears it in `commit` and `travel`.
-  const saved = savedAs && savedAs.shapes === shapes && savedAs.pics === pics ? savedAs.kept : null;
-  useUnsavedWarning(edits > 0 && !saved);
-  const sentLayers = useRef<{ shapes: Shape[]; pics: Pic[] } | null>(null);
+  const sentLayers = useRef<{ shapes: Shape[]; pics: Pic[]; pending: string } | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [picId, setPicId] = useState<string | null>(null);
   const [shapeTool, setShapeTool] = useState<ShapeTool>("path");
@@ -148,11 +184,22 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const say = usePanelStore((state) => state.say);
   const attach = usePanelStore((state) => state.attach);
   const [liveName, setLiveName] = useState<string | null>(null);
+  /** Work that shows on the picture but is not applied yet, as text to compare; empty when there is none. Save and Export include it. */
+  const pending = mode === "adjust" && changed(adjust) ? JSON.stringify([adjust, selection, picId])
+    : mode === "text" && textAt && lettering.text.trim() ? JSON.stringify([lettering, textAt])
+    : mode === "crop" && crop && (crop.x !== 0 || crop.y !== 0 || crop.width !== doc.width || crop.height !== doc.height) ? JSON.stringify(crop)
+    : mode === "extend" && ext && (ext.x !== 0 || ext.y !== 0 || ext.width !== doc.width || ext.height !== doc.height) ? JSON.stringify(ext)
+    : "";
+  // "Saved" holds only while the layers are the ones that were saved; a change to the picture itself clears it in `commit` and `travel`.
+  const saved = savedAs && savedAs.shapes === shapes && savedAs.pics === pics && savedAs.pending === pending ? savedAs.kept : null;
+  // Shapes in a live design are already kept there.
+  const unsaved = !saved && (edits > 0 || pics.length > 0 || (shapes.length > 0 && !liveName) || pending !== "");
+  useUnsavedWarning(unsaved);
+  useEffect(() => { onUnsaved(unsaved); }, [unsaved, onUnsaved]);
   const [asking, setAsking] = useState("");
   const dirty = useRef(false);
   const pulls = useRef(0);
-  const stale = useRef(false);
-  const fromServer = useRef(false);
+  const lookCache = useRef<{ from: HTMLCanvasElement; key: string; canvas: HTMLCanvasElement } | null>(null);
   const [ink, setInk] = useState({ fill: "#e5484d", stroke: "#111111", strokeWidth: 4, fontSize: Math.max(24, Math.round(start.width / 20)) });
   const [designName, setDesignName] = useState("");
   const [designs, setDesigns] = useState<DesignFile[] | null>(null);
@@ -162,7 +209,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const area = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
-  const history = useRef(new History());
+  const history = useRef(new History<Layers>());
   const stroke = useRef<Stroke | null>(null);
   const drag = useRef<Drag | null>(null);
   const hover = useRef<Pt | null>(null);
@@ -176,19 +223,26 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const tint = useRef<HTMLCanvasElement | null>(null);
   const frame = useRef(0);
   /** Shape ids the design file on the server holds, so a shape taken away since is hidden there on Save. */
-  const onServer = useRef(new Set<string>());
+  /** The shapes the server has for the live design, as last read or written. */
+  const onServer = useRef(new Map<string, Shape>());
+  /** Which picture the live design belongs to: goes up when another design is opened or the picture changes size. */
+  const era = useRef(0);
+  const eras = useRef(0);
+  const making = useRef<Promise<string> | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const [retry, setRetry] = useState(0);
   const once = useRef(crypto.randomUUID());
   const spec = AI.find((item) => item.id === ai)!;
 
   /** What the pointer handlers and the drawing read; refreshed after every render so they never see stale state. */
-  const live = useRef({ doc, mode, view, brush, selection, crop, ratio, ext, lettering, textAt, adjust, ai: spec, painted, shapes, pics, selId, picId, shapeTool, ink, penId, inked: false });
+  const live = useRef({ doc, mode, view, brush, selection, crop, ratio, ext, lettering, textAt, textId, adjust, ai: spec, painted, shapes, pics, selId, picId, shapeTool, ink, penId, inked: false });
   const draw = useRef<() => void>(() => undefined);
   const schedule = () => {
     if (frame.current) return;
     frame.current = requestAnimationFrame(() => { frame.current = 0; draw.current(); });
   };
   useLayoutEffect(() => {
-    live.current = { doc, mode, view, brush, selection, crop, ratio, ext, lettering, textAt, adjust, ai: spec, painted, shapes, pics, selId, picId, shapeTool, ink, penId, inked: !!liveName };
+    live.current = { doc, mode, view, brush, selection, crop, ratio, ext, lettering, textAt, textId, adjust, ai: spec, painted, shapes, pics, selId, picId, shapeTool, ink, penId, inked: shapes.length > 0 || pics.length > 0 };
     schedule();
   });
 
@@ -198,7 +252,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   // The first history step is the picture as it was opened.
   useEffect(() => {
     const entries = history.current;
-    if (entries.length === 0) void entries.push(start);
+    if (entries.length === 0) entries.push(start, { shapes: live.current.shapes, pics: live.current.pics, era: era.current });
     return () => { cancelAnimationFrame(frame.current); frame.current = 0; };
   }, [start]);
 
@@ -222,7 +276,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   // A new picture size needs fresh mask layers and a fresh fit.
   useEffect(() => {
     mask.current = canvasOf(doc.width, doc.height);
-    tint.current = canvasOf(doc.width, doc.height);
+    tint.current = tintFor(doc);
     const m = context(mask.current);
     m.fillStyle = "#000";
     m.fillRect(0, 0, doc.width, doc.height);
@@ -257,9 +311,9 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     if (mode !== "crop" && crop) setCrop(null);
     if (mode !== "extend" && ext) setExt(null);
     if (mode !== "text" && textAt) setTextAt(null);
+    if ((mode !== "text" || !textAt) && textId) setTextId(null);
     if (mode !== "adjust" && changed(adjust)) setAdjust(NEUTRAL);
-    if (mode !== "adjust" && sharp) setSharp(0);
-  }, [mode, doc, crop, ext, textAt, adjust, sharp]);
+  }, [mode, doc, crop, ext, textAt, textId, adjust]);
 
   useEffect(() => {
     if (!request) return;
@@ -303,29 +357,45 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     ctx.scale(zoom, zoom);
     ctx.imageSmoothingEnabled = zoom < 3;
     ctx.imageSmoothingQuality = "high";
-    let source = L.doc;
+    // Drawn from a copy near the size on screen: a 4096 px picture is 16 million pixels, too many for every frame.
+    const near = zoom * dpr;
+    let source = forScreen(L.doc, near);
     if (stroke.current) {
-      const p = (preview.current ??= canvasOf(L.doc.width, L.doc.height));
+      const small = forScreen(L.doc, stroke.current.shown);
+      if (preview.current?.width !== small.width || preview.current.height !== small.height) preview.current = canvasOf(small.width, small.height);
+      const p = preview.current;
       const pc = context(p);
       pc.clearRect(0, 0, p.width, p.height);
-      pc.drawImage(L.doc, 0, 0);
-      stroke.current.paintOnto(pc);
+      pc.drawImage(small, 0, 0);
+      stroke.current.show(pc);
       source = p;
     }
-    const tuning = L.mode === "adjust" && changed(L.adjust) && filters();
-    if (tuning && !L.picId && !L.selection) ctx.filter = filterOf(L.adjust);
-    ctx.drawImage(source, 0, 0);
-    ctx.filter = "none";
-    if (tuning && !L.picId && L.selection) {
-      // Only the selected part shows the change, as in Photoshop.
+    const picture = () => ctx.drawImage(source, 0, 0, L.doc.width, L.doc.height);
+    const steps = L.mode === "adjust" ? lookSteps(L.adjust) : [];
+    /** The picture with the sliders on it, worked out once for each size and setting on a copy no larger than it is shown. */
+    const looked = (from: HTMLCanvasElement, scale: number) => {
+      const key = JSON.stringify(steps);
+      const small = forScreen(from, scale);
+      const last = lookCache.current;
+      if (last && last.from === small && last.key === key) return last.canvas;
+      const shrink = Math.min(1, 1100 / Math.max(small.width, small.height));
+      const copy = shrink < 1 ? scaled(small, shrink) : small;
+      const canvas = withSteps(copy, steps, copy.width / from.width);
+      lookCache.current = { from: small, key, canvas };
+      return canvas;
+    };
+    const whole = steps.length > 0 && !L.picId;
+    if (!whole || L.selection) picture();
+    if (whole) {
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(L.selection.x, L.selection.y, L.selection.width, L.selection.height);
-      ctx.clip();
-      ctx.filter = filterOf(L.adjust);
-      ctx.drawImage(source, 0, 0);
+      if (L.selection) {
+        // Only the selected part shows the change, as in Photoshop.
+        ctx.beginPath();
+        ctx.rect(L.selection.x, L.selection.y, L.selection.width, L.selection.height);
+        ctx.clip();
+      }
+      ctx.drawImage(looked(L.doc, near), 0, 0, L.doc.width, L.doc.height);
       ctx.restore();
-      ctx.filter = "none";
     }
     // Shapes are cut at the picture's edge: what lies outside the frame is not part of the picture and is not drawn.
     ctx.save();
@@ -333,15 +403,18 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     ctx.rect(0, 0, L.doc.width, L.doc.height);
     ctx.clip();
     for (const pic of L.pics) {
-      if (!pic.visible) continue;
-      if (tuning && L.picId === pic.id) ctx.filter = filterOf(L.adjust);
-      ctx.drawImage(pic.canvas, pic.x, pic.y, pic.width, pic.height);
-      ctx.filter = "none";
+      if (!pic.visible || pic.id === L.textId) continue;
+      const onScreen = (near * pic.width) / pic.canvas.width;
+      ctx.drawImage(steps.length && L.picId === pic.id ? looked(pic.canvas, onScreen) : forScreen(pic.canvas, onScreen), pic.x, pic.y, pic.width, pic.height);
     }
     for (const shape of L.shapes) paint(ctx, shape);
     ctx.restore();
 
-    if (L.mode === "ai" && L.ai.mask && tint.current) ctx.drawImage(tint.current, 0, 0);
+    if (L.mode === "ai" && L.ai.mask && tint.current) {
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(tint.current, 0, 0, L.doc.width, L.doc.height);
+      ctx.globalAlpha = 1;
+    }
     const px = 1 / zoom;
     const outline = (b: Box, dash = true) => {
       ctx.lineWidth = px * 1.5;
@@ -374,8 +447,15 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           ctx.fillRect(px0 - 5 * px, py0 - 5 * px, 10 * px, 10 * px);
           ctx.strokeRect(px0 - 5 * px, py0 - 5 * px, 10 * px, 10 * px);
         }
-      } else if (chosen.kind === "text") outline(textBox(ctx, chosen), false);
-      else if (chosen.kind === "path" && chosen.path) {
+      } else if (chosen.kind === "text" || chosen.rotate) {
+        const box = boxOf(ctx, chosen), cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((chosen.rotate * Math.PI) / 180);
+        ctx.translate(-cx, -cy);
+        outline(box, false);
+        ctx.restore();
+      } else if (chosen.kind === "path" && chosen.path) {
         outline(boundsOf(chosen), false);
         for (const q of chosen.path.nodes) { ctx.fillStyle = "#fff"; ctx.strokeStyle = ACCENT; ctx.lineWidth = px * 1.5; ctx.beginPath(); ctx.arc(q.x, q.y, 4 * px, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
       } else { const box = boundsOf(chosen); outline(box, false); handles(box); }
@@ -433,41 +513,86 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
 
   // ------------------------------------------------------------------------------------------ changes
 
-  /** Make `next` the picture: one undo step. A new size refits the view. */
-  const commit = (next: HTMLCanvasElement) => {
+  const refresh = () => {
+    setCanUndo(history.current.canUndo);
+    setCanRedo(history.current.canRedo);
+    setEdits(history.current.steps);
+  };
+  /** Records a change of the layers as one undo step, if there is one. */
+  const settle = () => {
+    const { shapes: s, pics: p } = live.current;
+    const top = history.current.layers;
+    if (!top || (top.shapes === s && top.pics === p)) return;
+    history.current.layer({ shapes: s, pics: p, era: era.current });
+    refresh();
+  };
+  /** Stops keeping a design in step: it belongs to another picture. The file stays as it is. */
+  const detach = () => {
+    openedName.current = null;
+    onServer.current = new Map();
+    dirty.current = false;
+    making.current = null;
+    setLiveName(null);
+  };
+  const above = (list: { shapes: Shape[]; pics: Pic[] }) => { setShapes(list.shapes); setPics(list.pics); };
+  /** Make `next` the picture, with `layers` above it (those there now if left out): one undo step. A new size refits the view. */
+  const commit = (next: HTMLCanvasElement, layers: { shapes: Shape[]; pics: Pic[] } = { shapes: live.current.shapes, pics: live.current.pics }) => {
     const old = live.current.doc;
-    if (next.width !== old.width || next.height !== old.height) refit.current = true;
+    settle();
+    if (next.width !== old.width || next.height !== old.height) {
+      refit.current = true;
+      // The design has the old size; the next one Tara needs is made at the new one.
+      era.current = ++eras.current;
+      detach();
+    }
     moved.current = moved.current && !refit.current;
     setDoc(next);
+    above(layers);
     setSelection(null);
     setCrop(null);
     setExt(null);
     setTextAt(null);
     setAdjust(NEUTRAL);
-    setSharp(0);
     setSavedAs(null);
     setProblem(null);
     once.current = crypto.randomUUID();
-    void history.current.push(next).then(() => {
-      setCanUndo(history.current.canUndo);
-      setCanRedo(history.current.canRedo);
-      setEdits(history.current.steps);
-    });
+    history.current.push(next, { ...layers, era: era.current });
+    refresh();
   };
   const travel = async (by: -1 | 1) => {
-    if (busy) return;
-    const back = await history.current.move(by);
+    if (busy || drag.current) return;
+    settle();
+    const back = await history.current.move(by).catch(() => { setProblem("That step could not be read back."); return null; });
     if (!back) return;
-    if (back.width !== live.current.doc.width || back.height !== live.current.doc.height) refit.current = true;
-    setDoc(back);
+    if (back.canvas) {
+      if (back.canvas.width !== live.current.doc.width || back.canvas.height !== live.current.doc.height) refit.current = true;
+      setDoc(back.canvas);
+    }
+    if (back.layers.era !== era.current) { era.current = back.layers.era; detach(); }
+    above(back.layers);
+    setPenId(null);
+    if (!back.layers.shapes.some((item) => item.id === live.current.selId)) setSelId(null);
+    if (!back.layers.pics.some((item) => item.id === live.current.picId)) setPicId(null);
     setSelection(null);
     setCrop(null);
     setExt(null);
     setSavedAs(null);
-    setCanUndo(history.current.canUndo);
-    setCanRedo(history.current.canRedo);
-    setEdits(history.current.steps);
+    once.current = crypto.randomUUID();
+    refresh();
   };
+  const settled = useRef(settle);
+  // eslint-disable-next-line react-hooks/refs
+  settled.current = settle;
+  // Layers change many times in one drag: the step is taken once they rest.
+  useEffect(() => {
+    let timer = 0;
+    const step = () => {
+      if (drag.current || live.current.penId) { timer = window.setTimeout(step, 300); return; }
+      settled.current();
+    };
+    timer = window.setTimeout(step, 400);
+    return () => window.clearTimeout(timer);
+  }, [shapes, pics]);
   const copy = () => {
     const out = canvasOf(doc.width, doc.height);
     context(out).drawImage(doc, 0, 0);
@@ -483,20 +608,21 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     for (const shape of shapes) paint(c, shape);
     return out;
   };
-  /** Paints the shapes into the picture (one undo step) and returns it. Shapes leave the list. */
+  /** The picture with its layers painted in; the picture itself when there are none. */
+  const flat = () => (shapes.length || pics.length ? merged() : doc);
+  /** Paints the shapes and pictures into the picture: one undo step, and undo brings them back. */
   const mergeShapes = () => {
-    if (!shapes.length && !pics.length) return doc;
-    const out = merged();
-    setShapes([]);
-    setPics([]);
+    if (!shapes.length && !pics.length) return;
     setSelId(null);
-    commit(out);
-    return out;
+    setPicId(null);
+    commit(merged(), NONE);
   };
-  /** Pick a tool. Anything that changes the picture's pixels or size first paints the shapes into it. */
+  /** Pick a tool. Layers stay layers, unless the tool can only work on pixels that a layer covers. */
   const choose = (next: Mode) => {
+    if (busy) return;
     if (penId) finishPen();
-    if (next !== "shapes" && next !== "hand" && (shapes.length || pics.length)) mergeShapes();
+    if ((next === "eraser" && pics.length) || (next === "brush" && selection && (shapes.length || pics.length))) mergeShapes();
+    if (mode === "text" && next !== "text" && pending) applyText();
     setMode(next);
   };
   const finishPen = () => {
@@ -522,6 +648,13 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     setShapes((list) => list.filter((item) => item.id !== target));
     if (target === selId) setSelId(null);
   };
+  const duplicate = () => {
+    const from = shapes.find((item) => item.id === selId);
+    if (!from || from.kind === "art") return;
+    const by = Math.max(8, Math.round(doc.width / 50));
+    const { id } = newShape(from.kind);
+    addShape({ ...from, id, x: from.x + by, y: from.y + by, path: from.path && shiftPath(from.path, by, by), extra: false, art: null });
+  };
   const reorder = (by: 1 | -1, target: string | null = selId) => {
     setShapes((list) => {
       const at = list.findIndex((item) => item.id === target);
@@ -533,13 +666,15 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     });
   };
   const openedName = useRef<string | null>(null);
+  /** The newest revision of the design seen here, and its background. */
+  const known = useRef(0);
+  const ground = useRef("#ffffff");
   const loadDesigns = async () => {
     setDesignBusy(true);
     setDesignNote(null);
     try {
       const found = await designClient.list();
       setDesigns(found.designs);
-      if (!found.available) setDesignNote("Designs are not switched on here yet.");
     } catch (failure) {
       setDesignNote(errorText(failure));
     } finally {
@@ -547,7 +682,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     }
   };
   const openDesign = async (name: string, ask = true) => {
-    if (ask && edits > 0 && !(await confirmAction({ title: "Open this design?", description: "Your picture here is replaced (undo brings it back).", confirm: "Open design" }))) return;
+    if (ask && unsaved && !(await confirmAction({ title: "Open this design?", description: "Your picture here is replaced (undo brings it back).", confirm: "Open design" }))) return;
     setDesignBusy(true);
     setDesignNote(null);
     try {
@@ -556,19 +691,44 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
       const c = context(page);
       c.fillStyle = opened.background;
       c.fillRect(0, 0, page.width, page.height);
-      commit(page);
-      setShapes(opened.shapes);
+      settle();
+      era.current = ++eras.current;
+      detach();
+      commit(page, { shapes: opened.shapes, pics: [] });
       setSelId(null);
+      setPicId(null);
       setDesignName(name);
       openedName.current = name;
       setLiveName(name);
-      onServer.current = new Set(opened.shapes.map((item) => item.id));
-      setDesignNote(opened.foreign ? `Opened. ${opened.foreign} other thing${opened.foreign === 1 ? "" : "s"} in the file (paths, groups) stay untouched and are not shown here.` : "Opened.");
+      onServer.current = knownOf(opened.shapes);
+      known.current = opened.revision;
+      ground.current = opened.background;
+      setDesignNote("Opened.");
     } catch (failure) {
       setDesignNote(errorText(failure));
     } finally {
       setDesignBusy(false);
     }
+  };
+  /** The design Tara draws in for this picture, made the first time she needs it. */
+  const ensureDesign = (): Promise<string> => {
+    if (openedName.current) return Promise.resolve(openedName.current);
+    if (making.current) return making.current;
+    const name = `photo-${crypto.randomUUID().slice(0, 8)}`;
+    const { doc: picture, shapes: drawn } = live.current;
+    const mine = era.current;
+    const job = designClient.create(name, picture.width, picture.height, plainColour(picture) ?? "#ffffff", drawn).then(({ revision }) => {
+      if (mine !== era.current) throw new Error("The picture changed while its design was being made. Try again.");
+      openedName.current = name;
+      onServer.current = knownOf(drawn);
+      known.current = revision;
+      ground.current = plainColour(picture) ?? "#ffffff";
+      setDesignName(name);
+      setLiveName(name);
+      return name;
+    }).finally(() => { if (making.current === job) making.current = null; });
+    making.current = job;
+    return job;
   };
   /** Sends Tara the picture as it is now and opens a design the size of it, so what she draws lands on the photo. */
   const askTara = async () => {
@@ -577,17 +737,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     setDesignBusy(true);
     setDesignNote(null);
     try {
-      let name = liveName;
-      if (!name) {
-        // eslint-disable-next-line react-hooks/purity
-        name = `photo-${Math.random().toString(36).slice(2, 8)}`;
-        await designClient.create(name, doc.width, doc.height, shapes);
-        openedName.current = name;
-        onServer.current = new Set(shapes.map((item) => item.id));
-        dirty.current = false;
-        setDesignName(name);
-        setLiveName(name);
-      }
+      const name = await ensureDesign();
       const picture = await chatPicture(await blobOf(shapes.length || pics.length ? merged() : doc), "Picture in the editor");
       const bitmap = await createImageBitmap(await dataBlob(picture.url));
       const seen = bitmap.width;
@@ -597,7 +747,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
       say(
         `My picture is attached. It is open in my Images editor as the design "${name}", ${doc.width}×${doc.height} px, and the design holds only the shapes drawn on top of the picture. ` +
         `The attached copy is ${seen} px wide, so multiply positions you read from it by ${k} to get design pixels. ` +
-        `Draw with edit_design (put-shape, put-path, put-text; never start a sandbox): the editor shows each change live on my picture. ${text}`,
+        `${HOW} ${text}`,
       );
       setAsking("");
       setDesignNote("Press send in the message box. Tara sees the picture and draws on it here.");
@@ -611,39 +761,40 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const snapshot = useRef<() => Promise<{ picture: Picture | null; note: string }>>(async () => ({ picture: null, note: "" }));
   // eslint-disable-next-line react-hooks/refs
   snapshot.current = async () => {
+    // Without a design (not switched on, or the limit is reached) Tara still sees the picture.
+    const name = await ensureDesign().catch(() => null);
     const picture = await chatPicture(await blobOf(shapes.length || pics.length ? merged() : doc), "Picture in the editor");
     const bitmap = await createImageBitmap(await dataBlob(picture.url));
     const seen = bitmap.width;
     bitmap.close();
+    if (!name) return { picture, note: "[The attached picture is what my Images editor shows now. No design is open, so you cannot draw on it; you can still change the picture itself with adjust_picture.]" };
     const k = Math.round((doc.width / seen) * 1000) / 1000;
     return {
       picture,
       note:
-        `[My Images editor has the design "${liveName}" open, ${doc.width}×${doc.height} px, and the attached picture is what it shows now (${seen} px wide: multiply positions by ${k} for design pixels). ` +
-        `The design holds only the shapes on top of the picture${selId ? `; I have shape "${selId}" selected, so "this" or "it" means that one` : ""}. If I ask you to draw, add, move or change something, read_design to find the shape's id and use edit_design on it (put-shape, put-path, put-text, set-property for x, y, width, height or style), never a sandbox; the editor shows each change live.]`,
+        `[My Images editor has the design "${name}" open, ${doc.width}×${doc.height} px, and the attached picture is what it shows now (${seen} px wide: multiply positions by ${k} for design pixels). ` +
+        `The design holds only the shapes on top of the picture${selId ? `; I have shape "${selId}" selected, so "this" or "it" means that one` : ""}. ${HOW}]`,
     };
   };
   useEffect(() => {
-    if (!liveName) return;
     usePanelStore.getState().setDesignLive(() => snapshot.current());
     return () => usePanelStore.getState().setDesignLive(null);
-  }, [liveName]);
+  }, []);
   const saveDesign = async () => {
     const name = designName.trim();
     if (!NAME.test(name)) { setDesignNote("Name it with letters, digits, - and _ (up to 60)."); return; }
     setDesignBusy(true);
     setDesignNote(null);
     try {
-      if (openedName.current === name) {
-        const keep = new Set(shapes.map((item) => item.id));
-        await designClient.save(name, shapes, [...onServer.current].filter((id) => !keep.has(id)));
-      } else {
-        await designClient.create(name, doc.width, doc.height, shapes);
+      if (openedName.current === name) await flush(name);
+      else {
+        const { revision } = await designClient.create(name, doc.width, doc.height, plainColour(doc) ?? "#ffffff", shapes);
+        known.current = revision;
+        onServer.current = knownOf(shapes.filter((item) => item.kind !== "art"));
+        ground.current = plainColour(doc) ?? "#ffffff";
       }
       openedName.current = name;
       setLiveName(name);
-      dirty.current = false;
-      onServer.current = new Set(shapes.map((item) => item.id));
       setDesignNote("Saved. Tara can open it with her design tools.");
       setDesigns(null);
     } catch (failure) {
@@ -653,25 +804,57 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     }
   };
 
-  // Live: what Tara draws arrives as a push; what is drawn here is written a moment after it changes.
-  const pull = useCallback(async (name: string) => {
-    if (dirty.current || drag.current || live.current.penId) { stale.current = true; return; }
-    stale.current = false;
-    // Tara's edits can push several times a second; only the latest read may land, or an older one could arrive last and undo it.
+  // Live: what Tara draws arrives as a push; what is drawn here is written a moment after it changes. Both run in one
+  // line, one after the other, and each side's changes are laid over the other's (`mergeShapes`), so neither is lost.
+  const pull = useCallback((name: string) => {
     const mine = ++pulls.current;
-    try {
-      const opened = await designClient.open(name);
-      if (mine !== pulls.current) return;
-      if (dirty.current || drag.current) { stale.current = true; return; }
-      fromServer.current = true;
-      onServer.current = new Set(opened.shapes.map((item) => item.id));
-      setShapes(opened.shapes);
-    } catch { /* the next push tries again */ }
+    saving.current = saving.current.then(async () => {
+      if (mine !== pulls.current || openedName.current !== name) return;
+      const holding = () => Boolean(drag.current || live.current.penId);
+      const later = () => { window.setTimeout(() => { if (mine === pulls.current) again.current(name); }, 400); };
+      if (holding()) { later(); return; }
+      try {
+        const opened = await designClient.open(name);
+        if (openedName.current !== name) return;
+        if (holding()) { later(); return; }
+        const base = onServer.current;
+        const now = live.current.shapes;
+        const next = mergeBoth(base, now, opened.shapes);
+        onServer.current = knownOf(opened.shapes);
+        known.current = opened.revision;
+        if (next.length === now.length && next.every((item, i) => item === now[i])) return;
+        const before = knownOf(now);
+        const fresh = next.filter((item) => !before.has(item.id)).length, gone = now.filter((item) => !next.some((one) => one.id === item.id)).length;
+        setShapes(next);
+        if (fresh || gone) setDid((was) => ({ text: [fresh ? `${fresh} added` : "", gone ? `${gone} removed` : ""].filter(Boolean).join(", "), n: (was?.n ?? 0) + 1 }));
+      } catch { /* the next push tries again */ }
+    });
+  }, []);
+  const again = useRef(pull);
+  /** Writes what changed here, after whatever is being written or read now. */
+  const flush = useCallback((name: string): Promise<void> => {
+    const job = saving.current.then(async () => {
+      if (openedName.current !== name) return;
+      const now = live.current.shapes;
+      const operations = designChanges(onServer.current, now);
+      if (operations.length) {
+        const { revision, runs } = await designClient.save(name, operations);
+        if (openedName.current !== name) return;
+        const alone = revision === known.current + runs;
+        onServer.current = knownOf(now);
+        if (alone) known.current = revision;
+        // Someone else wrote in between, or the core should draw what the canvas cannot.
+        if (!alone || now.some(wantsArt)) again.current(name);
+      }
+      dirty.current = now !== live.current.shapes;
+    });
+    saving.current = job.catch(() => undefined);
+    return job;
   }, []);
   useEffect(() => {
     if (!opening) return;
     // The design is already open here: its own stream brings Tara's drawing in. Otherwise open it without asking.
-    if (openedName.current === opening.name) { void pull(opening.name); return; }
+    if (openedName.current === opening.name) { pull(opening.name); return; }
     void openDesign(opening.name, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening]);
@@ -696,87 +879,140 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
         setBusy(null);
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placing]);
-  // A picture opened here gets its live design at once, so Tara can draw on it with no step in between (signed out: skipped).
-  useEffect(() => {
-    if (opening || openedName.current) return;
-    const name = `photo-${Math.random().toString(36).slice(2, 8)}`;
-    let gone = false;
-    void designClient.create(name, start.width, start.height, []).then(() => {
-      if (gone || openedName.current) return;
-      openedName.current = name;
-      onServer.current = new Set();
-      dirty.current = false;
-      setDesignName(name);
-      setLiveName(name);
-    }, () => { /* no account or designs off: the editor works without */ });
-    return () => { gone = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   useEffect(() => {
     if (!liveName) return;
     const stop = new AbortController();
-    void watchDesign(liveName, () => void pull(liveName), stop.signal);
+    void watchDesign(liveName, (revision) => { if (!revision || revision > known.current) pull(liveName); }, stop.signal);
     return () => stop.abort();
   }, [liveName, pull]);
+  // Written a moment after the last change, only what changed, one write at a time.
+  const tries = useRef(0);
   useEffect(() => {
-    if (fromServer.current) { fromServer.current = false; return; }
     if (!liveName || openedName.current !== liveName || penId) return;
-    // Nothing here and nothing on the server: no write to make (the core refuses an empty one), and Tara's drawing may come in.
-    if (!shapes.length && !onServer.current.size) { dirty.current = false; return; }
+    if (!designChanges(onServer.current, shapes).length) { dirty.current = false; return; }
     dirty.current = true;
-    const timer = window.setTimeout(async () => {
-      const now = live.current.shapes;
-      const keep = new Set(now.map((item) => item.id));
-      try {
-        await designClient.save(liveName, now, [...onServer.current].filter((id) => !keep.has(id)));
-        onServer.current = new Set(now.map((item) => item.id));
-        dirty.current = now !== live.current.shapes;
-        if (!dirty.current && stale.current) void pull(liveName);
-      } catch (failure) {
+    const timer = window.setTimeout(() => {
+      flush(liveName).then(() => {
+        if (tries.current) setDesignNote(null);
+        tries.current = 0;
+      }, (failure) => {
         setDesignNote(errorText(failure));
-      }
+        // Five more tries, further apart each time; after that the next change tries again.
+        if (tries.current < 5) { tries.current++; window.setTimeout(() => setRetry((n) => n + 1), 1500 * 2 ** tries.current); }
+      });
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [shapes, liveName, penId, pull]);
+  }, [shapes, liveName, penId, flush, retry]);
 
-  const applyCrop = () => { if (crop && crop.width >= 1) commit(cropped(doc, crop)); };
+  const applyCrop = () => { if (crop && crop.width >= 1) commit(cropped(flat(), crop), NONE); };
+  /** Text becomes a layer of its own, so it can still be moved and changed. */
   const applyText = () => {
     if (!textAt || !lettering.text.trim()) return;
-    const out = copy();
-    lettered(context(out), lettering, textAt);
-    commit(out);
+    const box = letterBox(context(doc), lettering, textAt);
+    // Slanted and tall letters reach outside the measured box.
+    const pad = Math.ceil(lettering.size * 0.3);
+    const canvas = canvasOf(Math.ceil(box.width) + pad * 2, Math.ceil(box.height) + pad * 2);
+    lettered(context(canvas), lettering, { x: pad, y: pad });
+    const made: Pic = {
+      id: textId ?? `text-${crypto.randomUUID().slice(0, 8)}`, canvas, x: textAt.x - pad, y: textAt.y - pad, width: canvas.width, height: canvas.height,
+      visible: true, label: lettering.text.trim().slice(0, 30), text: { lettering, dx: pad, dy: pad },
+    };
+    setPics((list) => (list.some((pic) => pic.id === made.id) ? list.map((pic) => (pic.id === made.id ? made : pic)) : [...list, made]));
+    setTextAt(null);
+    setTextId(null);
+    setSelId(null);
+    setPicId(made.id);
+    setMode("shapes");
+    setShapeTool("pick");
+    setTab("style");
   };
+  const editText = (pic: Pic) => {
+    if (!pic.text) return;
+    const grown = pic.width / pic.canvas.width;
+    setColourPicked(true);
+    setLettering({ ...pic.text.lettering, size: Math.max(8, Math.round(pic.text.lettering.size * grown)) });
+    setTextAt({ x: Math.round(pic.x + pic.text.dx * grown), y: Math.round(pic.y + pic.text.dy * grown) });
+    setTextId(pic.id);
+    setMode("text");
+  };
+  const changePic = (id: string, canvas: HTMLCanvasElement) => setPics((list) => list.map((pic) => (pic.id === id ? { ...pic, canvas, text: undefined } : pic)));
+  /** The picture (or its selected part) with steps done to it. */
+  const stepped = (whole: HTMLCanvasElement): HTMLCanvasElement => {
+    if (!selection || whole.width !== doc.width || whole.height !== doc.height) return whole;
+    const out = copy();
+    const { x, y, width, height } = selection;
+    const draw = context(out);
+    draw.clearRect(x, y, width, height);
+    draw.drawImage(whole, x, y, width, height, x, y, width, height);
+    return out;
+  };
+  const tuned = () => (changed(adjust) ? stepped(withSteps(doc, lookSteps(adjust))) : doc);
+  const tunedPic = (target: Pic) => (changed(adjust) ? withSteps(target.canvas, lookSteps(adjust)) : target.canvas);
   const applyAdjust = () => {
     const target = pics.find((item) => item.id === picId);
-    if (target) {
-      let one = changed(adjust) && filters() ? adjusted(target.canvas, adjust) : target.canvas;
-      if (sharp) one = sharpened(one, sharp / 100);
-      changePic(target.id, one);
-      setAdjust(NEUTRAL);
-      setSharp(0);
-      return;
+    if (target) changePic(target.id, tunedPic(target));
+    else { const out = tuned(); if (out !== doc) commit(out); }
+    setAdjust(NEUTRAL);
+  };
+  /** Tara's steps on the open picture, as one undo step: here when this browser can, else by the core. Free either way. */
+  const takeSteps = async (steps: PenStep[]) => {
+    const run = async (canvas: HTMLCanvasElement) => {
+      if (doneHere(steps)) return withSteps(canvas, steps);
+      const made = await imagesClient.pen((await base64Of(canvas)).picture, steps);
+      return canvasFromBase64(made.picture, made.format);
+    };
+    const target = pics.find((item) => item.id === picId);
+    setBusy("ai");
+    try {
+      if (target) changePic(target.id, await run(target.canvas));
+      else if (steps.some((step) => WHOLE.has(step.op))) commit(await run(flat()), NONE);
+      else commit(stepped(await run(doc)));
+      setDid((was) => ({ text: describeSteps(steps), n: (was?.n ?? 0) + 1 }));
+    } catch (failure) {
+      setProblem(errorText(failure));
+    } finally {
+      setBusy(null);
     }
-    if (selection) {
-      let whole = changed(adjust) && filters() ? adjusted(doc, adjust) : doc;
-      if (sharp) whole = sharpened(whole, sharp / 100);
-      const out = canvasOf(doc.width, doc.height);
-      const draw = context(out);
-      draw.drawImage(doc, 0, 0);
-      draw.drawImage(whole, selection.x, selection.y, selection.width, selection.height, selection.x, selection.y, selection.width, selection.height);
-      commit(out);
-      return;
+  };
+  // The newest `takeSteps`, so steps that arrive one after another each start from the last one's picture.
+  const take = useRef(takeSteps);
+  useEffect(() => { take.current = takeSteps; });
+  const taken = useRef(0);
+  const taking = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    if (!tuning || taken.current === tuning.n) return;
+    taken.current = tuning.n;
+    taking.current = taking.current.then(() => take.current(tuning.steps)).then(() => new Promise((done) => setTimeout(done, 60)));
+  }, [tuning]);
+  useEffect(() => {
+    if (!did) return;
+    const timer = window.setTimeout(() => setDid(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [did]);
+  /** The picture as it looks now: layers, and work not yet applied (sliders, text, crop, extend). Changes nothing. */
+  const finished = (): HTMLCanvasElement => {
+    const adjusting = mode === "adjust" && pending !== "";
+    const target = adjusting ? pics.find((item) => item.id === picId) : undefined;
+    const base = adjusting && !target ? tuned() : doc;
+    const out = canvasOf(doc.width, doc.height);
+    const c = context(out);
+    c.drawImage(base, 0, 0);
+    for (const pic of pics) if (pic.visible && !(mode === "text" && pic.id === textId)) c.drawImage(pic === target ? tunedPic(pic) : pic.canvas, pic.x, pic.y, pic.width, pic.height);
+    for (const shape of shapes) paint(c, shape);
+    if (mode === "text" && textAt && pending) lettered(c, lettering, textAt);
+    if (mode === "crop" && crop && crop.width >= 1 && crop.height >= 1) return cropped(out, crop);
+    if (mode === "extend" && ext) {
+      const sides = sidesOf(ext, doc);
+      if (sides.left + sides.right + sides.up + sides.down > 0) return extended(out, sides, null);
     }
-    let out = changed(adjust) ? (filters() ? adjusted(doc, adjust) : doc) : doc;
-    if (sharp) out = sharpened(out, sharp / 100);
-    if (out !== doc) commit(out);
+    return out;
   };
   const applyExtend = (withColour: boolean) => {
     if (!ext) return;
     const sides = sidesOf(ext, doc);
     if (sides.left + sides.right + sides.up + sides.down === 0) return;
-    commit(extended(doc, sides, withColour ? fill : null));
+    commit(extended(flat(), sides, withColour ? fill : null), NONE);
   };
   const runAi = async () => {
     setBusy("ai");
@@ -786,16 +1022,16 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
       if (spec.prompt && (spec.prompt === "needed" || prompt.trim())) input.prompt = prompt;
       if (spec.find) input.find = find;
       if (spec.mask) input.mask = await maskInput();
-      const { picture } = await base64Of(mergeShapes());
+      // A copy is sent: if the tool fails, the layers, the mask and the box are still here.
+      const { picture } = await base64Of(ai === "upscale" ? fitted(flat()) : flat());
       const made = await imagesClient.edit(ai, picture, input);
-      commit(await canvasFromBase64(made.picture, made.format));
+      commit(await canvasFromBase64(made.picture, made.format), NONE);
     } catch (failure) {
       setProblem(errorText(failure));
     } finally {
       setBusy(null);
     }
   };
-  const changePic = (id: string, canvas: HTMLCanvasElement) => setPics((list) => list.map((pic) => (pic.id === id ? { ...pic, canvas } : pic)));
   /** Cuts the subject out of the chosen picture layer on the core (Stability), as the person. */
   const pictureAi = async (id: string) => {
     const pic = live.current.pics.find((item) => item.id === id);
@@ -872,7 +1108,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   };
   const unpaint = () => {
     if (!mask.current || !tint.current) return;
-    context(tint.current).clearRect(0, 0, tint.current.width, tint.current.height);
+    context(tint.current).clearRect(0, 0, doc.width, doc.height);
     const m = context(mask.current);
     m.fillStyle = "#000";
     m.fillRect(0, 0, mask.current.width, mask.current.height);
@@ -883,25 +1119,48 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const save = async () => {
     setBusy("keep");
     setProblem(null);
-    // Changed layers need a new key, or the server answers with the file it already kept.
+    // A changed picture needs a new key, or the server answers with the file it already kept.
     const sent = sentLayers.current;
-    if (sent && (sent.shapes !== shapes || sent.pics !== pics)) once.current = crypto.randomUUID();
-    sentLayers.current = { shapes, pics };
+    if (sent && (sent.shapes !== shapes || sent.pics !== pics || sent.pending !== pending)) once.current = crypto.randomUUID();
+    sentLayers.current = { shapes, pics, pending };
     try {
-      const kept = await imagesClient.keep(await blobOf(shapes.length || pics.length ? merged() : doc), prompt.slice(0, 40) || "picture", once.current);
-      setSavedAs({ kept, shapes, pics });
+      const picture = await keepBlob(finished());
+      const kept = await imagesClient.keep(picture, prompt.slice(0, 40) || "picture", once.current);
+      setSavedAs({ kept, shapes, pics, pending, jpeg: picture.type === "image/jpeg" });
     } catch (failure) {
       setProblem(errorText(failure));
     } finally {
       setBusy(null);
     }
   };
-  const download = async () => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(await blobOf(shapes.length || pics.length ? merged() : doc));
-    link.download = "picture.png";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+  const exported = async (format: ExportFormat): Promise<Blob> => {
+    if (format === "png" || format === "jpg") return exportBlob(finished(), format);
+    if (format === "pdf") {
+      const canvas = finished();
+      return pdfOf(new Uint8Array(await (await exportBlob(canvas, "jpg")).arrayBuffer()), canvas.width, canvas.height);
+    }
+    // Shapes and text on one plain colour stay sharp at any size: the core draws them from the design itself, for a charge.
+    const plain = shapes.length && !pics.length && pending === "" ? plainColour(doc) : null;
+    if (!plain) throw new Error("This keeps shapes and text on a plain background, and this picture has more than that. Choose PNG or PDF.");
+    const name = await ensureDesign();
+    await flush(name);
+    if (ground.current !== plain) {
+      await designClient.save(name, [{ type: "set-canvas", background: plain }]);
+      ground.current = plain;
+    }
+    return designClient.export(name, format === "svg" ? "svg" : "pdf");
+  };
+  const download = async (format: ExportFormat) => {
+    if (busy) return;
+    setBusy("export");
+    setProblem(null);
+    try {
+      downloadBlob(await exported(format), fileNameOf(prompt, format === "vector" ? "pdf" : format));
+    } catch (failure) {
+      setProblem(`The picture was not exported. ${errorText(failure)}`);
+    } finally {
+      setBusy(null);
+    }
   };
 
   // ------------------------------------------------------------------------------------------ pointer
@@ -952,14 +1211,14 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
       dropShape(under.id);
       return;
     }
-    // With a live design the brush draws a vector stroke: a shape in the shared file, so Tara sees it as it is drawn and can move or hide it.
+    // With layers above the picture a painted stroke would land under them, so the brush draws a line shape on top instead.
     if (L.mode === "brush" && L.inked && !L.selection) {
       const node = { x: p.x, y: p.y, ax: p.x, ay: p.y, bx: p.x, by: p.y };
       const made = newShape("path", { fill: null, stroke: L.brush.color, strokeWidth: Math.max(1, Math.round(L.brush.size)), path: { closed: false, nodes: [node, { ...node }] } });
       if (addShape(made)) { drag.current = { kind: "ink", id: made.id }; return; }
     }
     if (L.mode === "brush" || L.mode === "eraser") {
-      const s = new Stroke(L.doc, L.brush, L.mode === "eraser", L.selection);
+      const s = new Stroke(L.doc, L.brush, L.mode === "eraser", L.selection, L.view.zoom * (window.devicePixelRatio || 1));
       s.add(p);
       stroke.current = s;
       drag.current = { kind: "stroke" };
@@ -987,7 +1246,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           const nearB = Math.hypot(p.x - b.x, p.y - b.y) <= slop * 1.6;
           if (nearA || nearB) { drag.current = { kind: "line-end", id: chosen.id, end: nearA ? 0 : 1, fixed: nearA ? b : a }; schedule(); return; }
         } else if (chosen && chosen.kind !== "text" && chosen.kind !== "path") {
-          const h = hitHandle(boundsOf(chosen), p, touch);
+          const h = chosen.rotate ? null : hitHandle(boundsOf(chosen), p, touch);
           if (h) { drag.current = { kind: "shape-size", id: chosen.id, handle: h }; schedule(); return; }
         }
         const found = hit(context(L.doc), L.shapes, p, slop);
@@ -1021,14 +1280,21 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     } else if (L.mode === "text") {
       const there = L.textAt && inside(letterBox(context(L.doc), L.lettering, L.textAt), p);
       if (there && L.textAt) drag.current = { kind: "move", offset: { x: p.x - L.textAt.x, y: p.y - L.textAt.y }, of: "text" };
-      else setTextAt({ x: Math.round(p.x), y: Math.round(p.y) });
+      else {
+        const at = { x: Math.round(p.x), y: Math.round(p.y) };
+        if (!colourPicked) {
+          const color = readableOn(flat(), letterBox(context(L.doc), L.lettering, at));
+          setLettering((now) => ({ ...now, color }));
+        }
+        setTextAt(at);
+      }
     }
     schedule();
   };
 
   const paintMask = (from: Pt, to: Pt) => {
     const size = live.current.brush.size;
-    for (const [canvas, colour] of [[tint.current, "rgba(255, 40, 90, 0.55)"], [mask.current, "#fff"]] as const) {
+    for (const [canvas, colour] of [[tint.current, "rgb(255, 40, 90)"], [mask.current, "#fff"]] as const) {
       const c = canvas && context(canvas);
       if (!c) continue;
       c.strokeStyle = colour;
@@ -1188,6 +1454,8 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     if (event.key === " ") { space.current = true; event.preventDefault(); return; }
     if (penId && (event.key === "Enter" || event.key === "Escape")) { event.preventDefault(); finishPen(); return; }
     if ((event.key === "Delete" || event.key === "Backspace") && mode === "shapes" && selId) { event.preventDefault(); dropShape(); return; }
+    if (busy) return;
+    if ((event.key === "Delete" || event.key === "Backspace") && mode === "shapes" && picId) { event.preventDefault(); setPics((list) => list.filter((pic) => pic.id !== picId)); setPicId(null); return; }
     if (event.key === "Enter") {
       if (mode === "crop") applyCrop();
       else if (mode === "text") applyText();
@@ -1215,10 +1483,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
 
   const note = (text: string) => <p className="text-xs text-muted-foreground">{text}</p>;
   const slider = (label: string, value: number, min: number, max: number, onChange: (value: number) => void, show?: string) => (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      <span className="flex justify-between"><span>{label}</span><span className="tabular-nums">{show ?? value}</span></span>
-      <input type="range" min={min} max={max} value={value} onChange={(event) => onChange(Number(event.target.value))} className="h-6 w-full accent-[var(--accent-color,#0a84ff)]" />
-    </label>
+    <Slide label={label} value={value} min={min} max={max} onChange={onChange} show={show} />
   );
   const colour = (label: string, value: string, onChange: (value: string) => void) => (
     <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1226,7 +1491,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     </label>
   );
   const chip = (label: string, on: boolean, onClick: () => void) => (
-    <Button key={label} type="button" size="sm" variant={on ? "accent" : "outline"} aria-pressed={on} className="h-9" onClick={onClick}>{label}</Button>
+    <Button key={label} type="button" size="sm" variant={on ? "accent" : "outline"} aria-pressed={on} className="h-10" onClick={onClick}>{label}</Button>
   );
 
   const sides = sidesOf(ext, doc);
@@ -1237,9 +1502,9 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
     setBusy("ai");
     setProblem(null);
     try {
-      const { picture } = await base64Of(mergeShapes());
+      const { picture } = await base64Of(flat());
       const made = await imagesClient.edit("outpaint", picture, { prompt, ...sidesOf(ext, doc) });
-      commit(await canvasFromBase64(made.picture, made.format));
+      commit(await canvasFromBase64(made.picture, made.format), NONE);
     } catch (failure) {
       setProblem(errorText(failure));
     } finally {
@@ -1255,8 +1520,10 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
       case "eraser":
         return <>
           {slider("Size", brush.size, 1, 400, (size) => setBrush({ ...brush, size }), `${brush.size} px`)}
+          {mode === "brush" && !selection && (shapes.length || pics.length) ? note("There are layers above the picture, so a stroke becomes a line layer on top: solid, with no softness.") : <>
           {slider("Softness", Math.round(brush.softness * 100), 0, 100, (v) => setBrush({ ...brush, softness: v / 100 }), `${Math.round(brush.softness * 100)}%`)}
           {slider("Opacity", Math.round(brush.opacity * 100), 5, 100, (v) => setBrush({ ...brush, opacity: v / 100 }), `${Math.round(brush.opacity * 100)}%`)}
+          </>}
           {mode === "brush" ? colour("Colour", brush.color, (value) => setBrush({ ...brush, color: value })) : null}
           {note(mode === "eraser" ? "Rubs the picture out to empty. Save as PNG keeps it empty." : selection ? "Painting stays inside the selection." : "Tip: [ and ] change the size.")}
         </>;
@@ -1264,13 +1531,13 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
         return <>
           {note(selection ? `${selection.width} × ${selection.height} px selected.` : "Drag a box on the picture.")}
           <div className="flex flex-wrap gap-1">
-            <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => setSelection({ x: 0, y: 0, width: doc.width, height: doc.height })}>All</Button>
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!selection} onClick={() => setSelection(null)}>None</Button>
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!selection} onClick={() => selection && commit(cropped(doc, selection))}><Crop aria-hidden="true" />Crop to it</Button>
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!selection} onClick={() => selection && commit(cleared(doc, selection))}>Empty it</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => setSelection({ x: 0, y: 0, width: doc.width, height: doc.height })}>All</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!selection} onClick={() => setSelection(null)}>None</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!selection} onClick={() => selection && commit(cropped(flat(), selection), NONE)}><Crop aria-hidden="true" />Crop to it</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!selection} onClick={() => selection && commit(cleared(flat(), selection), NONE)}>Empty it</Button>
           </div>
           {colour("Fill colour", fill, setFill)}
-          <Button type="button" size="sm" variant="outline" className="h-9" disabled={!selection} onClick={() => commit(filled(doc, selection, fill))}>Fill it</Button>
+          <Button type="button" size="sm" variant="outline" className="h-10" disabled={!selection} onClick={() => commit(filled(flat(), selection, fill), NONE)}>Fill it</Button>
           {note("A selection also limits the brush, and marks the area for Paint and change, Erase and the other AI tools.")}
         </>;
       case "crop":
@@ -1289,23 +1556,29 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           <Textarea rows={2} maxLength={400} value={lettering.text} onChange={(event) => setLettering({ ...lettering, text: event.target.value })} aria-label="Text" />
           {slider("Size", lettering.size, 8, Math.max(200, Math.round(doc.width / 2)), (size) => setLettering({ ...lettering, size }), `${lettering.size} px`)}
           <div className="flex flex-wrap items-center gap-1">
-            {colour("Colour", lettering.color, (value) => setLettering({ ...lettering, color: value }))}
+            {colour("Colour", lettering.color, (value) => { setColourPicked(true); setLettering({ ...lettering, color: value }); })}
             {chip("Bold", lettering.bold, () => setLettering({ ...lettering, bold: !lettering.bold }))}
             {chip("Italic", lettering.italic, () => setLettering({ ...lettering, italic: !lettering.italic }))}
           </div>
           <select aria-label="Font" value={lettering.font} onChange={(event) => setLettering({ ...lettering, font: event.target.value })} className="h-10 rounded-md border bg-background px-2 text-sm" style={{ font: fontOf(lettering, 0.4) }}>
             {FONTS.map((font) => <option key={font} value={font} style={{ fontFamily: font }}>{font.split(",")[0]!.replaceAll("'", "")}</option>)}
           </select>
-          {note(textAt ? "Drag the text to place it." : "Tap the picture where the text goes.")}
+          {note(textAt ? "Drag the text to move it. You can change it again after placing." : "Tap the picture where the text goes.")}
           <div className="flex gap-2">
             <Button type="button" variant="accent" className="h-10" disabled={!textAt || !lettering.text.trim()} onClick={applyText}><Check aria-hidden="true" />Place</Button>
-            <Button type="button" variant="outline" className="h-10" disabled={!textAt} onClick={() => setTextAt(null)}>Cancel</Button>
+            <Button type="button" variant="outline" className="h-10" disabled={!textAt} onClick={() => { setTextAt(null); setTextId(null); }}>Cancel</Button>
           </div>
         </>;
       case "shapes": {
         const sel = shapes.find((item) => item.id === selId);
-        const tools: [ShapeTool, string, typeof Square][] = [["pick", "Pick", MousePointer2], ["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["line", "Line", Minus], ["path", "Pen (curves)", PenTool], ["text", "Text", Type]];
+        const tools: [ShapeTool, string, typeof Square][] = [["pick", "Pick", MousePointer2], ["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["line", "Line", Minus], ["path", "Pen (curves)", PenTool]];
         return <>
+          <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Show">
+            {([["style", "Style"], ["layers", `Layers${shapes.length + pics.length ? ` ${shapes.length + pics.length}` : ""}`], ["tara", "Design"]] as const).map(([id, label]) => (
+              <Button key={id} type="button" size="sm" variant={tab === id ? "outline" : "ghost"} aria-pressed={tab === id} className="h-10" onClick={() => setTab(id)}>{label}</Button>
+            ))}
+          </div>
+          {tab === "style" ? <>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Shape tool">
             {tools.map(([id, label, Icon]) => (
               <Button key={id} type="button" size="icon" variant={shapeTool === id ? "accent" : "outline"} aria-pressed={shapeTool === id} aria-label={label} title={label} className="size-10" onClick={() => setShapeTool(id)}><Icon aria-hidden="true" /></Button>
@@ -1323,32 +1596,53 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
             {slider("Size", sel.fontSize, 8, Math.max(200, Math.round(doc.width / 2)), (value) => edit({ fontSize: value }), `${sel.fontSize} px`)}
             <div className="flex gap-1">{chip("Bold", sel.bold, () => edit({ bold: !sel.bold }))}</div>
           </> : null}
+          {sel?.kind === "text" ? <div className="flex flex-wrap gap-1" role="group" aria-label="Text style">
+            {chip("Italic", sel.italic, () => edit({ italic: !sel.italic }))}
+            {(["left", "center", "right"] as const).map((align) => chip({ left: "Left", center: "Centre", right: "Right" }[align], sel.align === align, () => edit({ align })))}
+          </div> : null}
+          {sel ? <>
+            {slider("Opacity", Math.round(sel.opacity * 100), 0, 100, (value) => edit({ opacity: value / 100 }), `${Math.round(sel.opacity * 100)}%`)}
+            {sel.kind !== "line" ? slider("Turn", Math.round(sel.rotate), -180, 180, (value) => edit({ rotate: value }), `${Math.round(sel.rotate)}°`) : null}
+            <div className="flex flex-wrap items-center gap-1">
+              {chip("Shadow", !!sel.shadow, () => { const u = Math.max(2, Math.round(doc.width / 200)); edit({ shadow: sel.shadow ? null : { x: 0, y: u, blur: u * 3, color: "#00000080" } }); })}
+              {sel.kind !== "line" && sel.kind !== "art" ? chip("Two colours", !!sel.gradient, () => edit({ gradient: sel.gradient ? null : { angle: 90, from: sel.fill ?? "#e5484d", to: "#0a84ff" } })) : null}
+            </div>
+            {sel.gradient ? <>
+              <div className="flex gap-3">
+                {colour("From", sel.gradient.from.slice(0, 7), (from) => edit({ gradient: { ...sel.gradient!, from } }))}
+                {colour("To", sel.gradient.to.slice(0, 7), (to) => edit({ gradient: { ...sel.gradient!, to } }))}
+              </div>
+              {slider("Direction", Math.round(sel.gradient.angle), 0, 360, (angle) => edit({ gradient: { ...sel.gradient!, angle } }), `${Math.round(sel.gradient.angle)}°`)}
+            </> : null}
+          </> : null}
           <div className="flex flex-wrap gap-1">
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!sel} onClick={() => reorder(1)}>Forward</Button>
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!sel} onClick={() => reorder(-1)}>Back</Button>
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!sel} onClick={() => dropShape()}><Trash2 aria-hidden="true" />Delete</Button>
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={!shapes.length && !pics.length} onClick={() => mergeShapes()}>Paint into picture</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel || sel.kind === "art"} onClick={duplicate}>Duplicate</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel} onClick={() => reorder(1)}>Forward</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel} onClick={() => reorder(-1)}>Back</Button>
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel} onClick={() => dropShape()}><Trash2 aria-hidden="true" />Delete</Button>
           </div>
           {(() => {
             const chosen = pics.find((item) => item.id === picId);
             if (!chosen) return null;
             return (
               <div className="flex flex-col gap-2 rounded-md border border-primary p-2">
-                <span className="truncate text-xs font-medium">Picture: {chosen.label}</span>
+                <span className="truncate text-xs font-medium">{chosen.text ? "Text" : "Picture"}: {chosen.label}</span>
                 <div className="flex flex-wrap gap-1">
-                  <Button type="button" size="sm" variant="accent" className="h-9" disabled={busy === "ai"} onClick={() => void pictureAi(chosen.id)}>Remove background</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => pictureClear(chosen.id, 40)}>Clear plain edges (free)</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => resizePic(chosen.id, 1.15)}>Bigger</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => resizePic(chosen.id, 1 / 1.15)}>Smaller</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => flipPic(chosen.id)}>Flip</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-9" onClick={() => { setPics((list) => list.filter((pic) => pic.id !== chosen.id)); setPicId(null); }}><Trash2 aria-hidden="true" />Delete</Button>
+                  {chosen.text ? <Button type="button" size="sm" variant="accent" className="h-10" onClick={() => editText(chosen)}><Type aria-hidden="true" />Edit text</Button> : <>
+                  <Button type="button" size="sm" variant="accent" className="h-10" disabled={busy === "ai"} onClick={() => void pictureAi(chosen.id)}><Sparkles aria-hidden="true" />Remove background</Button>
+                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => pictureClear(chosen.id, 40)}>Clear plain edges (free)</Button>
+                  </>}
+                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => resizePic(chosen.id, 1.15)}>Bigger</Button>
+                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => resizePic(chosen.id, 1 / 1.15)}>Smaller</Button>
+                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => flipPic(chosen.id)}>Flip</Button>
+                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => { setPics((list) => list.filter((pic) => pic.id !== chosen.id)); setPicId(null); }}><Trash2 aria-hidden="true" />Delete</Button>
                 </div>
-                {note("Drag it on the picture to move it. Remove background asks the core and spends a little credit.")}
+                {note(chosen.text ? "Drag it on the picture to move it." : "Drag it on the picture to move it. Remove background uses your credit.")}
               </div>
             );
           })()}
-          <div className="flex flex-col gap-1 border-t pt-2">
-            <span className="text-xs font-medium">Layers{shapes.length ? ` (${shapes.length})` : ""}</span>
+          </> : null}
+          {tab === "layers" ? <div className="flex flex-col gap-1">
             <label className="inline-flex h-10 w-fit cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
               <ImagePlus aria-hidden="true" className="size-4" />Add a picture
               <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => {
@@ -1371,7 +1665,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
               <ul className="flex flex-col gap-1" aria-label="Pictures above the photo">
                 {[...pics].reverse().map((item) => (
                   <li key={item.id} className="flex items-center gap-1 rounded-md border pl-2">
-                    <button type="button" className={`min-h-10 flex-1 truncate text-left text-sm ${item.id === picId ? "font-medium text-primary" : ""}`} aria-pressed={item.id === picId} onClick={() => { setShapeTool("pick"); setSelId(null); setPicId(item.id); }}>Picture: {item.label}</button>
+                    <button type="button" className={`min-h-10 flex-1 truncate text-left text-sm ${item.id === picId ? "font-medium text-primary" : ""}`} aria-pressed={item.id === picId} onClick={() => { setShapeTool("pick"); setSelId(null); setPicId(item.id); }}>{item.text ? "Text" : "Picture"}: {item.label}</button>
                     <Button type="button" size="sm" variant="ghost" className="h-10" onClick={() => setPics((list) => list.map((pic) => (pic.id === item.id ? { ...pic, visible: !pic.visible } : pic)))}>{item.visible ? "Hide" : "Show"}</Button>
                     <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Delete picture layer" onClick={() => setPics((list) => list.filter((pic) => pic.id !== item.id))}><Trash2 aria-hidden="true" /></Button>
                   </li>
@@ -1379,11 +1673,11 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
               </ul>
             ) : null}
             {shapes.length ? (
-              <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto" aria-label="Layers, top first">
+              <ul className="flex flex-col gap-1" aria-label="Layers, top first">
                 {[...shapes].reverse().map((item, row, all) => (
                   <li key={item.id} className={`flex items-center gap-1 rounded-md border pl-2 ${item.id === selId ? "border-primary bg-accent/40" : ""}`}>
                     <button type="button" className="min-h-10 flex-1 truncate text-left text-sm" aria-pressed={item.id === selId} onClick={() => { setShapeTool("pick"); setSelId(item.id); }}>
-                      {item.kind === "text" ? `Text: ${item.text.slice(0, 24) || "(empty)"}` : { rect: "Rectangle", ellipse: "Ellipse", line: "Line", path: "Path" }[item.kind]}
+                      {item.kind === "text" ? `Text: ${item.text.slice(0, 24) || "(empty)"}` : { rect: "Rectangle", ellipse: "Ellipse", line: "Line", path: "Path", art: "Group or picture" }[item.kind]}
                     </button>
                     <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Move up" disabled={row === 0} onClick={() => reorder(1, item.id)}><ArrowUp aria-hidden="true" /></Button>
                     <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Move down" disabled={row === all.length - 1} onClick={() => reorder(-1, item.id)}><ArrowDown aria-hidden="true" /></Button>
@@ -1391,24 +1685,19 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
                   </li>
                 ))}
               </ul>
-            ) : note("Shapes you or Tara draw show here, top first.")}
-          </div>
-          <div className="flex flex-col gap-2 border-t pt-2">
+            ) : pics.length ? null : note("Shapes, text and pictures you or Tara add show here, top first.")}
+            <Button type="button" variant="outline" className="h-10 w-fit" disabled={!shapes.length && !pics.length} onClick={() => mergeShapes()}>Merge into picture</Button>
+          </div> : null}
+          {tab === "tara" ? <div className="flex flex-col gap-2">
             <span className="text-xs font-medium">Design file</span>
             <Input value={designName} maxLength={60} onChange={(event) => setDesignName(event.target.value)} placeholder="Name (letters, digits, - _)" aria-label="Design name" className="h-10" />
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="accent" className="h-10" disabled={designBusy || !designName.trim()} onClick={() => void saveDesign()}><Save aria-hidden="true" />Save design</Button>
               <Button type="button" variant="outline" className="h-10" disabled={designBusy} onClick={() => void loadDesigns()}><FolderOpen aria-hidden="true" />Open…</Button>
             </div>
-            {designs ? (designs.length ? <div className="flex flex-wrap gap-1">{designs.map((item) => <Button key={item.name} type="button" size="sm" variant="outline" className="h-9" onClick={() => void openDesign(item.name)}>{item.name}</Button>)}</div> : note("No designs yet."))  : null}
-            <div className="flex flex-col gap-2 rounded-md border p-2">
-              <span className="text-xs font-medium">Live with Tara</span>
-              {note(liveName ? `"${liveName}" is live: what you draw is saved as you go, and what Tara draws appears here at once.` : "Tara sees this picture and draws on it live, here.")}
-              <Textarea rows={2} maxLength={500} value={asking} onChange={(event) => setAsking(event.target.value)} placeholder="e.g. add a star in the top-right corner" aria-label="Ask Tara to draw on this picture" />
-              <Button type="button" variant="outline" className="h-10" disabled={!asking.trim() || designBusy} onClick={() => void askTara()}><Sparkles aria-hidden="true" />Show Tara and ask</Button>
-            </div>
-            {designNote ? note(designNote) : note("Saves the shapes (not the photo) as a design Tara can read and change. Free; nothing is charged.")}
-          </div>
+            {designs ? (designs.length ? <div className="flex flex-wrap gap-1">{designs.map((item) => <Button key={item.name} type="button" size="sm" variant="outline" className="h-10" onClick={() => void openDesign(item.name)}>{item.name}</Button>)}</div> : note("No designs yet."))  : null}
+            {note("Saves the shapes (not the photo) as a design Tara can read and change. Free; nothing is charged.")}
+          </div> : null}
         </>;
       }
       case "extend":
@@ -1433,13 +1722,13 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           {note("Fill with AI uses your credit. The rest is free.")}
         </>;
       case "shrink": {
-        const small = (scale: number) => commit(scaled(mergeShapes(), scale));
+        const small = (scale: number) => commit(scaled(flat(), scale), NONE);
         const fits = scaleFor(doc.width, doc.height, 1_000_000);
         return <>
           {note(`Now ${doc.width} × ${doc.height} px (${(doc.width * doc.height / 1_000_000).toFixed(1)} megapixels). Free, in your browser.`)}
           <div className="flex flex-wrap gap-1" role="group" aria-label="Shrink to">
-            {[0.75, 0.5, 0.25].map((scale) => <Button key={scale} type="button" size="sm" variant="outline" className="h-9" disabled={Math.min(doc.width, doc.height) * scale < 1} onClick={() => small(scale)}>{Math.round(scale * 100)}%</Button>)}
-            <Button type="button" size="sm" variant="outline" className="h-9" disabled={fits >= 1} onClick={() => small(fits)}>Fit Upscale (1 MP)</Button>
+            {[0.75, 0.5, 0.25].map((scale) => <Button key={scale} type="button" size="sm" variant="outline" className="h-10" disabled={Math.min(doc.width, doc.height) * scale < 1} onClick={() => small(scale)}>{Math.round(scale * 100)}%</Button>)}
+            <Button type="button" size="sm" variant="outline" className="h-10" disabled={fits >= 1} onClick={() => small(fits)}>Fit Upscale (1 MP)</Button>
           </div>
           {note(fits >= 1 ? "This picture is small enough for Upscale." : `Upscale takes about 1 megapixel at most. Fit Upscale makes this ${Math.round(doc.width * fits)} × ${Math.round(doc.height * fits)} px.`)}
           {note("Shapes and picture layers are painted into the picture first. Shrinking loses detail; Undo brings it back.")}
@@ -1454,45 +1743,30 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
               {pics.map((item) => chip(`Picture: ${item.label.slice(0, 14)}`, picId === item.id, () => setPicId(item.id)))}
             </div>
             {note(picId ? "Only that picture layer changes." : selection ? `Only the ${selection.width} × ${selection.height} px you selected changes. Drag again to choose another area.` : "Drag a box on the picture to change only that part, or pick a picture layer.")}
-            {selection && !picId ? <Button type="button" size="sm" variant="outline" className="h-9 w-fit" onClick={() => setSelection(null)}>Deselect</Button> : null}
+            {selection && !picId ? <Button type="button" size="sm" variant="outline" className="h-10 w-fit" onClick={() => setSelection(null)}>Deselect</Button> : null}
           </div>
-          {filters() ? <>
-            {slider("Brightness", adjust.brightness, -100, 100, (v) => setAdjust({ ...adjust, brightness: v }))}
-            {slider("Contrast", adjust.contrast, -100, 100, (v) => setAdjust({ ...adjust, contrast: v }))}
-            {slider("Saturation", adjust.saturation, -100, 100, (v) => setAdjust({ ...adjust, saturation: v }))}
-            {slider("Hue", adjust.hue, -180, 180, (v) => setAdjust({ ...adjust, hue: v }), `${adjust.hue}°`)}
-            {slider("Blur", adjust.blur, 0, 20, (v) => setAdjust({ ...adjust, blur: v }), `${adjust.blur} px`)}
-            <div className="flex flex-wrap gap-1">
-              {chip("Black and white", adjust.grayscale === 100, () => setAdjust({ ...adjust, grayscale: adjust.grayscale ? 0 : 100 }))}
-              {chip("Sepia", adjust.sepia === 100, () => setAdjust({ ...adjust, sepia: adjust.sepia ? 0 : 100 }))}
-            </div>
-          </> : note("This browser cannot preview colour changes. Turn, flip and sharpen still work.")}
-          {slider("Sharpen", sharp, 0, 100, setSharp, `${sharp}%`)}
-          <div className="flex gap-2">
-            <Button type="button" variant="accent" className="h-10" disabled={!changed(adjust) && !sharp} onClick={applyAdjust}><Check aria-hidden="true" />Apply</Button>
-            <Button type="button" variant="outline" className="h-10" disabled={!changed(adjust) && !sharp} onClick={() => { setAdjust(NEUTRAL); setSharp(0); }}>Reset</Button>
-          </div>
+          <LookPanel look={adjust} onLook={setAdjust} onApply={applyAdjust} />
           <div className="flex flex-wrap gap-1" role="group" aria-label="Turn and flip">
-            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Turn left" onClick={() => commit(rotated(doc, 3))}><RotateCcw aria-hidden="true" /></Button>
-            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Turn right" onClick={() => commit(rotated(doc, 1))}><RotateCw aria-hidden="true" /></Button>
-            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Flip left to right" onClick={() => commit(flipped(doc, "x"))}><FlipHorizontal2 aria-hidden="true" /></Button>
-            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Flip top to bottom" onClick={() => commit(flipped(doc, "y"))}><FlipVertical2 aria-hidden="true" /></Button>
+            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Turn left" onClick={() => commit(rotated(flat(), 3), NONE)}><RotateCcw aria-hidden="true" /></Button>
+            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Turn right" onClick={() => commit(rotated(flat(), 1), NONE)}><RotateCw aria-hidden="true" /></Button>
+            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Flip left to right" onClick={() => commit(flipped(flat(), "x"), NONE)}><FlipHorizontal2 aria-hidden="true" /></Button>
+            <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Flip top to bottom" onClick={() => commit(flipped(flat(), "y"), NONE)}><FlipVertical2 aria-hidden="true" /></Button>
           </div>
         </>;
       case "ai":
         return <>
           <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="AI tool">
-            {AI.map((item) => <Button key={item.id} type="button" size="sm" variant={item.id === ai ? "accent" : "outline"} role="radio" aria-checked={item.id === ai} className="h-9" onClick={() => setAi(item.id)}>{item.label}</Button>)}
+            {AI.map((item) => <Button key={item.id} type="button" size="sm" variant={item.id === ai ? "accent" : "outline"} role="radio" aria-checked={item.id === ai} className="h-10" onClick={() => setAi(item.id)}>{item.label}</Button>)}
           </div>
           {note(spec.hint)}
           {spec.mask ? <>
             {slider("Pencil size", brush.size, 4, 300, (size) => setBrush({ ...brush, size }), `${brush.size} px`)}
-            <Button type="button" size="sm" variant="ghost" className="h-9 self-start" disabled={!painted} onClick={unpaint}><Eraser aria-hidden="true" />Clear painting</Button>
+            <Button type="button" size="sm" variant="ghost" className="h-10 self-start" disabled={!painted} onClick={unpaint}><Eraser aria-hidden="true" />Clear painting</Button>
           </> : null}
           {spec.find ? <Input value={find} maxLength={200} onChange={(event) => setFind(event.target.value)} placeholder={spec.find} aria-label={spec.find} className="h-10" /> : null}
           {spec.prompt ? <Textarea rows={2} maxLength={2000} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Say it in a sentence" aria-label="What to do" /> : null}
           <Button type="button" variant="accent" className="h-10" disabled={!aiReady} onClick={() => void runAi()}><Sparkles aria-hidden="true" />{busy === "ai" ? "Working…" : `Apply: ${spec.label}`}</Button>
-          {note("Uses your credit each time. Everything else in this editor is free.")}
+          {note("Uses your credit each time. Your own drawing, the photo sliders and PNG, JPEG and PDF export are free.")}
         </>;
     }
   })();
@@ -1510,14 +1784,32 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   >
     <AppBar slot={bar} crumbs={[{ label: "Images" }]} menu={[
       { label: "Start from another picture…", icon: ImagePlus, onSelect: onOpen },
-      { label: "Download as PNG", icon: Download, onSelect: () => void download() },
-      { label: "Close and start a new picture", icon: Undo2, onSelect: onExit, separated: true },
     ]} />
+    <div className="flex shrink-0 flex-wrap items-center gap-1 border-b p-1">
+      <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled={!canUndo || busy !== null} onClick={() => void travel(-1)}><Undo2 aria-hidden="true" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)" disabled={!canRedo || busy !== null} onClick={() => void travel(1)}><Redo2 aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" className="h-10 px-2" title="Close this and start a new picture" disabled={busy !== null} onClick={onExit}><Plus aria-hidden="true" />New</Button>
+      <span className="hidden min-w-0 flex-1 truncate px-2 text-right text-xs text-muted-foreground @md:block" aria-live="polite">{saved ? `In ${saved.space} as ${saved.saved}${savedAs?.jpeg ? " (JPEG: the PNG was over 8 MB)" : ""}` : unsaved ? "Not saved" : ""}</span>
+      <Button type="button" variant="outline" className="ml-auto h-10 @md:ml-0" disabled={busy !== null || saved !== null} title="Keep it in your Spaces" onClick={() => void save()}>{saved ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />}{busy === "keep" ? "Saving…" : saved ? "Saved" : "Save"}</Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button type="button" variant="accent" className="h-10" disabled={busy !== null} />}><Download aria-hidden="true" />{busy === "export" ? "Exporting…" : "Export"}</DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-56">
+          <DropdownMenuItem className="min-h-10" onClick={() => void download("png")}>PNG, best quality</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-10" onClick={() => void download("jpg")}>JPEG, smaller file</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-10" onClick={() => void download("pdf")}>PDF, for print</DropdownMenuItem>
+          {shapes.length && !pics.length ? <>
+            <DropdownMenuItem className="min-h-10" onClick={() => void download("svg")}>SVG, sharp at any size ($0.005)</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-10" onClick={() => void download("vector")}>PDF, sharp at any size ($0.005)</DropdownMenuItem>
+          </> : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+    {problem ? <div role="alert" className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 py-1 pl-3 pr-1 text-sm text-destructive"><p className="min-w-0 flex-1">{problem}</p><Button type="button" variant="ghost" className="h-10" onClick={() => setProblem(null)}>Dismiss</Button></div> : null}
     <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
-      <div className="flex shrink-0 gap-1 overflow-x-auto border-b p-1 @2xl:flex-col @2xl:overflow-y-auto @2xl:overflow-x-visible @2xl:border-r @2xl:border-b-0" role="toolbar" aria-label="Tools" aria-orientation="horizontal">
+      <div inert={busy === "ai"} className="flex shrink-0 gap-0.5 overflow-x-auto border-b p-1 [scrollbar-width:none] @2xl:w-[4.5rem] @2xl:flex-col @2xl:overflow-x-visible @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0" role="toolbar" aria-label="Tools">
         {TOOL_LIST.map((tool) => (
-          <Button key={tool.id} type="button" size="icon" variant={tool.id === mode ? "accent" : "ghost"} aria-pressed={tool.id === mode} aria-label={`${tool.label} (${tool.key})`} title={`${tool.label} (${tool.key})`} className="size-10 shrink-0" onClick={() => choose(tool.id)}>
-            <tool.icon aria-hidden="true" />
+          <Button key={tool.id} type="button" variant={tool.id === mode ? "accent" : "ghost"} aria-pressed={tool.id === mode} title={`${tool.label} (${tool.key})`} className="h-12 min-w-14 shrink-0 flex-col gap-0.5 px-1 text-[11px] font-normal" onClick={() => choose(tool.id)}>
+            <tool.icon aria-hidden="true" />{tool.label}
           </Button>
         ))}
       </div>
@@ -1534,11 +1826,6 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           onPointerLeave={() => { hover.current = null; schedule(); }}
         />
         <div className="pointer-events-none absolute inset-x-1 top-1 flex items-start justify-between">
-          <div className="pointer-events-auto flex gap-1 rounded-lg border bg-background/90 p-0.5 shadow-sm backdrop-blur">
-            <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Undo (Ctrl+Z)" disabled={!canUndo || busy !== null} onClick={() => void travel(-1)}><Undo2 aria-hidden="true" /></Button>
-            <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Redo (Ctrl+Y)" disabled={!canRedo || busy !== null} onClick={() => void travel(1)}><Redo2 aria-hidden="true" /></Button>
-            <Button type="button" size="sm" variant="ghost" className="h-10 gap-1 px-2" aria-label="Close this and start a new picture" title="Close this and start a new picture" onClick={async () => { if (await confirmAction({ title: "Start a new picture?", description: "This picture closes. Anything not saved is lost.", confirm: "Start new", destructive: true })) onExit(); }}><Plus aria-hidden="true" />New</Button>
-          </div>
           {selection ? <span className="pointer-events-auto flex items-center gap-1 rounded-md border bg-background/90 py-0.5 pl-2 pr-0.5 text-xs tabular-nums shadow-sm backdrop-blur">
             Selection {selection.width} × {selection.height}
             <button type="button" className="grid size-8 place-items-center rounded hover:bg-muted" aria-label="Clear selection" onClick={() => setSelection(null)}>✕</button>
@@ -1551,25 +1838,27 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
           <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Zoom in" onClick={() => nudge(1.25)}><Plus aria-hidden="true" /></Button>
           <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Fit to window (0)" onClick={() => { moved.current = false; fit(doc); }}><Maximize2 aria-hidden="true" /></Button>
         </div>
+        {did ? <div key={did.n} role="status" className="pointer-events-none absolute inset-x-2 top-11 flex justify-center">
+          <span className="flex max-w-full items-start gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm shadow-md animate-in fade-in slide-in-from-top-2"><Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" /><span className="min-w-0 break-words"><span className="font-medium">Tara:</span> {did.text}</span></span>
+        </div> : null}
         {busy === "ai" ? <div className="absolute inset-0 grid place-items-center bg-background/50 text-sm backdrop-blur-[1px]" role="status">Working on it…</div> : null}
       </div>
-      <ScrollArea className="max-h-[42%] shrink-0 border-t @2xl:max-h-none @2xl:w-72 @2xl:border-t-0 @2xl:border-l">
+      <div inert={busy === "ai"} className="flex h-[38%] shrink-0 flex-col border-t @2xl:h-auto @2xl:w-72 @2xl:border-t-0 @2xl:border-l">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-3 p-3">
           <h2 className="text-sm font-medium">{TOOL_LIST.find((tool) => tool.id === mode)!.label}</h2>
           {panel}
-          {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
-          <div className="mt-1 flex flex-col gap-2 border-t pt-3">
-            {saved
-              ? <p className="flex items-center gap-1 text-sm"><Check className="size-4 shrink-0" aria-hidden="true" />Saved to {saved.space} as {saved.saved}.</p>
-              : <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" className="h-10" disabled={busy !== null} onClick={() => void save()}>{busy === "keep" ? "Saving…" : "Save to my Spaces"}</Button>
-                <Button type="button" variant="ghost" size="icon" className="size-10" aria-label="Download as PNG" onClick={() => void download()}><Download aria-hidden="true" /></Button>
-              </div>}
-            <span className="text-xs text-muted-foreground">{edits > 0 && !saved ? `${edits} change${edits > 1 ? "s" : ""}, not saved yet.` : saved ? "" : "Not saved yet."}</span>
-          </div>
         </div>
       </ScrollArea>
+      </div>
     </div>
+    <form className="flex shrink-0 flex-col gap-1 border-t p-2" onSubmit={(event) => { event.preventDefault(); void askTara(); }}>
+      <div className="flex items-center gap-2">
+        <Input value={asking} maxLength={500} onChange={(event) => setAsking(event.target.value)} placeholder="Tell Tara what to change: warmer, lift the shadows, add a title…" aria-label="Tell Tara what to change" className="h-10 min-w-0 flex-1" />
+        <Button type="submit" variant="accent" className="h-10" disabled={!asking.trim() || designBusy || busy !== null}><Sparkles aria-hidden="true" />Ask Tara</Button>
+      </div>
+      {designNote || liveName ? <p className="truncate px-1 text-xs text-muted-foreground" role="status">{designNote ?? `Live: you and Tara both draw in "${liveName}", saved as you go.`}</p> : null}
+    </form>
   </section>;
 }
 

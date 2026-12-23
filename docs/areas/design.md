@@ -1,0 +1,26 @@
+# Design
+
+`/v1/apps/design` (`crates/design`); signed in, or a Gateway key naming `orbits.apps.design` (`PAID_APPS`). The engine is
+**pentool 1.0** (`crates/pentool`): a library inside the core, with no program to install and no files, network or
+processes of its own. What Tara reads about its operations is `crates/pentool/GUIDE.md`; change both together.
+
+- **One file format:** JSON, `"format":"pentool","version":4`, no reader for older files. `revision` goes up by one with
+  each write (undo too). Designs are kept in `tara-files` under the person's account (`designs/<name>.pen`, the one before
+  as `.before.pen` for `undo_design`).
+- **Operations** (`crates/pentool/src/ops.rs`): put-shape, put-path, put-text, put-image, put-svg, set, move, place, rotate,
+  flip, order, delete, duplicate, rename, arrange, align, groups, set-style, set-canvas, pages and layers. All or none are
+  done; an unknown key is refused, and so is anything naming a file or a link. Text `y` is the first line's baseline.
+- **Two at once:** a write is compare-and-swap (`Files::swap`) and is applied again to what the other side saved, up to 8
+  times, so Tara and the person can edit one design together. `GET /v1/designs/{name}/events` (session only) pushes
+  `changed` with the new revision; it needs a direct Postgres connection (LISTEN).
+- `read_design` with `full` also gives `parts`: each object as SVG with its box, which the editor paints for whatever a
+  browser canvas cannot draw the same.
+- `create_design` takes first operations, so describing a design makes, saves and opens it in one step.
+- **Money:** reading and editing are free. `render_design` and `export_design` (PNG, JPG, WebP, SVG, PDF) cost 5 units, held
+  first and given back if nothing was drawn. `delete_design` asks first. Designs are never logged.
+- **Limits:** 100 designs, 4096 px canvas, 200 operations and 500,000 bytes an edit; drawing is 2 at once, 20 s each.
+- Fonts in the engine: Atkinson Hyperlegible, Noto Sans Myanmar, Noto Sans Thai. Words in SVG are saved as outlines, so
+  they look the same anywhere but make the file larger.
+
+Gaps: no CLI or desktop screen; no reusable components, layout that reflows, or clickable prototypes; no import of PSD,
+Figma or PDF; a rendered picture goes through the model's context when Tara asks for one.

@@ -37,24 +37,23 @@ struct Images {
     gateway: Arc<Gateway>,
     spaces: Spaces,
     db: PgPool,
-    /// The `pentool` program (PENTOOL_BIN) for `/v1/images/pen`; without it that route answers 503.
-    pen: Option<std::path::PathBuf>,
-    slots: Arc<tokio::sync::Semaphore>,
-    /// Design changes announced in Postgres, `(account, name)`, one listener per core copy.
-    changes: tokio::sync::broadcast::Sender<(Uuid, String)>,
+    /// Design changes announced in Postgres, `(account, name, revision)`, one listener per core copy.
+    changes: tokio::sync::broadcast::Sender<(Uuid, String, u64)>,
 }
 
 /// Listens for design changes and fans them out in memory; reconnects if the connection drops.
-async fn listen(db: PgPool, out: tokio::sync::broadcast::Sender<(Uuid, String)>) {
+async fn listen(db: PgPool, out: tokio::sync::broadcast::Sender<(Uuid, String, u64)>) {
     loop {
         match sqlx::postgres::PgListener::connect_with(&db).await {
             Ok(mut listener) => {
                 if listener.listen(tara_design::CHANNEL).await.is_ok() {
                     while let Ok(note) = listener.recv().await {
-                        if let Some((account, name)) = note.payload().split_once('|')
+                        let mut said = note.payload().split('|');
+                        if let (Some(account), Some(name)) = (said.next(), said.next())
                             && let Ok(account) = account.parse::<Uuid>()
                         {
-                            let _ = out.send((account, name.to_owned()));
+                            let revision = said.next().and_then(|revision| revision.parse().ok()).unwrap_or(0);
+                            let _ = out.send((account, name.to_owned(), revision));
                         }
                     }
                 }
@@ -66,7 +65,8 @@ async fn listen(db: PgPool, out: tokio::sync::broadcast::Sender<(Uuid, String)>)
 }
 
 /// `GET /v1/designs/{name}/events`: a server-sent event `changed` each time the signed-in person's design is
-/// written (by Tara or by the editor). It carries nothing but the name; the screen then reads the design.
+/// written (by Tara or by the editor). It carries only the
+/// revision (0 when unknown), so a screen that already has it need not read the design again.
 async fn design_events(State(images): State<Images>, headers: HeaderMap, Path(name): Path<String>) -> Result<impl IntoResponse> {
     let user = images.auth.session(&headers).await?;
     tara_design::name_ok(&name)?;
@@ -75,14 +75,14 @@ async fn design_events(State(images): State<Images>, headers: HeaderMap, Path(na
     let stream = futures_util::stream::unfold((rx, name), move |(mut rx, name)| async move {
         loop {
             match rx.recv().await {
-                Ok((who, changed)) if who == account && changed == name => {
-                    let event = Event::default().event("changed").data(name.clone());
+                Ok((who, changed, revision)) if who == account && changed == name => {
+                    let event = Event::default().event("changed").data(revision.to_string());
                     return Some((Ok::<_, std::convert::Infallible>(event), (rx, name)));
                 }
                 Ok(_) => {}
                 // Missed some: say it changed, the screen reads the latest.
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    let event = Event::default().event("changed").data(name.clone());
+                    let event = Event::default().event("changed").data("0");
                     return Some((Ok(event), (rx, name)));
                 }
                 Err(_) => return None,
@@ -110,8 +110,6 @@ pub fn router(auth: Auth, gateway: Arc<Gateway>, spaces: Spaces, db: PgPool) -> 
             gateway,
             spaces,
             db,
-            pen: std::env::var("PENTOOL_BIN").ok().filter(|path| !path.trim().is_empty()).map(Into::into),
-            slots: Arc::new(tokio::sync::Semaphore::new(tara_design::AT_ONCE)),
             changes,
         })
 }
@@ -318,41 +316,12 @@ struct Pen {
     steps: Vec<tara_design::Step>,
 }
 
-/// Fixed edits (crop, rotate, colour, blur, sharpen, text) done by the `pentool` program in a scratch folder that is
-/// deleted after. No model, no credit; the same steps on the same picture give the same bytes. Signed-in session only.
+/// Fixed edits (crop, rotate, colour, blur, sharpen, text) done in the core (`tara_design`). No model, no credit; the same steps on the same picture give the same bytes. Signed-in session only.
 /// The result is kept for abuse review like every other picture.
 async fn pen(State(images): State<Images>, headers: HeaderMap, Json(input): Json<Pen>) -> Result<Json<Value>> {
     let user = images.auth.session(&headers).await?;
-    let Some(binary) = images.pen.clone() else {
-        return Err(Error(StatusCode::SERVICE_UNAVAILABLE, "Picture tools are not set up on this server".into()));
-    };
     let source = decoded(&input.image, "The picture")?;
-    let kind = if source.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        "jpg"
-    } else if is_png(&source) {
-        "png"
-    } else if source.len() > 12 && &source[..4] == b"RIFF" && &source[8..12] == b"WEBP" {
-        "webp"
-    } else {
-        return Err(bad("That is not a JPEG, PNG or WebP picture"));
-    };
-    if input.steps.is_empty() || input.steps.len() > tara_design::MAX_STEPS {
-        return Err(bad(&format!("Send 1 to {} steps", tara_design::MAX_STEPS)));
-    }
-    let _slot = images
-        .slots
-        .try_acquire()
-        .map_err(|_| Error(StatusCode::TOO_MANY_REQUESTS, "Picture tools are busy. Try again in a moment.".into()))?;
-    let done = tara_design::edit_photo(&binary, &source, kind, &input.steps)
-        .await
-        .map_err(|failure| match failure {
-            tara_design::Failure::Theirs(said) => bad(&format!("The picture tool could not do that: {said}")),
-            tara_design::Failure::Late => Error(StatusCode::GATEWAY_TIMEOUT, "That took too long".into()),
-            tara_design::Failure::Ours(error) => {
-                tracing::error!(%error, "picture tool failed");
-                Error(StatusCode::BAD_GATEWAY, "The picture tool is unavailable right now".into())
-            }
-        })?;
+    let done = tara_design::edit_photo(source.clone(), input.steps).await?;
     use base64::Engine;
     let data = base64::engine::general_purpose::STANDARD.encode(&done);
     let record = Record {

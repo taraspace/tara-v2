@@ -6,12 +6,13 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.22"
-futures-util.workspace = true
+pentool.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tara-db.workspace = true
 tara-files.workspace = true
+tara-spaces.workspace = true
 tara-wallet.workspace = true
 tokio.workspace = true
 tracing.workspace = true

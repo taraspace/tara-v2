@@ -37,7 +37,7 @@ workflow. GitHub never shows a value again, only lets it be replaced, and masks 
 - **Change or add one:** `gh secret set NAME --env beta -R taraspace/tara-v2` (it reads the value from the prompt or
   stdin), or the web page; then run the Deploy workflow. Non-secret ones are variables: `gh variable set ... --env beta`.
 - **Turn a feature off:** delete its secret and deploy.
-- `PENTOOL_BIN=/usr/local/bin/pentool` is set inside the core image; `deploy/core.Dockerfile` builds pentool from `pentool/` (the published Linux release needs a newer glibc than bookworm) and the deploy workflow runs a small pentool create/export check in the live core container.
+- Designs are drawn inside the core (`crates/pentool`); the image only adds fonts for them.
 - `BACKUP_*` secrets go to `backup.env`, which only `backup.sh` reads; the app never holds the backup key.
 - A value with a newline or a single quote is refused by the deploy (write it on one line).
 - Variables now: `DOMAIN=taraspace.space`, `HQ_ORIGIN=https://hq.taraspace.space`, `SERVERS_ENV=beta` (a name
@@ -64,7 +64,7 @@ merge. Then, without anyone touching the server:
 
 1. CI runs on `main` (`ci.yml`, every job within 2 minutes). **If it fails, nothing deploys.**
 2. When it passes, `.github/workflows/deploy.yml` compares the commit with the last one that deployed and builds
-   only the images whose code changed (`apps/web/` only: the web image; `crates/`, `services/core/` or `pentool/`: core; `packages/` or
+   only the images whose code changed (`apps/web/` only: the web image; `crates/`, `services/core/`: core; `packages/` or
    `bun.lock`: web and API). Unchanged images are the last ones, tagged again in seconds. A change to docs alone
    deploys nothing. Images go to GitHub's registry, private to the repo: `ghcr.io/taraspace/tara-v2/{core,api,web}`,
    tagged with the commit and `beta`; builds are cached in GitHub Actions.

@@ -6,8 +6,6 @@
 **/.output
 target
 apps/desktop/src-tauri/target
-pentool/target
-pentool/fuzz/target
 **/.env
 **/.env.*
 !**/.env.example
