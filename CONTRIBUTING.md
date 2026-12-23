@@ -38,7 +38,7 @@ bun run build
 ```
 
 The Rust money, gateway and chat tests need `TEST_DATABASE_URL` pointing at an empty throwaway Postgres (and `TEST_REDIS_URL` for
-chat). Never point them at a database you care about. CI must finish within 5 minutes, so do not add slow steps.
+chat). Never point them at a database you care about. CI must finish within 5 minutes (10 for the Rust jobs when their cache is cold), so do not add slow steps.
 
 ## Making a pull request
 
