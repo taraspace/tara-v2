@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::{App, observe::Outcome};
 
 const SEARCH: &str = "web_search";
-const SEARCH_RESULTS: usize = 8;
+const SEARCH_RESULTS: usize = 5;
 const SNIPPET_CHARS: usize = 800;
 
 /// How Tara works across apps. The tools say what each can do; this says how to string them together.
