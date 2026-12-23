@@ -3,3 +3,7 @@
 
 # Shell scripts run on Linux servers.
 *.sh text eol=lf
+
+# Migrations are checksummed byte for byte (sqlx records each file's hash in the database). A checkout that turns
+# LF into CRLF (Windows) changes the hash and every other machine then refuses to start: always LF, everywhere.
+*.sql text eol=lf
