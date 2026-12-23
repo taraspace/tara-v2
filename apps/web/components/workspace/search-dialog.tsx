@@ -53,8 +53,15 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const openChat = (id: string) => {
+  const closeSearch = () => {
     setOpen(false);
+    setQuery("");
+    setActive(-1);
+    setFound({ query: "", chats: [] });
+  };
+
+  const openChat = (id: string) => {
+    closeSearch();
     onNavigate();
     router.push(`/chat/${id}`);
   };
@@ -78,10 +85,14 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
     <Button type="button" variant="ghost" size="icon-sm" className="rounded-lg [&_svg]:size-3.5" aria-label="Search" title="Search (Ctrl/Cmd+K)" onClick={() => setOpen(true)}>
       <Search className="size-3.5" aria-hidden="true" />
     </Button>
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => {
+      setOpen(next);
+      // A closed search starts empty the next time, so an old query never greets the person.
+      if (!next) { setQuery(""); setActive(-1); setFound({ query: "", chats: [] }); }
+    }}>
       <DialogContent className="top-[12vh] max-h-[76vh] translate-y-0 flex-col gap-0 overflow-hidden p-0 flex">
         <DialogHeader className="sr-only"><DialogTitle>Search your sessions</DialogTitle><DialogDescription>Search your session history.</DialogDescription></DialogHeader>
-        <div className="flex items-center gap-2 border-b border-border px-4">
+        <div className="flex items-center gap-2 border-b border-border pl-4 pr-12">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <Input
             type="search"
@@ -106,7 +117,7 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
         <ScrollArea className="min-h-52">
         {results.length > 0 ? <ul id={listId} role="listbox" aria-label="Sessions" className="space-y-1 p-2">
           {results.map((session, index) => <li key={session.id} role="presentation">
-            <Link id={`${listId}-${index}`} role="option" aria-selected={index === current} href={`/chat/${session.id}`} onClick={() => { setOpen(false); onNavigate(); }} onMouseMove={() => setActive(index)} className={`flex min-h-12 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring${index === current ? " bg-muted" : ""}`}>
+            <Link id={`${listId}-${index}`} role="option" aria-selected={index === current} href={`/chat/${session.id}`} onClick={() => { closeSearch(); onNavigate(); }} onMouseMove={() => setActive(index)} className={`flex min-h-12 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring${index === current ? " bg-muted" : ""}`}>
               <MessageSquare className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="truncate font-medium">{session.title}</span>
             </Link>
           </li>)}
