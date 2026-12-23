@@ -16,6 +16,9 @@ const eslintConfig = defineConfig([
     "public/taraference/**",
     // Vendored, minified Tailwind runtime for the artifact frame.
     "public/runner/**",
+    // Vendored, minified ONNX runtime and noise model code.
+    "public/noise/**",
+    "public/ort/**",
   ]),
 ]);
 
