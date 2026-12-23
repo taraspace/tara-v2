@@ -2,12 +2,12 @@ name: CI
 
 # Rule: the whole run finishes within 5 minutes (raised from 3 on 2026-12-21; the 3-minute runs were timing out on cold caches). Jobs run in parallel.
 on:
-  # A change only inside an engine's folder runs that engine's workflow (pentool.yml, tarafold.yml, taraference.yml, ringos.yml, taralab.yml), not this one.
+  # A change only inside an engine's folder runs that engine's workflow (tarafold.yml, taraference.yml, ringos.yml, taralab.yml), not this one.
   push:
     branches: [main]
-    paths-ignore: ["pentool/**", "tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
+    paths-ignore: ["tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
   pull_request:
-    paths-ignore: ["pentool/**", "tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
+    paths-ignore: ["tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
   schedule:
     - cron: "0 3 * * 1" # new advisories appear even when the code does not change
 

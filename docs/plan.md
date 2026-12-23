@@ -39,11 +39,10 @@ Projects stay in their own repositories. Each connects in up to three ways:
 2. **Sign in with Tara.** Its users sign in with the same account. (Step 2.)
 3. **One wallet.** Its usage is charged through the core. (Step 3.)
 
-Programs that are not services (a CLI such as Pentool) run inside a sandbox the core starts. (Step 5.)
+Programs that are not services (a CLI) run inside a sandbox the core starts. (Step 5.)
 
 | First candidates | What it would offer |
 | --- | --- |
-| pentoolgg | draw and export pictures |
 | taraference | run models |
 | tarafold | find equations in CSV data |
 | kest | coding agent |

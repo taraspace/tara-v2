@@ -26,6 +26,7 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 tracing = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 
+pentool = { path = "crates/pentool" }
 tara-app-kit = { path = "crates/app-kit" }
 tara-argus = { path = "crates/argus" }
 tara-artifacts = { path = "crates/artifacts" }

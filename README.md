@@ -20,7 +20,7 @@ Live at [taraspace.space](https://taraspace.space).
 | `packages/sdk`, `packages/ui` | The client every app uses, and the shared design system and chat drawing. |
 | `tarac/` | **Tarac**: our C-native training stack (CPU and CUDA, exports ONNX). |
 | `ml/` | The ML lab (Python): simulators, PyTorch training, ONNX tools. Never serves anything. |
-| `pentool/`, `tarafold/`, `taraference/`, `ringos/`, `taralab/`, `doorway/` | Engines brought in from their own repos, each with its own workspace and licence. |
+| `tarafold/`, `taraference/`, `ringos/`, `taralab/`, `doorway/` | Engines brought in from their own repos, each with its own workspace and licence. |
 
 The rule: **apps show, servers decide.** Money, API keys and the model gateway belong to the core; apps call it
 through `@tara/sdk`. [`AGENTS.md`](AGENTS.md) is the detailed map of every area, its rules and its known gaps;
@@ -69,4 +69,4 @@ work on a branch and open a pull request.
 
 ## Licence
 
-Tara is source-available under the [Elastic License 2.0](LICENSE): you may read, use, modify and self-host it, but you may not offer it to others as a hosted or managed service, or remove its licence-key checks. Folders that carry their own `LICENSE` (`pentool`, `tarafold`, `ringos`, `taralab`, `doorway`) keep it.
+Tara is source-available under the [Elastic License 2.0](LICENSE): you may read, use, modify and self-host it, but you may not offer it to others as a hosted or managed service, or remove its licence-key checks. Folders that carry their own `LICENSE` (`tarafold`, `ringos`, `taralab`, `doorway`) keep it.

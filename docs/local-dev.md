@@ -5,7 +5,7 @@ Maintainable comes first; fast comes from not fighting the setup.
 
 ## Why this exists
 
-Tara v2 is a monorepo with about eight Rust workspaces (core, `pentool`, `tarafold`, `taraference`, `ringos`, `taralab`,
+Tara v2 is a monorepo with about seven Rust workspaces (core, `tarafold`, `taraference`, `ringos`, `taralab`,
 `apps/desktop/src-tauri`, `doorway/agent`) plus Bun and Next.js. Each Rust workspace keeps its own `target/` and a debug
 build is large; Bun adds `node_modules` and `.next`. One **git worktree** (a second checkout in a sibling folder such as
 `D:\tara-v2-nexteditor`) repeats all of it: one such folder held 8.1 GB. Ten of them are what filled the disk, and ten

@@ -1,5 +1,8 @@
 # Photo restoration and more tools for Tara (ideas, not built)
 
+> **Out of date about pentool (2026-12-23).** The program and its RAW and paint features are gone. Exact edits are now
+> `crates/pentool/src/photo.rs`, inside the core; its steps are listed in `docs/areas/images.md`.
+
 Status: a plan, written 2026-12-19. **Nothing here exists yet** unless it is marked "today". It builds on what is
 already in the repo: pentool (`pentool/`, run by `crates/design/src/photo.rs` and `run.rs`), the browser editor
 (`apps/web/lib/images/editor.ts`), the Gateway's image routes (`/v1/images/edit`) and Tara's tools. Facts about
@@ -15,8 +18,8 @@ facts about outside models (Stability, Gemini) are from memory and **unchecked**
 | AI edits (`/v1/images/edit`) | prompt edit, inpaint, erase, replace, recolor, sketch, outpaint, background, upscale | the person (Tara only opens the screen with words filled in) |
 | `.pen` designs | vector shapes live with Tara | both |
 
-Gaps that matter for restoration: Tara cannot see the open photo, cannot run the editor's own tools, and pentool is
-called with eight fixed steps only.
+Tara can now turn the editor's photo controls herself (`adjust_picture`, see `docs/areas/images.md`). Gap that matters for
+restoration: she sees the open photo only when the person sends it with a message.
 
 ## 2. What pentool can do that we do not use yet
 

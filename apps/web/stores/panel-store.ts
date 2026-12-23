@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { EMPTY_VIEW, isApp, parseView, type AppId, type OrbitView } from "@/lib/orbit/apps";
 import { isHostedApp } from "@/lib/orbit/hosted";
 import { MAX_PICTURES, type Picture } from "@/lib/pictures";
+import type { PenStep } from "@/lib/images/client";
 
 export type { AppId };
 
@@ -33,7 +34,7 @@ export type PanelState = OrbitView & {
   /** A secret Tara asked the person to paste: the vault's form opens filled in. Never saved. */
   secretAsk: { name: string; kind: string } | null;
   /** A description Tara put in the Images app (`draw_image`); nothing is made until the person presses Make. */
-  imageAsk: { prompt: string; at: number; tool?: string; design?: string; place?: { x: number; y: number; width: number; height: number } } | null;
+  imageAsk: { prompt: string; at: number; steps?: PenStep[]; tool?: string; design?: string; place?: { x: number; y: number; width: number; height: number } } | null;
   /** A page Tara started on a machine, for the Code app to show. Never saved. */
   preview: { sandboxId: string; port: number } | null;
   setPreview: (preview: { sandboxId: string; port: number } | null) => void;
@@ -267,7 +268,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         // A change Tara made (no `open`) never takes the screen from someone who is looking at an app: the app is added
         // behind it and its list is refreshed, and the note, thread or file being read stays as it is.
         // A form Tara filled in for the person (a picture description, a secret) is what they asked for, so it opens.
-        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("place:"))) || (app === "secrets" && id?.startsWith("new:"));
+        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("place:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"));
         if (!action && !asked && get().active !== null) {
           get().appChanged(app);
           return;
@@ -287,6 +288,13 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
           }
           else if (app === "images" && id?.startsWith("draw:") && id.length <= 310) set({ imageAsk: { prompt: id.slice(5), at: Date.now() } });
           else if (app === "images" && id?.startsWith("design:") && id.length <= 70) set({ imageAsk: { prompt: "", design: id.slice(7), at: Date.now() } });
+          else if (app === "images" && id?.startsWith("steps:") && id.length <= 4100) {
+            // Tara turns the editor's own dials (`adjust_picture`); the core has already checked every step.
+            try {
+              const steps: unknown = JSON.parse(id.slice(6));
+              if (Array.isArray(steps) && steps.length) set({ imageAsk: { prompt: "", steps: steps as PenStep[], at: Date.now() } });
+            } catch { /* cut short on the way: nothing to do */ }
+          }
           else if (app === "images" && id?.startsWith("place:") && id.length <= 360) {
             const [, box = "", ...rest] = id.split(":");
             const [x, y, width, height] = box.split(",").map(Number);

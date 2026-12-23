@@ -1,0 +1,43 @@
+# Keeps only the newest of each build cache. CI saves a new one on every push to main (a cache is never updated in
+# place) and reads only the newest, but GitHub keeps the old ones until the repo's cache space is full, then drops
+# whatever was used longest ago, which can be a cache that is still needed.
+#
+# On its own, not in ci.yml or deploy.yml: it is the only job allowed to delete caches, and deploy.yml reads its own
+# last successful run to know what is live. It checks out no code.
+name: Clean caches
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: clean-caches
+
+jobs:
+  clean:
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Only keys that end in <lockfile hash>-<run>-<attempt>, compared within one branch. One read in the last two
+      # minutes may still be downloading, so it is left for the next time. One over twice the newest's size is kept
+      # too: a cancelled CI run can save a nearly empty cache, which must not replace the good one.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" | jq -r '
+            "-[0-9a-f]{64}-[0-9]+-[0-9]+$" as $run
+            | [.[].actions_caches[] | select(.key | test($run))]
+            | group_by([.ref, (.key | sub($run; ""))])[]
+            | sort_by(.created_at) | reverse | .[0].size_in_bytes as $newest | .[1:][]
+            | select(.size_in_bytes < 2 * $newest and (.last_accessed_at | sub("\\.[0-9]+Z$"; "Z") | fromdate) < now - 120)
+            | "\(.id) \(.key)"' > old.txt
+          while read -r id key; do
+            echo "deleting $key"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || echo "::warning::could not delete $key"
+          done < old.txt

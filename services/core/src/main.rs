@@ -258,8 +258,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The `tarafold` program (TARAFOLD_BIN) does the work; without it the app is off and not listed.
     let tarafold = tara_tarafold::Tarafold::new(db.clone(), var("TARAFOLD_BIN").map(|path| tara_tarafold::program(path.into())));
     tokio::spawn(tarafold.clone().work());
-    // The `pentool` program (PENTOOL_BIN) draws designs, which are kept in the person's own files.
-    let design = tara_design::Design::new(db.clone(), var("PENTOOL_BIN").map(|path| tara_design::program(path.into())));
+    // Designs are kept in the person's own files; the pictures they show and the files they become are in Spaces.
+    let design = tara_design::Design::new(db.clone(), Some(spaces.clone()));
     // LSI is the one app with its own database: `LSI_DATABASE_URL`, a separate Neon project. It is never migrated from here.
     let lsi = match var("LSI_DATABASE_URL") {
         Some(url) => Some(

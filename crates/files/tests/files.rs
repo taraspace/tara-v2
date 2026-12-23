@@ -81,3 +81,20 @@ async fn a_project_keeps_a_limited_number_of_files() {
     // Replacing one that is there is still fine.
     files.write(account, id, "f0.txt", "changed").await.unwrap();
 }
+
+#[tokio::test]
+async fn a_swap_never_overwrites_what_somebody_else_wrote() {
+    let Some(db) = tara_db::testing::pool().await else { return };
+    let files = Files::new(db.clone());
+    let ((owner, one), (other, _)) = (project(&db).await, project(&db).await);
+    assert!(files.swap(owner, one, "a.txt", None, "1", None).await.unwrap().is_some());
+    assert!(files.swap(owner, one, "a.txt", None, "2", None).await.unwrap().is_none(), "it already exists");
+    assert!(files.swap(owner, one, "a.txt", Some("old"), "2", None).await.unwrap().is_none());
+    assert!(files.swap(owner, one, "a.txt", Some("1"), "2", Some("b.txt")).await.unwrap().is_some());
+    assert_eq!(files.read(owner, one, "a.txt").await.unwrap().content, "2");
+    assert_eq!(files.read(owner, one, "b.txt").await.unwrap().content, "1");
+    assert!(
+        files.swap(other, one, "a.txt", Some("2"), "3", None).await.unwrap().is_none(),
+        "another account"
+    );
+}

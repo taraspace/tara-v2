@@ -14,7 +14,7 @@ touched() { $all || printf '%s\n' "$changed" | grep -E "$1" >/dev/null; }
 step() { echo; echo "== $*"; }
 
 # Same filters as the jobs in .github/workflows/ci.yml (the engines have their own workflows).
-engines='^(pentool|tarafold|taraference|taralab|ringos)/'
+engines='^(tarafold|taraference|taralab|ringos)/'
 core_ci=false
 if $all || printf '%s\n' "$changed" | grep -Ev "$engines" >/dev/null; then core_ci=true; fi
 

@@ -7,16 +7,30 @@ export const TOOLS = ["prompt", "inpaint", "erase", "replace", "recolor", "sketc
 export type Tool = (typeof TOOLS)[number];
 /** What a tool is told besides the picture (`mask` is a PNG, base64, white where it may change the picture). */
 export type EditInput = { prompt?: string; find?: string; mask?: string; left?: number; right?: number; up?: number; down?: number };
-/** Exact steps done by the core's picture tool: no model, no credit. Same shapes as `tara_design::Step`. */
+/** Exact steps done by the core's picture tool: no model, no credit. Same shapes as `Step` in `crates/pentool`. */
 export type PenStep =
   | { op: "crop"; x: number; y: number; width: number; height: number }
-  | { op: "rotate"; degrees: 0 | 90 | 180 | 270 }
-  | { op: "brightness"; brightness: number; contrast: number }
-  | { op: "hue"; hue: number; saturation: number }
+  | { op: "rotate"; degrees: number }
+  | { op: "flip"; direction: "horizontal" | "vertical" }
+  | { op: "resize"; width?: number; height?: number }
+  | { op: "auto" | "grayscale" | "sepia" | "invert" }
+  | { op: "brightness"; brightness?: number; contrast?: number }
+  | { op: "exposure"; stops: number }
+  | { op: "tone"; highlights?: number; shadows?: number; whites?: number; blacks?: number }
+  | { op: "curves"; points: [number, number][]; channel?: "all" | "red" | "green" | "blue" }
+  | { op: "levels"; black?: number; white?: number; gamma?: number }
+  | { op: "temperature"; temperature?: number; tint?: number }
+  | { op: "hue"; hue?: number; saturation?: number }
+  | { op: "vibrance"; vibrance: number }
+  | { op: "color"; range: Range; hue?: number; saturation?: number; lightness?: number }
   | { op: "blur"; radius: number }
   | { op: "sharpen"; radius: number; amount: number }
-  | { op: "grayscale" }
+  | { op: "vignette"; amount: number }
+  | { op: "round"; radius: number }
+  | { op: "opacity"; opacity: number }
   | { op: "text"; content: string; x: number; y: number; size: number; color: string };
+export const RANGES = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"] as const;
+export type Range = (typeof RANGES)[number];
 export type Kept = { saved: string; space: string; spaceSlug: string; size: number };
 
 /** Images are core routes (`services/core/src/image_routes.rs`): make a picture to look at, then keep the one accepted. */

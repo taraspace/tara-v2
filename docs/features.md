@@ -79,7 +79,7 @@ asks the core to charge (with a service key) and never edits a balance; a Space 
 | Distributors: customers, credit, vouchers, usage, audit, applications | |
 | Admin: accounts, routing, models, purchases, settings, audit, observability, feature flags | merged with TaraSpace admin |
 | Support tickets, announcements | |
-| Sandboxes (E2B) | also the base for coding and pentool |
+| Sandboxes (E2B) | also the base for coding |
 | Servers and object storage (Lightsail) | real monthly cost; keep the budget alert. Servers built, storage next |
 | Managed Postgres (Neon) | off in v1: needs a paid customer org |
 | CI runners (EC2, GitHub App) | webhook and app settings move |
@@ -108,7 +108,7 @@ asks the core to charge (with a service key) and never edits a balance; a Space 
 | Shop: listings, orders, addresses, gifts, credit products | money moves only in the core |
 | Chat with Tara, history, photos, model picker | `services/agent` (eve). **Web only**: real replies through the model gateway, model picker, session list, search, rename, delete. No agent or tools yet; history stays in the browser; no photos |
 | Workspace sidebar and settings | **web only**: `/settings` pages for account, usage (both balances), API keys, appearance. Profile, addresses, connectors, points to do. Other sidebar pages say they are not moved |
-| Tara's tools (about 40), pentool drawings | call the API and core |
+| Tara's tools (about 40), designs | call the API and core |
 | Connectors (Vercel Connect) | ties to Vercel: decide before self-hosting |
 | Admin: users, inquiries, inbound and sent email, store, economy | |
 | Contact form, notification emails, SEO, `llms.txt` | |
@@ -123,7 +123,7 @@ asks the core to charge (with a service key) and never edits a balance; a Space 
 | Better Auth `organization` (teams), `admin`, `two-factor` for staff, `passkey` | to do |
 | Redis for sessions and limits | done |
 | CLI, TUI, desktop, mobile, SDK | first three do sign-in and booking; mobile to do |
-| Connected projects (pentool, taraference, ...) | tool registry done |
+| Connected projects (taraference, ...) | tool registry done |
 | Headless self-hosting | to do |
 
 ## Order

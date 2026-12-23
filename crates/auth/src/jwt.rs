@@ -57,21 +57,22 @@ impl Jwt {
     fn key(&self, kid: &str) -> Option<(Algorithm, DecodingKey)> {
         self.keys.read().ok()?.get(kid).cloned()
     }
-    async fn refresh(&self, client: &reqwest::Client) -> bool {
+    /// Fetches the keys, at most once in 10 seconds. Look the key up again after it, whoever did the fetch.
+    async fn refresh(&self, client: &reqwest::Client) {
         let Some(url) = &self.jwks_url else {
-            return false;
+            return;
         };
         let mut last = self.fetched.lock().await;
         if last.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
-            return false;
+            return;
         }
         *last = Some(Instant::now());
         let Ok(response) = client.get(url).timeout(Duration::from_secs(5)).send().await else {
             tracing::warn!("could not fetch the auth JWKS");
-            return false;
+            return;
         };
         let Ok(set) = response.json::<Value>().await else {
-            return false;
+            return;
         };
         let mut keys = HashMap::new();
         for raw in set["keys"].as_array().into_iter().flatten() {
@@ -92,12 +93,11 @@ impl Jwt {
             }
         }
         if keys.is_empty() {
-            return false;
+            return;
         }
         if let Ok(mut current) = self.keys.write() {
             *current = keys;
         }
-        true
     }
     pub async fn verify(&self, client: &reqwest::Client, token: &str) -> Option<Claims> {
         self.decode(client, token, ISSUER, AUDIENCE).await
@@ -114,7 +114,8 @@ impl Jwt {
         let header = decode_header(token).ok()?;
         let kid = header.kid?;
         let mut found = self.key(&kid);
-        if found.is_none() && self.refresh(client).await {
+        if found.is_none() {
+            self.refresh(client).await;
             found = self.key(&kid);
         }
         let (alg, key) = found?;
@@ -127,5 +128,38 @@ impl Jwt {
         validation.set_audience(&[audience]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
         decode::<T>(token, &key, &validation).ok().map(|d| d.claims)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn requests_that_wait_for_the_first_fetch_find_the_key_too() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 2048]);
+            std::thread::sleep(Duration::from_millis(100));
+            let body = r#"{"keys":[{"kty":"OKP","crv":"Ed25519","kid":"k","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let (jwt, client) = (Jwt::remote(url), reqwest::Client::new());
+        // The published test pair of RFC 8032, section 7.1, wrapped as PKCS #8.
+        let pair = "302e020100300506032b6570042204209d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+        let der: Vec<u8> = (0..pair.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&pair[at..at + 2], 16).unwrap())
+            .collect();
+        let mut header = jsonwebtoken::Header::new(Algorithm::EdDSA);
+        header.kid = Some("k".into());
+        let claims = serde_json::json!({"iss": ISSUER, "aud": AUDIENCE, "sub": uuid::Uuid::nil(), "sid": uuid::Uuid::nil(), "exp": 4_102_444_800_u64});
+        let token = jsonwebtoken::encode(&header, &claims, &jsonwebtoken::EncodingKey::from_ed_der(&der)).unwrap();
+        let ask = || async { jwt.verify(&client, &token).await.is_some() };
+        assert_eq!(tokio::join!(ask(), ask(), ask()), (true, true, true));
     }
 }

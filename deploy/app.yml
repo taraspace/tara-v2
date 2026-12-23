@@ -17,8 +17,6 @@ x-core-env: &core-env
   CORE_HQ_BIND: 0.0.0.0:4872
   CORE_HQ_IP_HEADER: x-tara-ip
   SERVERS_ENV: ${SERVERS_ENV:-vps}
-  # Built into the core image from pentool/ (deploy/core.Dockerfile); fixed here so a stale env setting cannot hide it.
-  PENTOOL_BIN: /usr/local/bin/pentool
   # Read by ARGUS too, so they are Compose settings (.env) rather than core.env.
   SPACES_R2_ACCOUNT_ID: ${SPACES_R2_ACCOUNT_ID:-}
   SPACES_R2_ACCESS_KEY_ID: ${SPACES_R2_ACCESS_KEY_ID:-}
