@@ -48,6 +48,14 @@ pub async fn chat(gateway: Arc<Gateway>, user: tara_auth::User, body: Value) -> 
     chat::complete(gateway, user, body, false).await
 }
 
+/// What a whole (not streamed) answer of `chat` was charged, from its `usage`: the sum the bill used. For work sold at one
+/// price with the model inside it.
+pub fn chat_cost(gateway: &Gateway, model: &str, answer: &Value) -> Option<i64> {
+    let (input, output) = gateway.table().price(model)?.rates()?;
+    let count = |name: &str| answer["usage"][name].as_i64();
+    request::token_cost(count("prompt_tokens")?, count("completion_tokens")?, input, output)
+}
+
 /// Images arrive as base64 inside the JSON.
 const MAX_IMAGE_BODY_BYTES: usize = 24 * 1024 * 1024;
 /// Long histories and a few images fit well under this.

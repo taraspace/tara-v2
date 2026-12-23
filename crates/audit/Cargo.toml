@@ -17,6 +17,7 @@ tara-auth.workspace = true
 tara-db.workspace = true
 tara-gateway.workspace = true
 tara-projects.workspace = true
+tara-spaces.workspace = true
 tara-wallet.workspace = true
 tokio.workspace = true
 tracing.workspace = true

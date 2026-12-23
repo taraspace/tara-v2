@@ -192,6 +192,11 @@ fn words(text: &str) -> usize {
     spaced + unspaced
 }
 
+/// A page that hides from search with fewer words than this is an app's screen, not a page to read.
+const APP_SCREEN_WORDS: usize = 50;
+/// A page with a password box and fewer words than this is a sign-in page.
+const SIGN_IN_WORDS: usize = 150;
+
 const MESSAGING: &[&str] = &[
     "wa.me",
     "api.whatsapp.com",
@@ -254,8 +259,12 @@ pub struct PageInfo {
     pub canonical: String,
     pub h1: Vec<String>,
     pub h2: usize,
+    /// Pictures that need a text description; decorative ones are counted apart.
     pub images: usize,
     pub images_missing_alt: usize,
+    pub images_decorative: usize,
+    /// Meant for signed-in people, so there is nothing to judge from outside.
+    pub members_only: bool,
     pub viewport: bool,
     pub lang: String,
     pub noindex: bool,
@@ -316,14 +325,26 @@ pub fn parse(url: &Url, status: u16, html_type: bool, body: &str) -> PageInfo {
         .collect();
     page.h2 = elements(body, "h2", true).len();
     for (tag, _) in elements(body, "img", false) {
+        let is = |name: &str, value: &str| attr(&tag, name).is_some_and(|found| found.trim().eq_ignore_ascii_case(value));
+        // An empty `alt` is how a page says a picture is only decoration; leaving `alt` out is the mistake.
+        if is("alt", "") || is("aria-hidden", "true") || is("role", "presentation") || is("role", "none") {
+            page.images_decorative += 1;
+            continue;
+        }
         page.images += 1;
-        if attr(&tag, "alt").is_none_or(|alt| alt.trim().is_empty()) {
+        if attr(&tag, "alt").is_none() {
             page.images_missing_alt += 1;
         }
     }
     page.schema = schema;
     page.words = words(&text(body));
     page.forms = elements(body, "form", false).len();
+    let password = elements(body, "input", false)
+        .iter()
+        .any(|(tag, _)| attr(tag, "type").is_some_and(|kind| kind.eq_ignore_ascii_case("password")));
+    // An app's own screen hides from search and has almost no words until someone signs in. A page with real words that
+    // hides from search is not one: that may be a mistake, and is reported.
+    page.members_only = (page.noindex && page.words < APP_SCREEN_WORDS) || (password && page.words < SIGN_IN_WORDS);
     page.actions += elements(body, "button", false).len();
     for (tag, inner) in elements(body, "a", true) {
         let Some(href) = attr(&tag, "href") else { continue };
@@ -425,6 +446,29 @@ mod tests {
         let urls: Vec<&str> = page.links.iter().map(|l| l.url.as_str()).collect();
         assert!(urls.contains(&"https://x.test/contact") && urls.contains(&"https://x.test/services"));
         assert!(!urls.iter().any(|u| u.ends_with("/hidden") || u.ends_with("/c")));
+    }
+
+    #[test]
+    fn decoration_is_not_a_missing_description() {
+        let url = Url::parse("https://x.test/").unwrap();
+        let page = parse(
+            &url,
+            200,
+            true,
+            r#"<img src=1 alt=""><img src=2 alt><img src=3 aria-hidden="true"><img src=4 role=presentation><img src=5 alt="A room"><img src=6>"#,
+        );
+        assert_eq!((page.images_decorative, page.images, page.images_missing_alt), (4, 2, 1));
+    }
+
+    #[test]
+    fn a_page_for_members_is_told_from_a_hidden_public_one() {
+        let url = Url::parse("https://x.test/app").unwrap();
+        let members = |body: &str| parse(&url, 200, true, body).members_only;
+        let hide = r#"<meta name="robots" content="noindex">"#;
+        assert!(members(&format!("{hide}<p>Loading…</p>")));
+        assert!(members(r#"<form><input type="password"></form>"#));
+        assert!(!members(&format!("{hide}<p>{}</p>", "word ".repeat(60))));
+        assert!(!members("<p>Short page</p>"));
     }
 
     #[test]

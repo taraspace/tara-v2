@@ -64,6 +64,8 @@ fn app_on(db: PgPool) -> Router {
     let ads_routes = tara_ads::router(ads.clone());
     let argus = tara_argus::Argus::new(None, Storage::Off, gateway.clone(), None).with_auth(auth.clone());
     let pictures = tara_argus::router(argus.clone());
+    let audit = tara_audit::Audit::new(db.clone(), "test-salt");
+    let audit_pictures = tara_audit::router(audit.clone(), auth.clone());
     apps::router(
         app,
         auth.clone(),
@@ -102,7 +104,7 @@ fn app_on(db: PgPool) -> Router {
             unslop,
             ads,
             crafts: tara_crafts::Crafts::open(),
-            audit: tara_audit::Audit::new(db.clone(), "test-salt"),
+            audit,
             nexteditor: tara_nexteditor::Nexteditor::new(None),
             brain: tara_brain::Brain::new(db.clone()),
             swarm: tara_swarm::Swarm::new(None, None),
@@ -113,6 +115,7 @@ fn app_on(db: PgPool) -> Router {
         },
     )
     .merge(pictures)
+    .merge(audit_pictures)
     .merge(unslop_routes)
     .merge(ads_routes)
 }
@@ -188,6 +191,7 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/audit/run"),
         ("POST", "/v1/apps/audit/deep"),
         ("POST", "/v1/apps/audit/list"),
+        ("GET", "/v1/audits/00000000-0000-0000-0000-000000000000/pictures/0"),
         ("POST", "/v1/apps/audit/read"),
         ("POST", "/v1/apps/crafts/search"),
         ("POST", "/v1/apps/crafts/read"),

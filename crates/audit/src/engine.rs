@@ -83,7 +83,8 @@ fn value(url: &Url, text: &str) -> u32 {
         .unwrap_or(0)
 }
 
-/// Up to `INNER_PAGES` same-site pages from the home page's links: the ones that matter first, shallow before deep.
+/// Same-site pages from the home page's links: the ones that matter first, shallow before deep. Twice `INNER_PAGES` at
+/// most, so a page only for members can give its place to the next.
 pub fn pick_pages(home: &PageInfo) -> Vec<Url> {
     let Ok(base) = Url::parse(&home.url) else { return Vec::new() };
     let mut seen = vec![base.path().trim_end_matches('/').to_owned()];
@@ -110,7 +111,7 @@ pub fn pick_pages(home: &PageInfo) -> Vec<Url> {
         scored.push((score, url));
     }
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.as_str().cmp(b.1.as_str())));
-    scored.into_iter().take(INNER_PAGES).map(|(_, url)| url).collect()
+    scored.into_iter().take(INNER_PAGES * 2).map(|(_, url)| url).collect()
 }
 
 /// The three files every site may have beside its pages.
@@ -313,7 +314,14 @@ pub fn evaluate(pages: &[PageInfo], files: &Files, home_ms: u128) -> Value {
         "search",
         "At least 90% of pictures have a text description",
         images == 0 || (images - no_alt) * 100 >= images * 90,
-        format!("{} of {images} pictures have alt text", images - no_alt),
+        match (images, read.iter().map(|p| p.images_decorative).sum::<usize>()) {
+            (0, _) => "no picture needs one".into(),
+            (_, 0) => format!("{} of {images} pictures have alt text", images - no_alt),
+            (_, decorative) => format!(
+                "{} of {images} pictures have alt text ({decorative} decorative ones not counted)",
+                images - no_alt
+            ),
+        },
         1,
         "Add alt text to every picture that carries meaning.",
     ));
@@ -596,7 +604,25 @@ async fn side_file(origin: &Url, name: &str) -> Option<(bool, String)> {
     (got.status == 200 && !got.html).then_some((true, got.body))
 }
 
-/// Audit the site at `raw`: reads at most 6 pages and 3 files of it, all through the same checked fetch as a project link.
+/// An address that is a sign-in page.
+fn is_sign_in(url: &str) -> bool {
+    let Ok(url) = Url::parse(url) else { return false };
+    let path = url.path().to_lowercase();
+    path.split('/')
+        .any(|part| matches!(part, "login" | "log-in" | "signin" | "sign-in" | "auth" | "sso"))
+}
+
+fn once_each(pages: &mut Vec<PageInfo>) {
+    let mut seen = std::collections::HashSet::new();
+    pages.retain(|page| seen.insert(page.url.trim_end_matches('/').to_owned()));
+}
+
+/// The pages anyone can read, and the ones only for members.
+fn sorted_out(pages: Vec<PageInfo>) -> (Vec<PageInfo>, Vec<PageInfo>) {
+    pages.into_iter().partition(|page| !page.members_only)
+}
+
+/// Audit the site at `raw`: judges at most 6 pages (opening up to 11, when some are only for members) and 3 files of it, all through the same checked fetch as a project link.
 pub async fn audit(raw: &str) -> Result<Value> {
     let start = crate::rules::target(raw)?;
     let began = Instant::now();
@@ -611,30 +637,45 @@ pub async fn audit(raw: &str) -> Result<Value> {
         return Err(bad("That address is not a web page"));
     }
     let picks = pick_pages(&home);
-    let site = &home_url;
-    let inner = join_all(picks.iter().map(|url| async move {
-        match fetch(url.as_str(), PAGE_BYTES).await {
-            Ok(got) => {
-                let at = Url::parse(&got.url).unwrap_or_else(|_| url.clone());
-                // A page that left the site is judged as not found: the audit stays on the one site.
-                if same_site(site, &at) {
-                    parse(&at, got.status, got.html, &got.body)
-                } else {
-                    PageInfo {
-                        url: url.as_str().into(),
-                        status: 0,
-                        ..PageInfo::default()
+    let (site, picked) = (&home_url, picks.as_slice());
+    let read = |from: usize, to: usize| {
+        join_all(picked[from.min(picked.len())..to.min(picked.len())].iter().map(|url| async move {
+            match fetch(url.as_str(), PAGE_BYTES).await {
+                // The server itself asks for a sign-in, or sends us to one.
+                Ok(got) if matches!(got.status, 401 | 403) || (got.url != url.as_str() && is_sign_in(&got.url)) => PageInfo {
+                    url: url.as_str().into(),
+                    status: got.status,
+                    members_only: true,
+                    ..PageInfo::default()
+                },
+                Ok(got) => {
+                    let at = Url::parse(&got.url).unwrap_or_else(|_| url.clone());
+                    // A page that left the site is judged as not found: the audit stays on the one site.
+                    if same_site(site, &at) {
+                        parse(&at, got.status, got.html, &got.body)
+                    } else {
+                        PageInfo {
+                            url: url.as_str().into(),
+                            status: 0,
+                            ..PageInfo::default()
+                        }
                     }
                 }
+                Err(_) => PageInfo {
+                    url: url.as_str().into(),
+                    status: 0,
+                    ..PageInfo::default()
+                },
             }
-            Err(_) => PageInfo {
-                url: url.as_str().into(),
-                status: 0,
-                ..PageInfo::default()
-            },
-        }
-    }))
-    .await;
+        }))
+    };
+    let (mut inner, mut skipped) = sorted_out(read(0, INNER_PAGES).await);
+    if !skipped.is_empty() {
+        // The next best pages take the places of the ones only members can see.
+        let (more, also) = sorted_out(read(INNER_PAGES, INNER_PAGES + skipped.len()).await);
+        inner.extend(more);
+        skipped.extend(also);
+    }
     let (robots, sitemap, llms) = tokio::join!(
         side_file(&home_url, "/robots.txt"),
         side_file(&home_url, "/sitemap.xml"),
@@ -647,7 +688,12 @@ pub async fn audit(raw: &str) -> Result<Value> {
     };
     let mut pages = vec![home];
     pages.extend(inner);
-    Ok(evaluate(&pages, &files, home_ms))
+    // Two links may lead to one page.
+    once_each(&mut pages);
+    once_each(&mut skipped);
+    let mut result = evaluate(&pages, &files, home_ms);
+    result["skipped"] = json!(skipped.iter().map(path).collect::<Vec<_>>());
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -691,7 +737,8 @@ mod tests {
             ],
         );
         let picked: Vec<String> = pick_pages(&home).iter().map(|u| u.path().to_owned()).collect();
-        assert_eq!(picked.len(), INNER_PAGES);
+        assert_eq!(picked.len(), 8);
+        let picked = &picked[..INNER_PAGES];
         assert!(picked.contains(&"/contact".to_owned()) && picked.contains(&"/book".to_owned()) && picked.contains(&"/services".to_owned()));
         assert!(!picked.iter().any(|p| p.contains("login") || p.ends_with(".pdf")));
         assert_eq!(picked.iter().filter(|p| p.as_str() == "/contact").count(), 1);
@@ -748,6 +795,22 @@ mod tests {
         let working = bad["checks"].as_array().unwrap().iter().find(|c| c["id"] == "working").unwrap();
         assert_eq!(working["pass"], false);
         assert!(working["detail"].as_str().unwrap().contains("/contact"));
+    }
+
+    #[test]
+    fn pages_for_members_are_left_out() {
+        let mut app = page("https://x.test/app", &[]);
+        app.members_only = true;
+        let (kept, skipped) = sorted_out(vec![page("https://x.test/about", &[]), app]);
+        assert_eq!(
+            (path(&kept[0]), path(&skipped[0]), kept.len(), skipped.len()),
+            ("/about".into(), "/app".into(), 1, 1)
+        );
+        let mut twice = vec![page("https://x.test/a", &[]), page("https://x.test/a/", &[]), page("https://x.test/b", &[])];
+        once_each(&mut twice);
+        assert_eq!(twice.len(), 2);
+        assert!(is_sign_in("https://x.test/login?next=%2Fapp") && is_sign_in("https://x.test/en/sign-in"));
+        assert!(!is_sign_in("https://x.test/authors") && !is_sign_in("https://x.test/design-in-practice"));
     }
 
     #[test]
