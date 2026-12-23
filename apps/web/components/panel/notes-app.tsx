@@ -13,6 +13,7 @@ import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { authorization } from "@/lib/core";
 import { download } from "@/lib/download";
+import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
 import { MAX_BODY, MAX_TITLE, notesClient, titleFrom, type Note, type NoteSummary } from "@/lib/notes/client";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -180,6 +181,7 @@ function OneNote({ id, bar, onText, onBack, onMade }: { id: string; bar: HTMLEle
     if (archived) onBack();
   });
   const dirty = draft !== null && (fresh ? !empty || draft.title.trim() !== "" : draft.title !== note?.title || draft.markdown !== note?.markdown);
+  useUnsavedWarning(dirty);
 
   const photo = useRef<HTMLInputElement>(null);
   const addPicture = (file: File) => void act(async () => {

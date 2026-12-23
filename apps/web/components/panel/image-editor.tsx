@@ -22,6 +22,7 @@ import {
   type Adjust, type Box, type Handle, type Lettering, type Pt, type View,
 } from "@/lib/images/editor";
 import { imagesClient, type EditInput, type Kept, type Tool } from "@/lib/images/client";
+import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
 import { boundsOf, designClient, watchDesign, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, textBox, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
 
 type Mode = "hand" | "brush" | "eraser" | "select" | "crop" | "text" | "shapes" | "extend" | "shrink" | "adjust" | "ai";
@@ -137,6 +138,7 @@ export function ImageEditor({ bar, start, request, opening, placing, onOpen, onE
   const [pics, setPics] = useState<Pic[]>([]);
   // "Saved" holds only while the layers are the ones that were saved; a change to the picture itself clears it in `commit` and `travel`.
   const saved = savedAs && savedAs.shapes === shapes && savedAs.pics === pics ? savedAs.kept : null;
+  useUnsavedWarning(edits > 0 && !saved);
   const sentLayers = useRef<{ shapes: Shape[]; pics: Pic[] } | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
   const [picId, setPicId] = useState<string | null>(null);
