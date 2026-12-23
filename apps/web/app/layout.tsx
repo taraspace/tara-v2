@@ -1,3 +1,4 @@
+import { ConfirmHost } from "@/components/confirm-host";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -77,6 +78,7 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           <TooltipProvider><WebChatHost>{children}</WebChatHost></TooltipProvider>
+        <ConfirmHost />
         </ThemeProvider>
         <div id="portal" />
       </body>

@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "@/components/confirm-host";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
@@ -73,7 +74,7 @@ function CampaignCard({ campaign, onChange }: { campaign: Campaign; onChange: ()
         {campaign.status === "active"
           ? <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => adsClient.pause(campaign.id))}>Pause</Button>
           : <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => adsClient.resume(campaign.id))}>Resume</Button>}
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (window.confirm(`End this campaign and get back ${dollars(campaign.remaining)}?`)) void act(() => adsClient.end(campaign.id)); }}>End</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={async () => { if (await confirmAction({ title: "End this campaign?", description: `The unspent ${dollars(campaign.remaining)} is given back to you.`, confirm: "End campaign", destructive: true })) void act(() => adsClient.end(campaign.id)); }}>End</Button>
       </div>}
     </div>
     <div className="mt-2 text-xs">{campaign.title} — {campaign.body}</div>
@@ -187,7 +188,7 @@ function Payouts({ creator, onChange }: { creator: Creator; onChange: () => void
     <p className="text-xs text-muted-foreground">At least {dollars(creator.minPayout)}. Needs an approved payment profile.</p>
     <div className="mt-2 flex items-center gap-2">
       <Input className="w-32" inputMode="numeric" aria-label="Amount in units" value={amount} onChange={(event) => setAmount(event.target.value)} />
-      <Button size="sm" disabled={busy || !can} onClick={() => { if (window.confirm(`Ask for ${dollars(value)} to be paid to you?`)) void act(() => adsClient.payout(value, key)); }}>Ask for payout</Button>
+      <Button size="sm" disabled={busy || !can} onClick={async () => { if (await confirmAction({ title: "Ask for a payout?", description: `${dollars(value)} will be requested and held until staff decide.`, confirm: "Ask for payout" })) void act(() => adsClient.payout(value, key)); }}>Ask for payout</Button>
     </div>
     {problem && <p role="alert" className="mt-2 text-xs text-destructive">{problem}</p>}
     <ul className="mt-2 flex flex-col gap-1 text-xs">
