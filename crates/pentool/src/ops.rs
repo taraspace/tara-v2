@@ -319,6 +319,17 @@ fn free_id(doc: &Doc, base: &str) -> String {
     (2..).map(|n| format!("{base}-{n}")).find(|id| !used.contains(id.as_str())).unwrap_or_default()
 }
 
+/// An id for a new object that was sent without one, so a model that forgets never loses the whole edit.
+fn auto_id(doc: &Doc, base: &str) -> String {
+    let mut used = std::collections::HashSet::new();
+    doc.pages.iter().for_each(|page| {
+        page.walk(&mut |node| {
+            used.insert(node.id.as_str());
+        })
+    });
+    (1..).map(|n| format!("{base}-{n}")).find(|id| !used.contains(id.as_str())).unwrap_or_default()
+}
+
 fn paint(value: Value) -> Result<Paint> {
     match value {
         Value::Null => Ok(Paint::none()),
@@ -873,7 +884,10 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn put(&mut self, kind: &str, mut args: Args) -> Result<()> {
-        let id = args.need_string("id")?;
+        let id = match args.string("id")? {
+            Some(id) if !id.trim().is_empty() => id,
+            _ => auto_id(self.doc, if kind.is_empty() { "shape" } else { kind }),
+        };
         good_id(&id)?;
         let mut kind = kind.to_owned();
         if matches!(kind.as_str(), "polygon" | "star" | "arrow") {
@@ -956,7 +970,10 @@ impl Run<'_> {
             "put-text" => return self.put("text", args),
             "put-image" => return self.put("image", args),
             "put-svg" => {
-                let id = args.need_string("id")?;
+                let id = match args.string("id")? {
+                    Some(id) if !id.trim().is_empty() => id,
+                    _ => auto_id(self.doc, "svg"),
+                };
                 good_id(&id)?;
                 let made = import::read(&args.need_string("svg")?, &id)?;
                 self.notes.extend(made.notes);
@@ -1123,7 +1140,10 @@ impl Run<'_> {
             "arrange" => self.arrange(&mut args)?,
             "align" => self.align(&mut args)?,
             "create-group" => {
-                let id = args.need_string("id")?;
+                let id = match args.string("id")? {
+                    Some(id) if !id.trim().is_empty() => id,
+                    _ => auto_id(self.doc, "group"),
+                };
                 good_id(&id)?;
                 if spot(self.doc, &id).is_some() {
                     return Err(format!("There is already an object \"{id}\""));
@@ -1273,6 +1293,7 @@ impl Run<'_> {
                 for key in ["background", "fill"] {
                     if let Some(value) = args.take(key) {
                         canvas.background = paint(value)?;
+                        self.notes.push("The canvas background was changed".into());
                     }
                 }
             }
@@ -1309,7 +1330,18 @@ impl Run<'_> {
                 }
             }
             "add-layer" => {
-                let id = args.need_string("id")?;
+                let id = match args.string("id")? {
+                    Some(id) if !id.trim().is_empty() => id,
+                    _ => {
+                        let used = self
+                            .doc
+                            .pages
+                            .iter()
+                            .flat_map(|page| page.layers.iter().map(|layer| layer.id.as_str()))
+                            .collect::<std::collections::HashSet<_>>();
+                        (1..).map(|n| format!("layer-{n}")).find(|id| !used.contains(id.as_str())).unwrap_or_default()
+                    }
+                };
                 good_id(&id)?;
                 let page = args.string("page")?;
                 let page = match &page {

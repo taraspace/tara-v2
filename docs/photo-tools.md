@@ -1,7 +1,10 @@
 # Photo restoration and more tools for Tara (ideas, not built)
 
 > **Out of date about pentool (2026-12-23).** The program and its RAW and paint features are gone. Exact edits are now
-> `crates/pentool/src/photo.rs`, inside the core; its steps are listed in `docs/areas/images.md`.
+> `crates/pentool/src/photo.rs`, inside the core; its steps are listed in `docs/areas/images.md`. Built since: denoise,
+> despeckle, clarity, tint, and deterministic `stroke` brushes (clone, heal, smudge, dodge, burn, blur, sharpen,
+> saturate, desaturate, paint) that Tara and `/v1/images/pen` can call. Still ideas: auto damage masks, AI face/colour
+> restoration, editor brush UI parity, and automatic analysis/histogram tools.
 
 Status: a plan, written 2026-12-19. **Nothing here exists yet** unless it is marked "today". It builds on what is
 already in the repo: pentool (`pentool/`, run by `crates/design/src/photo.rs` and `run.rs`), the browser editor

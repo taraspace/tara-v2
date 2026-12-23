@@ -28,7 +28,23 @@ export type PenStep =
   | { op: "vignette"; amount: number }
   | { op: "round"; radius: number }
   | { op: "opacity"; opacity: number }
-  | { op: "text"; content: string; x: number; y: number; size: number; color: string };
+  | { op: "text"; content: string; x: number; y: number; size: number; color: string }
+  | { op: "denoise"; radius?: number; strength?: number }
+  | { op: "despeckle"; threshold?: number }
+  | { op: "clarity"; radius?: number; amount: number }
+  | { op: "tint"; color: string; amount?: number }
+  | { op: "descratch"; threshold?: number; radius?: number; strength?: number }
+  | {
+      op: "stroke";
+      tool: "clone" | "heal" | "patch" | "inpaint" | "smudge" | "dodge" | "burn" | "blur" | "sharpen" | "saturate" | "desaturate" | "paint";
+      points: [number, number][];
+      radius?: number;
+      feather?: number;
+      opacity?: number;
+      strength?: number;
+      source?: { dx?: number; dy?: number };
+      color?: string;
+    };
 export const RANGES = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta"] as const;
 export type Range = (typeof RANGES)[number];
 export type Kept = { saved: string; space: string; spaceSlug: string; size: number };

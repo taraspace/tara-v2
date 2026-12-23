@@ -3,13 +3,14 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageDecoder as _, ImageReader, Rgba, RgbaImage, imageops};
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::export::{Format, encode, unmultiplied};
 use crate::geometry::Area;
 use crate::{Deadline, Result, limits, scene};
 
 /// The steps' names, in the order a screen lists them.
-pub const STEPS: [&str; 23] = [
+pub const STEPS: [&str; 29] = [
     "crop",
     "rotate",
     "flip",
@@ -33,6 +34,12 @@ pub const STEPS: [&str; 23] = [
     "round",
     "text",
     "opacity",
+    "denoise",
+    "despeckle",
+    "clarity",
+    "tint",
+    "stroke",
+    "descratch",
 ];
 
 fn full() -> f64 {
@@ -41,6 +48,42 @@ fn full() -> f64 {
 
 fn even() -> f64 {
     1.0
+}
+
+fn denoise_radius() -> f64 {
+    1.5
+}
+
+fn despeckle_threshold() -> f64 {
+    30.0
+}
+
+fn clarity_radius() -> f64 {
+    12.0
+}
+
+fn tint_amount() -> f64 {
+    50.0
+}
+
+fn stroke_radius() -> f64 {
+    0.04
+}
+
+fn stroke_feather() -> f64 {
+    0.5
+}
+
+fn stroke_strength() -> f64 {
+    1.0
+}
+
+fn descratch_threshold() -> f64 {
+    18.0
+}
+
+fn descratch_radius() -> f64 {
+    2.0
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -158,6 +201,82 @@ pub enum Step {
         size: f64,
         color: String,
     },
+    /// Smooths noise and grain; `strength` is 0 to 100.
+    Denoise {
+        #[serde(default = "denoise_radius")]
+        radius: f64,
+        #[serde(default = "even")]
+        strength: f64,
+    },
+    /// Removes tiny dust spots by replacing outliers with the 3x3 median; `threshold` is 0 to 255.
+    Despeckle {
+        #[serde(default = "despeckle_threshold")]
+        threshold: f64,
+    },
+    /// Local contrast (unsharp mask with a wide radius); `amount` is 0 to 100.
+    Clarity {
+        #[serde(default = "clarity_radius")]
+        radius: f64,
+        amount: f64,
+    },
+    /// Tints by luminance towards a colour, for sepia, duotone and hand tinting; `amount` is 0 to 100.
+    Tint {
+        color: String,
+        #[serde(default = "tint_amount")]
+        amount: f64,
+    },
+    /// A brush stroke: points and radius are fractions of the picture; `source` is for clone/heal.
+    Stroke {
+        tool: Brush,
+        points: Vec<[f64; 2]>,
+        #[serde(default = "stroke_radius")]
+        radius: f64,
+        #[serde(default = "stroke_feather")]
+        feather: f64,
+        #[serde(default = "even")]
+        opacity: f64,
+        #[serde(default = "stroke_strength")]
+        strength: f64,
+        #[serde(default)]
+        source: Option<Source>,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Finds thin bright scratches/cracks above the local tone and inpaints them.
+    Descratch {
+        #[serde(default = "descratch_threshold")]
+        threshold: f64,
+        #[serde(default = "descratch_radius")]
+        radius: f64,
+        #[serde(default = "even")]
+        strength: f64,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Brush {
+    Clone,
+    Heal,
+    Patch,
+    Inpaint,
+    Smudge,
+    Dodge,
+    Burn,
+    Blur,
+    Sharpen,
+    Saturate,
+    Desaturate,
+    Paint,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    #[serde(default)]
+    pub dx: f64,
+    #[serde(default)]
+    pub dy: f64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -213,6 +332,138 @@ pub struct Edited {
     pub bytes: Vec<u8>,
     pub width: u32,
     pub height: u32,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CompareLayout {
+    SideBySide,
+    Split,
+    Difference,
+}
+
+pub struct Compared {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub metrics: Value,
+}
+
+fn look_of(picture: &RgbaImage) -> (f64, f64, f64, f64) {
+    let pixels = picture.as_raw().as_chunks::<4>().0;
+    let n = pixels.len().max(1) as f64;
+    let mut sum = 0.0f64;
+    let mut sum2 = 0.0f64;
+    let mut bright = 0usize;
+    for pixel in pixels {
+        let light = f64::from(pixel[0]) * 0.213 + f64::from(pixel[1]) * 0.715 + f64::from(pixel[2]) * 0.072;
+        sum += light;
+        sum2 += light * light;
+        if light > 230.0 {
+            bright += 1;
+        }
+    }
+    let mean = sum / n;
+    let spread = (sum2 / n - mean * mean).max(0.0).sqrt();
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let mut sharp = 0.0f64;
+    let mut edges = 0usize;
+    let at = |x: usize, y: usize| {
+        let p = picture.get_pixel(x as u32, y as u32);
+        f64::from(p[0]) * 0.213 + f64::from(p[1]) * 0.715 + f64::from(p[2]) * 0.072
+    };
+    if w >= 3 && h >= 3 {
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                let lap = 4.0 * at(x, y) - at(x - 1, y) - at(x + 1, y) - at(x, y - 1) - at(x, y + 1);
+                sharp += lap.abs();
+                edges += 1;
+            }
+        }
+    }
+    (mean, spread, sharp / edges.max(1) as f64, bright as f64 / n * 100.0)
+}
+
+/// Makes a before/after comparison picture and measures both pictures. The result is a PNG.
+pub fn compare(before: &[u8], after: &[u8], layout: CompareLayout, deadline: &Deadline) -> Result<Compared> {
+    let before_img = open(before, 640)?;
+    let after_open = open(after, 640)?;
+    deadline.check()?;
+    let (w, h) = before_img.dimensions();
+    let after_img = if after_open.dimensions() == (w, h) {
+        after_open
+    } else {
+        DynamicImage::ImageRgba8(after_open)
+            .resize_exact(w, h, imageops::FilterType::CatmullRom)
+            .into_rgba8()
+    };
+    let (mean_b, contrast_b, sharp_b, bright_b) = look_of(&before_img);
+    let (mean_a, contrast_a, sharp_a, bright_a) = look_of(&after_img);
+    let mut changed = 0usize;
+    for (b, a) in before_img.as_raw().as_chunks::<4>().0.iter().zip(after_img.as_raw().as_chunks::<4>().0.iter()) {
+        let diff = (0..3).map(|at| b[at].abs_diff(a[at])).max().unwrap_or(0);
+        if diff > 12 {
+            changed += 1;
+        }
+    }
+    let total = (w as usize * h as usize).max(1);
+    let (out_w, out_h, canvas) = match layout {
+        CompareLayout::SideBySide => {
+            let gap = 8u32;
+            let mut canvas = RgbaImage::from_pixel(w * 2 + gap, h, Rgba([24, 24, 28, 255]));
+            imageops::overlay(&mut canvas, &before_img, 0, 0);
+            imageops::overlay(&mut canvas, &after_img, i64::from(w + gap), 0);
+            (w * 2 + gap, h, canvas)
+        }
+        CompareLayout::Split => {
+            let mut canvas = before_img.clone();
+            let half = w / 2;
+            for y in 0..h {
+                for x in half..w {
+                    canvas.put_pixel(x, y, *after_img.get_pixel(x, y));
+                }
+                canvas.put_pixel(half.min(w - 1), y, Rgba([255, 255, 255, 255]));
+            }
+            (w, h, canvas)
+        }
+        CompareLayout::Difference => {
+            let mut canvas = RgbaImage::new(w, h);
+            for (at, (b, a)) in before_img
+                .as_raw()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(after_img.as_raw().as_chunks::<4>().0.iter())
+                .enumerate()
+            {
+                let x = (at % w as usize) as u32;
+                let y = (at / w as usize) as u32;
+                canvas.put_pixel(
+                    x,
+                    y,
+                    Rgba([
+                        b[0].abs_diff(a[0]).saturating_mul(2),
+                        b[1].abs_diff(a[1]).saturating_mul(2),
+                        b[2].abs_diff(a[2]).saturating_mul(2),
+                        255,
+                    ]),
+                );
+            }
+            (w, h, canvas)
+        }
+    };
+    deadline.check()?;
+    let bytes = encode(canvas, Format::Png, 92, true)?;
+    Ok(Compared {
+        bytes,
+        width: out_w,
+        height: out_h,
+        metrics: json!({
+            "before": {"meanLuma": mean_b, "contrast": contrast_b, "sharpness": sharp_b, "brightShare": bright_b},
+            "after": {"meanLuma": mean_a, "contrast": contrast_a, "sharpness": sharp_a, "brightShare": bright_a},
+            "changedPercent": changed as f64 / total as f64 * 100.0,
+        }),
+    })
 }
 
 fn within(value: f64, low: f64, high: f64, what: &str) -> Result<()> {
@@ -315,8 +566,70 @@ pub fn check(steps: &[Step]) -> Result<()> {
             within(*size, 4.0, 2000.0, "text size")?;
             scene::colour(color).map(|_| ())
         }
+        Step::Denoise { radius, strength } => {
+            within(*radius, 0.1, 50.0, "denoise radius")?;
+            within(*strength, 0.0, 100.0, "denoise strength")
+        }
+        Step::Despeckle { threshold } => within(*threshold, 0.0, 255.0, "despeckle threshold"),
+        Step::Clarity { radius, amount } => {
+            within(*radius, 0.1, 100.0, "clarity radius")?;
+            within(*amount, 0.0, 100.0, "clarity amount")
+        }
+        Step::Tint { color, amount } => {
+            within(*amount, 0.0, 100.0, "tint amount")?;
+            rgb_colour(color).map(|_| ())
+        }
+        Step::Stroke {
+            tool,
+            points,
+            radius,
+            feather,
+            opacity,
+            strength,
+            source,
+            color,
+        } => {
+            if points.is_empty() || points.len() > 200 {
+                return Err("A stroke takes 1 to 200 points".into());
+            }
+            for [x, y] in points {
+                within(*x, 0.0, 1.0, "stroke x")?;
+                within(*y, 0.0, 1.0, "stroke y")?;
+            }
+            within(*radius, 0.001, 0.5, "stroke radius")?;
+            within(*feather, 0.0, 1.0, "stroke feather")?;
+            within(*opacity, 0.0, 1.0, "stroke opacity")?;
+            within(*strength, 0.0, 1.0, "stroke strength")?;
+            if matches!(tool, Brush::Clone | Brush::Heal | Brush::Patch) {
+                let Some(source) = source else {
+                    return Err("clone, heal and patch need source {dx, dy} (fractions of the picture)".into());
+                };
+                within(source.dx, -1.0, 1.0, "source dx")?;
+                within(source.dy, -1.0, 1.0, "source dy")?;
+            }
+            if *tool == Brush::Paint {
+                let Some(color) = color else {
+                    return Err("paint needs a color".into());
+                };
+                rgb_colour(color)?;
+            } else if let Some(color) = color {
+                rgb_colour(color)?;
+            }
+            Ok(())
+        }
+        Step::Descratch { threshold, radius, strength } => {
+            within(*threshold, 4.0, 80.0, "descratch threshold")?;
+            within(*radius, 0.5, 12.0, "descratch radius")?;
+            within(*strength, 0.0, 100.0, "descratch strength")
+        }
         Step::Flip { .. } | Step::Auto | Step::Grayscale | Step::Sepia | Step::Invert => Ok(()),
     })
+}
+
+fn rgb_colour(color: &str) -> Result<[f32; 3]> {
+    let (hex, _) = scene::colour(color)?.ok_or_else(|| format!("\"{color}\" is not a colour"))?;
+    let at = |from: usize| u8::from_str_radix(&hex[from..from + 2], 16).map(f32::from).unwrap_or(0.0);
+    Ok([at(1), at(3), at(5)])
 }
 
 fn decoder(bytes: &[u8]) -> Result<impl image::ImageDecoder + '_> {
@@ -774,8 +1087,489 @@ fn one(mut picture: RgbaImage, step: &Step, edge: u32) -> Result<RgbaImage> {
             }
             picture
         }
+        Step::Denoise { radius, strength } if *strength > 0.0 && *radius > 0.0 => {
+            let soft = blurred(&picture, *radius);
+            let keep = (*strength / 100.0) as f32;
+            let stride = width as usize * 4;
+            rows(&mut picture, stride, |y, row| {
+                let soft = &soft.as_raw()[y * stride..][..stride];
+                for (pixel, soft) in row.as_chunks_mut::<4>().0.iter_mut().zip(soft.as_chunks::<4>().0.iter()) {
+                    for at in 0..3 {
+                        let v = f32::from(pixel[at]);
+                        pixel[at] = (v + (f32::from(soft[at]) - v) * keep + 0.5).clamp(0.0, 255.0) as u8;
+                    }
+                }
+            });
+            picture
+        }
+        Step::Despeckle { threshold } => despeckled(&picture, *threshold as f32),
+        Step::Clarity { radius, amount } if *amount > 0.0 && *radius > 0.0 => {
+            let soft = blurred(&picture, *radius);
+            let amount = (*amount / 100.0) as f32;
+            let stride = width as usize * 4;
+            rows(&mut picture, stride, |y, row| {
+                let soft = &soft.as_raw()[y * stride..][..stride];
+                for (pixel, soft) in row.as_chunks_mut::<4>().0.iter_mut().zip(soft.as_chunks::<4>().0.iter()) {
+                    for at in 0..3 {
+                        let v = f32::from(pixel[at]);
+                        pixel[at] = (v + (v - f32::from(soft[at])) * amount + 0.5).clamp(0.0, 255.0) as u8;
+                    }
+                }
+            });
+            picture
+        }
+        Step::Tint { color, amount } if *amount > 0.0 => {
+            let tint = rgb_colour(color)?;
+            let keep = (*amount / 100.0) as f32;
+            let stride = width as usize * 4;
+            rows(&mut picture, stride, |_, row| {
+                for pixel in row.as_chunks_mut::<4>().0.iter_mut() {
+                    let c = [f32::from(pixel[0]), f32::from(pixel[1]), f32::from(pixel[2])];
+                    let light = luma(c) / 255.0;
+                    for at in 0..3 {
+                        let target = tint[at] * light;
+                        pixel[at] = (c[at] + (target - c[at]) * keep + 0.5).clamp(0.0, 255.0) as u8;
+                    }
+                }
+            });
+            picture
+        }
+        Step::Stroke {
+            tool,
+            points,
+            radius,
+            feather,
+            opacity,
+            strength,
+            source,
+            color,
+        } => stroked(
+            &picture,
+            StrokeSpec {
+                tool: *tool,
+                points,
+                radius: *radius,
+                feather: *feather,
+                opacity: *opacity,
+                strength: *strength,
+                source: *source,
+                color: color.as_deref(),
+            },
+        )?,
+        Step::Descratch { threshold, radius, strength } if *strength > 0.0 => descratched(&picture, *threshold as f32, *radius, *strength as f32),
         _ => picture,
     })
+}
+
+fn despeckled(picture: &RgbaImage, threshold: f32) -> RgbaImage {
+    let (width, height) = picture.dimensions();
+    let source = picture.clone();
+    let mut out = picture.clone();
+    let (w, h) = (width as i64, height as i64);
+    rows(&mut out, width as usize * 4, |y, row| {
+        let cy = y as i64;
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let cx = x as i64;
+            let mut channels = [[0u8; 9]; 3];
+            let mut at = 0;
+            for oy in -1..=1 {
+                for ox in -1..=1 {
+                    let px = source.get_pixel((cx + ox).clamp(0, w - 1) as u32, (cy + oy).clamp(0, h - 1) as u32);
+                    for c in 0..3 {
+                        channels[c][at] = px[c];
+                    }
+                    at += 1;
+                }
+            }
+            let mut median = [0u8; 3];
+            for c in 0..3 {
+                channels[c].sort_unstable();
+                median[c] = channels[c][4];
+            }
+            let under = [f32::from(pixel[0]), f32::from(pixel[1]), f32::from(pixel[2])];
+            let middle = [f32::from(median[0]), f32::from(median[1]), f32::from(median[2])];
+            if (luma(under) - luma(middle)).abs() > threshold {
+                pixel[..3].copy_from_slice(&median);
+            }
+        }
+    });
+    out
+}
+
+fn sample(img: &RgbaImage, x: f32, y: f32) -> [f32; 4] {
+    let (w, h) = (img.width() as i64, img.height() as i64);
+    let (cx, cy) = ((x.round() as i64).clamp(0, w - 1), (y.round() as i64).clamp(0, h - 1));
+    img.get_pixel(cx as u32, cy as u32).0.map(f32::from)
+}
+
+fn patch_mean(img: &RgbaImage, cx: f32, cy: f32, r: f32) -> [f32; 3] {
+    let (w, h) = (img.width() as i64, img.height() as i64);
+    let step = (r / 6.0).max(1.0);
+    let mut sum = [0.0f32; 3];
+    let mut n = 0.0f32;
+    let mut y = (cy - r).max(0.0);
+    while y <= (cy + r).min(h as f32 - 1.0) {
+        let mut x = (cx - r).max(0.0);
+        while x <= (cx + r).min(w as f32 - 1.0) {
+            let px = img.get_pixel(x.round() as u32, y.round() as u32);
+            for at in 0..3 {
+                sum[at] += f32::from(px[at]);
+            }
+            n += 1.0;
+            x += step;
+        }
+        y += step;
+    }
+    if n > 0.0 { sum.map(|v| v / n) } else { [0.0; 3] }
+}
+
+struct StrokeSpec<'a> {
+    tool: Brush,
+    points: &'a [[f64; 2]],
+    radius: f64,
+    feather: f64,
+    opacity: f64,
+    strength: f64,
+    source: Option<Source>,
+    color: Option<&'a str>,
+}
+
+fn stroked(picture: &RgbaImage, spec: StrokeSpec<'_>) -> Result<RgbaImage> {
+    let StrokeSpec {
+        tool,
+        points,
+        radius,
+        feather,
+        opacity,
+        strength,
+        source,
+        color,
+    } = spec;
+    let (w, h) = picture.dimensions();
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    let r_px = (radius * wf.min(hf)).max(1.0) as f32;
+    let feather = feather as f32;
+    let inner = r_px * (1.0 - feather).max(0.0);
+    let falloff = |d: f32| -> f32 {
+        if d >= r_px {
+            0.0
+        } else if d <= inner {
+            1.0
+        } else {
+            smooth((r_px - d) / (r_px - inner).max(1e-4))
+        }
+    };
+    let mut stamps: Vec<(f32, f32, f32, f32)> = Vec::new();
+    if points.len() == 1 {
+        stamps.push(((points[0][0] * wf) as f32, (points[0][1] * hf) as f32, 1.0, 0.0));
+    } else {
+        for pair in points.windows(2) {
+            let (x0, y0) = (pair[0][0] * wf, pair[0][1] * hf);
+            let (x1, y1) = (pair[1][0] * wf, pair[1][1] * hf);
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let len = (dx * dx + dy * dy).sqrt();
+            let steps = (len / (f64::from(r_px) * 0.25).max(1.0)).ceil().max(1.0) as usize;
+            let (ux, uy) = if len > 0.0 { ((dx / len) as f32, (dy / len) as f32) } else { (1.0, 0.0) };
+            for i in 0..=steps {
+                let t = i as f64 / steps as f64;
+                stamps.push(((x0 + dx * t) as f32, (y0 + dy * t) as f32, ux, uy));
+            }
+        }
+    }
+    if stamps.len() > 4096 {
+        return Err("That stroke is too long; use fewer points or a larger radius".into());
+    }
+    let snapshot = picture.clone();
+    if tool == Brush::Inpaint {
+        let mut mask = vec![false; (w as usize) * (h as usize)];
+        for &(cx, cy, _, _) in &stamps {
+            let x0 = (cx - r_px).floor().max(0.0) as u32;
+            let y0 = (cy - r_px).floor().max(0.0) as u32;
+            let x1 = ((cx + r_px).ceil() as i64).clamp(0, w as i64 - 1) as u32;
+            let y1 = ((cy + r_px).ceil() as i64).clamp(0, h as i64 - 1) as u32;
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+                    if falloff(d) > 0.0 {
+                        mask[y as usize * w as usize + x as usize] = true;
+                    }
+                }
+            }
+        }
+        let filled = inpaint_masked(&snapshot, &mask, 60);
+        let keep = (opacity * strength) as f32;
+        let mut out = snapshot.clone();
+        for (at, masked) in mask.iter().enumerate() {
+            if !masked {
+                continue;
+            }
+            let (x, y) = (at % w as usize, at / w as usize);
+            let under = snapshot.get_pixel(x as u32, y as u32);
+            let over = filled.get_pixel(x as u32, y as u32);
+            let pixel = out.get_pixel_mut(x as u32, y as u32);
+            for c in 0..3 {
+                pixel[c] = (f32::from(under[c]) + (f32::from(over[c]) - f32::from(under[c])) * keep + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+        return Ok(out);
+    }
+    let mut out = picture.clone();
+    let soft = match tool {
+        Brush::Blur => Some(blurred(&snapshot, f64::from(r_px) * 0.35)),
+        Brush::Sharpen => Some(blurred(&snapshot, f64::from(r_px) * 0.2)),
+        _ => None,
+    };
+    let source_px = source.map(|s| ((s.dx * wf) as f32, (s.dy * hf) as f32));
+    let paint = match color {
+        Some(color) => Some(rgb_colour(color)?),
+        None => None,
+    };
+    let opacity = opacity as f32;
+    let strength = strength as f32;
+    for (cx, cy, ux, uy) in stamps {
+        let (dest_mean, src_mean) = if matches!(tool, Brush::Heal | Brush::Patch) {
+            let (sdx, sdy) = source_px.unwrap_or((0.0, 0.0));
+            (patch_mean(&snapshot, cx, cy, r_px), patch_mean(&snapshot, cx + sdx, cy + sdy, r_px))
+        } else {
+            ([0.0; 3], [0.0; 3])
+        };
+        let x0 = (cx - r_px).floor().max(0.0) as u32;
+        let y0 = (cy - r_px).floor().max(0.0) as u32;
+        let x1 = ((cx + r_px).ceil() as i64).clamp(0, w as i64 - 1) as u32;
+        let y1 = ((cy + r_px).ceil() as i64).clamp(0, h as i64 - 1) as u32;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+                let wgt = falloff(d);
+                if wgt <= 0.0 {
+                    continue;
+                }
+                let k = (wgt * opacity * strength).clamp(0.0, 1.0);
+                let under = sample(&snapshot, x as f32, y as f32);
+                let mut next = [under[0], under[1], under[2]];
+                let mut blend = true;
+                match tool {
+                    Brush::Clone => {
+                        let (sdx, sdy) = source_px.unwrap_or((0.0, 0.0));
+                        let src = sample(&snapshot, x as f32 + sdx, y as f32 + sdy);
+                        next = [src[0], src[1], src[2]];
+                    }
+                    Brush::Heal | Brush::Patch => {
+                        let (sdx, sdy) = source_px.unwrap_or((0.0, 0.0));
+                        let src = sample(&snapshot, x as f32 + sdx, y as f32 + sdy);
+                        for at in 0..3 {
+                            next[at] = (src[at] + dest_mean[at] - src_mean[at]).clamp(0.0, 255.0);
+                        }
+                    }
+                    Brush::Inpaint => {}
+                    Brush::Smudge => {
+                        let src = sample(&snapshot, x as f32 - ux * r_px * 0.5, y as f32 - uy * r_px * 0.5);
+                        next = [src[0], src[1], src[2]];
+                    }
+                    Brush::Dodge => {
+                        blend = false;
+                        for at in 0..3 {
+                            next[at] = (under[at] + (255.0 - under[at]) * k).clamp(0.0, 255.0);
+                        }
+                    }
+                    Brush::Burn => {
+                        blend = false;
+                        for at in 0..3 {
+                            next[at] = (under[at] * (1.0 - k)).clamp(0.0, 255.0);
+                        }
+                    }
+                    Brush::Blur => {
+                        if let Some(soft) = &soft {
+                            let src = sample(soft, x as f32, y as f32);
+                            next = [src[0], src[1], src[2]];
+                        }
+                    }
+                    Brush::Sharpen => {
+                        blend = false;
+                        if let Some(soft) = &soft {
+                            let src = sample(soft, x as f32, y as f32);
+                            for at in 0..3 {
+                                next[at] = (under[at] + (under[at] - src[at]) * k * 2.0).clamp(0.0, 255.0);
+                            }
+                        }
+                    }
+                    Brush::Saturate => {
+                        blend = false;
+                        let grey = luma([under[0], under[1], under[2]]);
+                        for at in 0..3 {
+                            next[at] = (grey + (under[at] - grey) * (1.0 + k)).clamp(0.0, 255.0);
+                        }
+                    }
+                    Brush::Desaturate => {
+                        blend = false;
+                        let grey = luma([under[0], under[1], under[2]]);
+                        for at in 0..3 {
+                            next[at] = (grey + (under[at] - grey) * (1.0 - k)).clamp(0.0, 255.0);
+                        }
+                    }
+                    Brush::Paint => {
+                        if let Some(paint) = paint {
+                            next = paint;
+                        }
+                    }
+                }
+                let pixel = out.get_pixel_mut(x, y);
+                for at in 0..3 {
+                    let v = if blend { under[at] + (next[at] - under[at]) * k } else { next[at] };
+                    pixel[at] = (v + 0.5).clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn inpaint_masked(picture: &RgbaImage, mask: &[bool], iterations: usize) -> RgbaImage {
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let mut out = picture.clone();
+    let mut filled: Vec<bool> = mask.iter().map(|masked| !*masked).collect();
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0usize, 0usize);
+    let mut any_mask = false;
+    for y in 0..h {
+        for x in 0..w {
+            if mask[y * w + x] {
+                any_mask = true;
+                left = left.min(x);
+                top = top.min(y);
+                right = right.max(x);
+                bottom = bottom.max(y);
+            }
+        }
+    }
+    if !any_mask {
+        return out;
+    }
+    for _ in 0..iterations {
+        let mut updates: Vec<(usize, [f32; 3])> = Vec::new();
+        for y in top..=bottom {
+            for x in left..=right {
+                let idx = y * w + x;
+                if !mask[idx] || filled[idx] {
+                    continue;
+                }
+                let mut sum = [0.0f32; 3];
+                let mut count = 0.0f32;
+                for dy in -1i64..=1 {
+                    for dx in -1i64..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = x as i64 + dx;
+                        let ny = y as i64 + dy;
+                        if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                            continue;
+                        }
+                        let near = ny as usize * w + nx as usize;
+                        if filled[near] {
+                            let p = out.get_pixel(nx as u32, ny as u32);
+                            for c in 0..3 {
+                                sum[c] += f32::from(p[c]);
+                            }
+                            count += 1.0;
+                        }
+                    }
+                }
+                if count > 0.0 {
+                    updates.push((idx, sum.map(|v| v / count)));
+                }
+            }
+        }
+        if updates.is_empty() {
+            break;
+        }
+        for (idx, colour) in updates {
+            let (x, y) = ((idx % w) as u32, (idx / w) as u32);
+            let pixel = out.get_pixel_mut(x, y);
+            for c in 0..3 {
+                pixel[c] = (colour[c] + 0.5).clamp(0.0, 255.0) as u8;
+            }
+            filled[idx] = true;
+        }
+    }
+    for _ in 0..24 {
+        let prev = out.clone();
+        for y in top..=bottom {
+            for x in left..=right {
+                let idx = y * w + x;
+                if !mask[idx] {
+                    continue;
+                }
+                let mut sum = [0.0f32; 3];
+                let mut count = 0.0f32;
+                for (dx, dy) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    let nx = x as i64 + dx;
+                    let ny = y as i64 + dy;
+                    if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                        continue;
+                    }
+                    let p = prev.get_pixel(nx as u32, ny as u32);
+                    for c in 0..3 {
+                        sum[c] += f32::from(p[c]);
+                    }
+                    count += 1.0;
+                }
+                if count > 0.0 {
+                    let pixel = out.get_pixel_mut(x as u32, y as u32);
+                    for c in 0..3 {
+                        pixel[c] = (sum[c] / count + 0.5).clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn descratched(picture: &RgbaImage, threshold: f32, radius: f64, strength: f32) -> RgbaImage {
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    let local = blurred(picture, radius);
+    let mut mask = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let p = picture.get_pixel(x as u32, y as u32);
+            let l = luma([f32::from(p[0]), f32::from(p[1]), f32::from(p[2])]);
+            let q = local.get_pixel(x as u32, y as u32);
+            let near = luma([f32::from(q[0]), f32::from(q[1]), f32::from(q[2])]);
+            if l > near + threshold && l > 140.0 {
+                mask[y * w + x] = true;
+            }
+        }
+    }
+    let mut grown = mask.clone();
+    for y in 1..h.saturating_sub(1) {
+        for x in 1..w.saturating_sub(1) {
+            if mask[y * w + x] {
+                for dy in -1i64..=1 {
+                    for dx in -1i64..=1 {
+                        let nx = (x as i64 + dx) as usize;
+                        let ny = (y as i64 + dy) as usize;
+                        grown[ny * w + nx] = true;
+                    }
+                }
+            }
+        }
+    }
+    let filled = inpaint_masked(picture, &grown, 60);
+    let keep = (strength / 100.0).clamp(0.0, 1.0);
+    let mut out = picture.clone();
+    for (at, masked) in grown.iter().enumerate() {
+        if !masked {
+            continue;
+        }
+        let (x, y) = ((at % w) as u32, (at / w) as u32);
+        let under = picture.get_pixel(x, y);
+        let over = filled.get_pixel(x, y);
+        let pixel = out.get_pixel_mut(x, y);
+        for c in 0..3 {
+            pixel[c] = (f32::from(under[c]) + (f32::from(over[c]) - f32::from(under[c])) * keep + 0.5).clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
 }
 
 fn over_one(under: Rgba<u8>, over: Rgba<u8>) -> Rgba<u8> {

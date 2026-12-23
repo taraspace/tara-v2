@@ -18,7 +18,6 @@ use tara_audit::Audit;
 use tara_auth::Auth;
 use tara_calendar::Calendar;
 use tara_cloud::Servers;
-use tara_crafts::Crafts;
 use tara_db::{Error, Result, StatusCode, bad};
 use tara_design::Design;
 use tara_factory::Factory;
@@ -226,23 +225,6 @@ const APPS: &[Manifest] = &[
         ],
     },
     Manifest {
-        app: "crafts",
-        name: "Crafts archive",
-        description: "Traditional crafts of Southeast Asia: 80 crafts of 11 ASEAN countries, with credited Wikimedia Commons pictures and sources",
-        keywords: &[
-            "craft",
-            "heritage",
-            "culture",
-            "asean",
-            "weaving",
-            "textile",
-            "archive",
-            "tradition",
-            "museum",
-            "art",
-        ],
-    },
-    Manifest {
         app: "interpreter",
         name: "Interpreter",
         description: "Interpret Thai, English and Burmese: record or type, and a model writes down the exact words, translates them and labels who spoke, kept as projects on your credit",
@@ -420,12 +402,6 @@ const APPS: &[Manifest] = &[
         description: "Build private Orbit apps from files, lint/compile them, use them yourself and publish them for others",
         keywords: &["factory", "builder", "orbit app", "publish", "vibe code", "app builder"],
     },
-    Manifest {
-        app: "erp",
-        name: "ERP",
-        description: "Small-business ERP on your own database: sales, inventory and suppliers",
-        keywords: &["erp", "sales", "inventory", "stock", "supplier", "purchase", "business", "pos"],
-    },
 ];
 
 #[derive(Clone, Copy)]
@@ -451,7 +427,6 @@ pub(crate) enum Kind {
     Design,
     Lsi,
     Argus,
-    Crafts,
     Audit,
     Nexteditor,
     Swarm,
@@ -459,7 +434,6 @@ pub(crate) enum Kind {
     Projects,
     Code,
     Secrets,
-    Erp,
     Distributor,
     Video,
     Factory,
@@ -490,7 +464,6 @@ fn search(query: &str) -> Vec<&'static Manifest> {
 /// Orbit apps that have a screen on the web, those that live only there included.
 pub const SCREENS: &[&str] = &[
     "models",
-    "crafts",
     "audit",
     "nexteditor",
     "inswarmgen",
@@ -536,7 +509,6 @@ pub const SCREENS: &[&str] = &[
     "email",
     "recs",
     "distributor",
-    "erp",
     "video",
 ];
 
@@ -714,13 +686,6 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "swarm_set_audience" => ("inswarmgen", result["artifact"]["slug"].as_str()),
         "update_note" if result["archived"] == true => ("notes", Some("")),
         "update_note" => ("notes", result["noteId"].as_str()),
-        "sale_record" => ("erp", result["id"].as_str()),
-        "inventory_upsert" => ("erp", Some("")),
-        "inventory_move" => ("erp", Some("")),
-        "supplier_upsert" => ("erp", result["id"].as_str()),
-        "po_create" => ("erp", result["id"].as_str()),
-        "po_receive" => ("erp", result["id"].as_str()),
-        "erp_init" => ("erp", Some("")),
         _ => return None,
     };
     Some(Show {
@@ -769,8 +734,6 @@ pub struct Services {
     pub lsi: Lsi,
     /// Pictures read by a model into observations and alerts, in its own database.
     pub argus: tara_argus::Argus,
-    /// The ASEAN crafts archive, a read-only SQLite file inside the binary.
-    pub crafts: Crafts,
     /// Site audits: fixed checks over a site's own pages, free.
     pub audit: Audit,
     /// NextEditor's public course catalog, read live and kept a few minutes.
@@ -782,7 +745,6 @@ pub struct Services {
     pub code: tara_code::Code,
     /// What akmrouter sold, carried over raw: support, announcements, storage, databases, runners, email, recs.
     pub platform: Platform,
-    pub erp: tara_erp::Erp,
     /// Resellers of credit, and vouchers any member redeems.
     pub distributors: tara_distributors::Distributors,
     /// The person's sign-ins to outside services (GitHub, Vercel), whose MCP servers Tara calls.
@@ -898,7 +860,6 @@ impl Apps {
             "design" => (Kind::Design, actions!(services.design.specs())),
             "lsi" => (Kind::Lsi, actions!(services.lsi.specs())),
             "argus" => (Kind::Argus, actions!(services.argus.specs())),
-            "crafts" => (Kind::Crafts, actions!(services.crafts.specs())),
             "audit" => (Kind::Audit, actions!(services.audit.specs())),
             "nexteditor" => (Kind::Nexteditor, actions!(services.nexteditor.specs())),
             "inswarmgen" => (Kind::Swarm, actions!(services.swarm.specs())),
@@ -908,7 +869,6 @@ impl Apps {
             "secrets" => (Kind::Secrets, actions!(services.secrets.specs())),
             "video" => (Kind::Video, actions!(crate::video_app::specs())),
             "factory" => (Kind::Factory, actions!(services.factory.specs())),
-            "erp" => (Kind::Erp, actions!(services.erp.specs())),
             "distributor" => (Kind::Distributor, actions!(services.distributors.specs())),
             app if tara_platform::actions::APPS.contains(&app) => (Kind::Platform, actions!(services.platform.specs(app))),
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such app".into())),
@@ -962,7 +922,6 @@ impl Apps {
             Kind::Design => services.design.run(user, tool, arguments, once).await,
             Kind::Lsi => services.lsi.run(user, tool, arguments, once).await,
             Kind::Argus => services.argus.run(user, tool, arguments, once).await,
-            Kind::Crafts => services.crafts.run(user, tool, arguments).await,
             Kind::Audit => services.audit.run_action(user, tool, arguments, once).await,
             Kind::Nexteditor => services.nexteditor.run(user, tool, arguments).await,
             Kind::Swarm => services.swarm.run(user, tool, arguments, once).await,
@@ -972,7 +931,6 @@ impl Apps {
             Kind::Secrets => services.secrets.run(user, tool, arguments).await,
             Kind::Video => crate::video_app::run(&services.spaces, user, tool, arguments, once).await,
             Kind::Factory => services.factory.run(user, tool, arguments, once).await,
-            Kind::Erp => services.erp.run(user, tool, arguments, once).await,
             Kind::Distributor => services.distributors.run(user, tool, arguments, once).await,
             Kind::Platform => services.platform.run(headers, tool, arguments, once).await,
         };
@@ -1095,7 +1053,6 @@ mod tests {
                 "skills",
                 "audit",
                 "nexteditor",
-                "crafts",
                 "interpreter",
                 "unslop",
                 "ads",
@@ -1115,8 +1072,7 @@ mod tests {
                 "email",
                 "recs",
                 "distributor",
-                "factory",
-                "erp"
+                "factory"
             ]
         );
         assert_eq!(found("inbox"), ["messages"]);

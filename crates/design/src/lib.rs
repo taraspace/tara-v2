@@ -20,7 +20,7 @@ use tara_spaces::Spaces;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-pub use pentool::{STEPS, Step, limits::STEPS as MAX_STEPS};
+pub use pentool::{CompareLayout, Compared, STEPS, Step, limits::STEPS as MAX_STEPS};
 
 /// Drawing at once on one core copy (designs and photos together), and how long one call may take.
 pub const AT_ONCE: usize = 2;
@@ -100,23 +100,50 @@ pub fn check_steps(steps: &[Step]) -> std::result::Result<(), String> {
     pentool::check_steps(steps)
 }
 
-/// A list of drawing operations that cannot reach a file or a link.
-pub fn operations(value: &Value) -> Result<&Vec<Value>> {
+/// Makes a before/after comparison PNG and measures both pictures, off the async threads.
+pub async fn compare_photos(before: Vec<u8>, after: Vec<u8>, layout: CompareLayout) -> Result<Compared> {
+    work(move |deadline| pentool::compare(&before, &after, layout, deadline)).await
+}
+
+/// A list of drawing operations that cannot reach a file or a link. `op` is accepted as an alias for `type` and
+/// removed, so a model that slips once does not lose the edit.
+pub fn operations(value: &Value) -> Result<Vec<Value>> {
     let list = value
         .as_array()
         .filter(|list| !list.is_empty() && list.len() <= MAX_OPERATIONS)
         .ok_or_else(|| bad(&format!("Send 1 to {MAX_OPERATIONS} operations")))?;
-    for operation in list {
-        let kind = operation.get("type").and_then(Value::as_str).unwrap_or("");
-        if !OPERATIONS.contains(&kind) {
-            return Err(bad(&format!("\"{kind}\" is not an operation; use one of: {}", OPERATIONS.join(", "))));
+    let mut out = Vec::with_capacity(list.len());
+    for raw in list {
+        if !raw.is_object() {
+            return Err(bad(
+                "Each operation is an object with \"type\", for example {\"type\":\"put-text\", \"id\":\"title\", \"content\":\"Hello\", \"x\":540, \"y\":600, \"font_size\":96, \"fill\":\"#ffffff\", \"align\":\"center\"}",
+            ));
         }
-        clean(operation, "")?;
+        let mut operation = raw.clone();
+        let kind = if let Some(kind) = operation.get("type").and_then(Value::as_str).filter(|kind| !kind.is_empty()) {
+            kind.to_owned()
+        } else if let Some(alias) = operation.get("op").and_then(Value::as_str).filter(|alias| !alias.is_empty()) {
+            alias.to_owned()
+        } else {
+            return Err(bad(&format!("Each operation needs \"type\" (not \"op\"), one of: {}", OPERATIONS.join(", "))));
+        };
+        if let Some(map) = operation.as_object_mut() {
+            map.remove("op");
+            map.insert("type".into(), Value::String(kind.clone()));
+        }
+        if !OPERATIONS.contains(&kind.as_str()) {
+            return Err(bad(&format!(
+                "\"{kind}\" is not an operation; use one of: {} (each operation is {{\"type\":\"put-text\", ...}})",
+                OPERATIONS.join(", ")
+            )));
+        }
+        clean(&operation, "")?;
+        out.push(operation);
     }
     if value.to_string().len() > MAX_OPERATION_BYTES {
         return Err(bad("Those operations are too long; send fewer at a time"));
     }
-    Ok(list)
+    Ok(out)
 }
 
 fn clean(value: &Value, key: &str) -> Result<()> {
@@ -241,7 +268,7 @@ impl Design {
         if !(1..=MAX_CANVAS).contains(&size.0) || !(1..=MAX_CANVAS).contains(&size.1) {
             return Err(bad(&format!("The canvas is 1 to {MAX_CANVAS} pixels each way")));
         }
-        let list = first.map(operations).transpose()?.cloned().unwrap_or_default();
+        let list = first.map(operations).transpose()?.unwrap_or_default();
         let have = self.list(account).await?;
         if have.len() >= MAX_DESIGNS {
             return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, format!("At most {MAX_DESIGNS} designs")));
@@ -288,7 +315,7 @@ impl Design {
         let source = self.read_doc(account, name).await?;
         let (doc, pictures) = self.open(account, &source).await?;
         let revision = doc.revision;
-        let parts = work(move |deadline| doc.parts(None, &pictures, deadline)).await?;
+        let (parts, ground) = work(move |deadline| Ok((doc.parts(None, &pictures, deadline)?, doc.ground(None)?))).await?;
         let parts: Vec<Value> = parts
             .into_iter()
             .map(|part| {
@@ -299,13 +326,13 @@ impl Design {
                 json!({"id": part.id, "x": part.x, "y": part.y, "width": part.width, "height": part.height, "box": part.frame, "key": key, "svg": svg})
             })
             .collect();
-        Ok(json!({"name": name, "bytes": source.len(), "cut": false, "revision": revision, "design": source, "parts": parts}))
+        Ok(json!({"name": name, "bytes": source.len(), "cut": false, "revision": revision, "design": source, "parts": parts, "ground": ground}))
     }
 
     /// Applies operations, all or none, keeping the design as it was to go back to once. When somebody else saved in
     /// the meantime, the operations are applied again to what they saved, so both changes stay.
     pub async fn edit(&self, account: Uuid, name: &str, ops: &Value) -> Result<Value> {
-        let list = Arc::new(operations(ops)?.clone());
+        let list = Arc::new(operations(ops)?);
         for _ in 0..TRIES {
             let was = self.read_doc(account, name).await?;
             let (source, list) = (was.clone(), list.clone());
@@ -451,6 +478,13 @@ mod tests {
             assert!(operations(&bad).is_err(), "{bad}");
         }
         assert!(operations(&Value::Array(vec![json!({"type": "put-shape"}); MAX_OPERATIONS + 1])).is_err());
+
+        // Models sometimes write `op` instead of `type`; it is accepted once and removed before the engine sees it.
+        let fixed = operations(&json!([{"op": "put-text", "id": "t", "content": "Hi", "x": 10, "y": 20}])).unwrap();
+        assert_eq!(fixed[0]["type"], "put-text");
+        assert!(fixed[0].get("op").is_none());
+        let missing = operations(&json!([{"content": "Hi"}])).unwrap_err().1;
+        assert!(missing.contains("\"type\"") && missing.contains("\"op\""), "{missing}");
     }
 
     #[test]

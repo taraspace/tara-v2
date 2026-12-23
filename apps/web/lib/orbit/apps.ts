@@ -1,8 +1,8 @@
 /** What an Orbit app is, and what a session remembers about the ones it has open. */
-import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, Gamepad2, Landmark, ScanSearch, AtSign, Bot, Briefcase, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, SquareTerminal, Star, Store, Trophy, Users, type LucideIcon } from "lucide-react";
+import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, Gamepad2, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, SquareTerminal, Star, Store, Trophy, Users, type LucideIcon } from "lucide-react";
 
 export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "linux" | "settings" | "noise"
-  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "erp" | "distributor" | "live" | "crafts" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads";
+  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads";
 
 export type OrbitApp = {
   name: string;
@@ -54,7 +54,6 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   skills: { name: "Skills", note: "Instructions from skills.sh and GitHub that Tara follows when a task fits", icon: Sparkles, needsAccount: true, group: "tara" },
   nexteditor: { name: "NextEditor courses", note: "Find a course or lesson to study, opened on nexteditor.dev", icon: GraduationCap, needsAccount: true, group: "more" },
   audit: { name: "Site audit", note: "Paste a website's link: what a visitor meets, and what to fix", icon: ScanSearch, needsAccount: false, group: "more" },
-  crafts: { name: "Crafts archive", note: "Traditional crafts of Southeast Asia, with credited pictures and sources", icon: Landmark, needsAccount: true, group: "more" },
   brain: { name: "Brain", note: "Your chats and what Tara did in them, as a map", icon: Network, needsAccount: true, group: "everyday" },
   markets: { name: "Markets", note: "Live crypto prices and charts to study with Tara", icon: LineChart, needsAccount: true, group: "more" },
   // Core apps shown by the plain actions screen (`components/panel/actions-app.tsx`) until they get their own.
@@ -74,7 +73,6 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   recs: { name: "Recommendations", note: "Similar items and picks for each user", icon: Sparkles, needsAccount: true, group: "tara" },
   distributor: { name: "Distributor", note: "Sell Tara credit, and redeem a voucher", icon: HandCoins, needsAccount: true, group: "more" },
   video: { name: "Video", note: "Trim, join and add music to your videos", icon: Clapperboard, needsAccount: true, group: "more" },
-  erp: { name: "ERP", note: "Sales, inventory and suppliers on your own database", icon: Briefcase, needsAccount: true, group: "cloud" },
 };
 
 /** Apps drawn by the plain actions screen. */

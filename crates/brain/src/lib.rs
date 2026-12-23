@@ -69,7 +69,6 @@ pub fn kind(tool: &str) -> &'static str {
         "lsi_questions",
         "lsi_domains",
         "lsi_topics",
-        "crafts_",
         "local_read",
         "local_list",
         "local_search",

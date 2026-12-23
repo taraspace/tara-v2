@@ -660,14 +660,14 @@ fn add_worker_tools(tools: &mut Vec<Value>, claimed: &Claimed) {
 struct ToolSurface {
     offered: Vec<Value>,
     /// `None` keeps the old flat list where every listed tool may run. `Some` holds the catalog tools pinned or loaded
-    /// for this reply; a catalog tool outside it is refused even if the model invents the call.
+    /// for this chat session; a catalog tool outside it is refused even if the model invents the call.
     allowed: Option<HashSet<String>>,
     catalog: Vec<ToolSpec>,
 }
 
 /// Builds what one step offers and what it may run. Progressive loading uses a stable pinned prefix plus the tools
-/// loaded from this turn's saved `load_tools` calls, appended after the fixed worker tools so the prompt prefix stays
-/// cacheable and newly loaded definitions do not reorder earlier ones.
+/// loaded from this chat session's saved `load_tools`/`unload_tools` calls, appended after the fixed worker tools so
+/// the prompt prefix stays cacheable and newly loaded definitions do not reorder earlier ones.
 async fn tool_surface(chat: &Chat, claimed: &Claimed, messages: &[Value]) -> ToolSurface {
     let catalog = chat.tools.list();
     // Yolo runs approvals through, so even tools that would ask are offered where nothing can be asked.
@@ -702,7 +702,11 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, messages: &[Value]) -> Too
     }
     if let Some(pinned) = chat.tools.pinned() {
         let pinned = tool_catalog::pinned_available(&catalog, &pinned, offered);
-        let loaded = tool_catalog::loaded_from_messages(messages, &catalog, &pinned, offered);
+        let session = match claimed.tool_messages(&chat.db).await {
+            Ok(messages) => messages,
+            Err(_) => messages.to_vec(),
+        };
+        let loaded = tool_catalog::loaded_from_messages(&session, &catalog, &pinned, offered);
         let mut tools = Vec::new();
         let mut allowed = HashSet::new();
         for name in &pinned {
@@ -1218,21 +1222,22 @@ fn ended(call: &Call, ok: bool, content: &str) -> Value {
 async fn run_meta(chat: &Chat, claimed: &Claimed, name: &str, arguments: &Value, call_id: &str) -> std::result::Result<Value, String> {
     let catalog = chat.tools.list();
     let Some(pinned) = chat.tools.pinned() else {
-        return Err("Tool search is not enabled for this reply.".into());
+        return Err("Tool search is not enabled for this chat.".into());
     };
     let allow_ask = claimed.can_ask || claimed.approval == store::Approval::Yolo;
     let messages = claimed
-        .messages(&chat.db)
+        .tool_messages(&chat.db)
         .await
         .map_err(|error| format!("Could not read the chat: {}", error.1))?;
     match name {
         tool_catalog::SEARCH => tool_catalog::search_result(&catalog, &pinned, &messages, arguments, allow_ask),
         tool_catalog::LOAD => tool_catalog::load_result(&catalog, &pinned, &messages, call_id, arguments, allow_ask),
+        tool_catalog::UNLOAD => tool_catalog::unload_result(&catalog, &pinned, &messages, call_id, arguments, allow_ask),
         _ => Err("There is no such tool.".into()),
     }
 }
 
-const NOT_LOADED: &str = "That tool is not loaded for this reply. Use search_tools to find it, then load_tools, and call it on the next step.";
+const NOT_LOADED: &str = "That tool is not loaded for this chat. Use search_tools to find it, then load_tools, and call it on the next step. If it was unloaded, load it again the same way.";
 
 /// False when the turn is no longer this worker's.
 async fn run_tool(chat: &Chat, claimed: &Claimed, run: &Run, call: &Call, allowed: Option<&HashSet<String>>, scope: ToolScope) -> Result<bool> {
@@ -1243,6 +1248,7 @@ async fn run_tool(chat: &Chat, claimed: &Claimed, run: &Run, call: &Call, allowe
     let spec = chat.tools.list().into_iter().find(|tool| tool.name == call.name);
     let started = Instant::now();
     let mut show = None;
+    let mut attached: Option<(String, String)> = None;
     let meta = tool_catalog::is_meta(&call.name) && scope != ToolScope::FellowChannel;
     let own = claimed.parent.is_none() && selfview::is(&call.name) && scope != ToolScope::FellowChannel;
     let (ok, content) = match (spec, serde_json::from_str::<Value>(&call.arguments)) {
@@ -1284,8 +1290,16 @@ async fn run_tool(chat: &Chat, claimed: &Claimed, run: &Run, call: &Call, allowe
                 .call(claimed.account, &call.name, arguments.clone(), &format!("{}:{}", claimed.turn, call.id))
                 .await
             {
-                Ok(result) => {
+                Ok(mut result) => {
                     show = chat.tools.show(&call.name, &arguments, &result);
+                    if let Some(image) = result.get("tara_image") {
+                        if let Some(url) = image["url"].as_str().filter(|url| !url.is_empty()) {
+                            attached = Some((url.to_owned(), image["note"].as_str().unwrap_or("Picture from the tool").to_owned()));
+                        }
+                        if let Some(map) = result.as_object_mut() {
+                            map.remove("tara_image");
+                        }
+                    }
                     (true, result.to_string())
                 }
                 Err(why) => (false, why),
@@ -1297,6 +1311,20 @@ async fn run_tool(chat: &Chat, claimed: &Claimed, run: &Run, call: &Call, allowe
         .mark("tool_done", json!({"name": call.name, "ok": ok, "took": started.elapsed().as_millis() as u64}));
     let content: String = content.chars().take(MAX_RESULT_CHARS).collect();
     let saved = claimed.finish_tool(&chat.db, &call.id, ok, &content).await?;
+    if saved && let Some((url, note)) = attached {
+        let body = json!({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": format!("[{note}]")},
+                {"type": "image_url", "image_url": {"url": url}}
+            ],
+            "tara_auto": "tool_image",
+            "tara_once": format!("image:{}", call.id)
+        });
+        if !claimed.save_once(&chat.db, &format!("image:{}", call.id), &body).await? {
+            return Ok(false);
+        }
+    }
     let mut event = ended(call, ok, &content);
     event["ms"] = json!(started.elapsed().as_millis() as u64);
     if let Some(show) = show {

@@ -82,14 +82,12 @@ fn app_on(db: PgPool) -> Router {
             None,
         ),
         ads: tara_ads::Ads::new(db.clone()),
-        crafts: tara_crafts::Crafts::open(),
         audit: tara_audit::Audit::new(db.clone(), "test-salt"),
         nexteditor: tara_nexteditor::Nexteditor::new(None),
         brain: tara_brain::Brain::new(db.clone()),
         swarm: tara_swarm::Swarm::new(None, None),
         distributors: tara_distributors::Distributors::new(db.clone()),
         platform: Platform::new(db, client, auth.clone(), gateway),
-        erp: tara_erp::Erp::new(),
         live: Realtime::off(),
     };
     mcp::router(app, auth, services, ORIGIN.into())

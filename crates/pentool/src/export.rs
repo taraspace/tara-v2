@@ -224,6 +224,24 @@ impl Doc {
         })
     }
 
+    /// The page's background alone as an SVG, unless it is one solid `#rrggbb`, which the editor paints itself.
+    pub fn ground(&self, page: Option<&str>) -> Result<Option<String>> {
+        let page = self.page(page)?;
+        if matches!(&page.canvas.background, Paint::Flat(value) if value.len() == 7 && value.starts_with('#')) {
+            return Ok(None);
+        }
+        let none = Pictures::new();
+        let mut scene = Scene::new(&none);
+        let bare = Page {
+            layers: vec![],
+            ..page.clone()
+        };
+        scene.page(&bare, true);
+        Ok(Some(
+            scene.tree(&Area::new(0.0, 0.0, page.canvas.width, page.canvas.height))?.to_string(&small()),
+        ))
+    }
+
     /// The top objects a plain canvas cannot draw the same way (gradients, shadows, groups, wrapped words, pictures).
     pub fn parts(&self, page: Option<&str>, pictures: &Pictures, deadline: &Deadline) -> Result<Vec<Part>> {
         let page = self.page(page)?;

@@ -19,6 +19,5 @@ tara-messages.workspace = true
 tara-artifacts.workspace = true
 tara-gather.workspace = true
 tara-code.workspace = true
-tara-erp.workspace = true
 tara-spaces.workspace = true
 uuid.workspace = true

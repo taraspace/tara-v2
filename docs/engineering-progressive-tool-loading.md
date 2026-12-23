@@ -13,7 +13,7 @@ tool tokens: 42,084  (Tara's byte-based estimate)
 
 The catalog was actually around **292 tools** with every optional feature and device tool enabled. The chat worker silently truncated anything past **256**. Which tools disappeared depended on the environment: sandboxes, Lightsail servers, MCP, connectors, web search, image/video tools, and device tools all change the list. The model could lose tools without anyone noticing.
 
-This is the story of replacing that flat list with **progressive tool loading**: a small pinned core, a searchable server-side catalog, and two meta-tools, `search_tools` and `load_tools`.
+This is the story of replacing that flat list with **progressive tool loading**: a small pinned core, a searchable server-side catalog, and meta-tools `search_tools`, `load_tools` and `unload_tools` (loaded tools stay for the chat session until unloaded).
 
 ---
 
@@ -95,33 +95,34 @@ The result is a compact card, never a full JSON schema:
 }
 ```
 
-### 3. Two meta-tools
+### 3. Three meta-tools
 
 When progressive loading is enabled, the worker adds:
 
-- **`search_tools(query, limit?)`** — searches only the tools available to this account and reply. It hides `ask_first` tools when the person cannot be asked. It returns up to 10 compact cards, default 6.
-- **`load_tools(names[])`** — validates exact names against the catalog, applies the reply's load limit, and reports what was loaded, what was already available, and what was skipped and why.
+- **`search_tools(query, limit?)`** — searches only the tools available to this account and chat. It hides `ask_first` tools when the person cannot be asked. It returns up to 10 compact cards, default 6, marking tools already loaded in the session.
+- **`load_tools(names[])`** — validates exact names against the catalog, applies the session's load limit, and reports what was loaded, what was already available, and what was skipped and why.
+- **`unload_tools(names[])`** — removes tools loaded earlier in the session, freeing room for others; pinned tools cannot be unloaded. A tool can be loaded again later with `load_tools`.
 
-Loaded tools are appended to the **next** step and stay available for the rest of the reply.
+Loaded tools are appended to the **next** step and stay available for the rest of the chat session until unloaded.
 
 ### 4. Loaded state lives in saved messages, not process memory
 
-The worker does not keep a per-user or per-turn tool set in RAM. `load_tools` calls are already part of the assistant messages saved in `core.message`. On every step, the worker replays those saved calls deterministically:
+The worker does not keep a per-user or per-session tool set in RAM. `load_tools` and `unload_tools` calls are already part of the assistant messages saved in `core.message`. On every step, the worker replays those saved calls from the chat's main turns deterministically:
 
 ```text
-saved assistant messages
-  -> find load_tools calls in order
+saved assistant messages (main turns of this chat)
+  -> find load_tools / unload_tools calls in order
   -> validate names against catalog + approval policy
-  -> apply max-load limit
+  -> apply max-load limit and removals
   -> build the loaded set for this step
 ```
 
 That gives us:
 
-- **Crash recovery for free.** A new worker taking over the turn sees the same `load_tools` calls and offers the same tools.
+- **Crash recovery for free.** A new worker taking over a turn sees the same calls and offers the same tools.
 - **No new table or migration.**
-- **Per-reply isolation.** A new reply starts with only the pinned core again, so the loaded set cannot grow forever across a long chat.
-- **A hard cap.** At most **32** tools can be loaded per reply, at most **8** names per call. The pinned core plus loaded tools stays far below 256.
+- **Session isolation.** Loaded tools stay for the whole chat session until unloaded; a new chat starts with only the pinned core again. Subagents replay only their own turn. Earlier replies' meta-tool calls and answers are hidden from the history the model reads (`store::forget_tool_loading`).
+- **A hard cap.** At most **32** tools can be loaded in a chat session, at most **8** names per call; `unload_tools` frees a slot. The pinned core plus loaded tools stays far below 256.
 
 ### 5. Loading is not permission
 
@@ -131,7 +132,7 @@ Progressive loading changes what is **sent**, not what is **allowed**:
 - `load_tools` refuses unknown names, unavailable tools, `ask_first` tools when the person cannot be asked, and anything over the cap.
 - Execution is gated too. If the model invents a call to a catalog tool it has not loaded, the worker refuses it before any approval question is asked:
 
-  > That tool is not loaded for this reply. Use search_tools to find it, then load_tools, and call it on the next step.
+  > That tool is not loaded for this chat. Use search_tools to find it, then load_tools, and call it on the next step. If it was unloaded, load it again the same way.
 
 - Once a tool is loaded, its normal `ask_first` / approval policy still applies.
 
@@ -182,12 +183,13 @@ The change is covered at three levels:
   - search ranks by name, area, and description
   - `ask_first` tools are hidden when asking is impossible
   - loading is deterministic from saved messages
-  - loading is capped at 32 tools per reply
+  - loading is capped at 32 tools per chat session, and unloading frees a slot
   - skipped names report why
 - **Integration test** in `crates/chat/tests/chat.rs` with a fake model and real Postgres/Redis:
   - an unloaded tool cannot run
   - `search_tools` finds a tool and `load_tools` adds it to the next step
-  - the next reply resets to the pinned set
+  - loaded tools stay for later replies in the same chat and reset in a new chat
+  - `unload_tools` removes one, pinned tools cannot be unloaded, and it can be loaded again
 - **Existing approval tests** still pass unchanged: loading does not bypass `ask_first`.
 
 ---

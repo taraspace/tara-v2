@@ -53,7 +53,7 @@ Today `tara_brain::kind(name)` says what a call does (read, write, delete, actio
 
 | Area | Tools |
 |---|---|
-| Research | `web_search`, `lsi_*`, `crafts_*`, `market_*`, `search_reviews`, `search_entities` |
+| Research | `web_search`, `lsi_*`, `market_*`, `search_reviews`, `search_entities` |
 | Compute | `run_command`, sandbox tools, `local_ai`, `local_gpu`, `local_js`, `analyze_dataset`, servers |
 | Build | `create_artifact`, `edit_artifact`, code projects, `render_design` |
 | Knowledge | notes, Space pages, reviews, drafts |

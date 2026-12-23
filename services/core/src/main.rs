@@ -287,7 +287,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let argus = tara_argus::Argus::new(argus_db, storage.clone(), gateway.clone(), var("ARGUS_MODEL")).with_auth(auth.clone());
     tokio::spawn(argus.clone().work());
-    let crafts = tara_crafts::Crafts::open();
     // The deep audit (ten screenshots, speed, a model's review, $10 of the member's credit) needs FIRECRAWL_API_KEY and file storage; PAGESPEED_API_KEY only lifts Google's limit.
     let audit = tara_audit::Audit::new(db.clone(), &app.api_key).with_deep(tara_audit::Deep {
         gateway: gateway.clone(),
@@ -301,7 +300,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let nexteditor = tara_nexteditor::Nexteditor::new(var("NEXTEDITOR_BASE"));
     let swarm = tara_swarm::Swarm::new(var("SWARM_ORIGIN"), var("SWARM_ACTION_SECRET"));
     let distributors = tara_distributors::Distributors::new(db.clone());
-    let erp = tara_erp::Erp::new();
     let platform = Platform::new(db.clone(), reqwest::Client::new(), auth.clone(), gateway.clone());
     platform.start();
     let connectors = tara_connectors::Connectors::new(db.clone(), auth.clone(), var);
@@ -345,11 +343,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ads: ads.clone(),
             argus: argus.clone(),
             lsi: lsi.clone(),
-            crafts: crafts.clone(),
             nexteditor: nexteditor.clone(),
             swarm: swarm.clone(),
             code: code.clone(),
-            erp: erp.clone(),
             platform: platform.clone(),
             connectors: connectors.clone(),
             secrets: secrets.clone(),
@@ -398,11 +394,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 design,
                 lsi,
                 argus,
-                crafts,
                 audit,
                 swarm,
                 code,
-                erp,
                 nexteditor,
                 distributors,
                 platform,

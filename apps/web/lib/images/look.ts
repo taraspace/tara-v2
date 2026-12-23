@@ -276,6 +276,12 @@ export function describeSteps(steps: PenStep[]): string {
       case "color": return [`${step.range[0]!.toUpperCase()}${step.range.slice(1)}s changed`];
       case "opacity": return [`Opacity ${Math.round(step.opacity * 100)}%`];
       case "sharpen": return [`Sharpen ${Math.round(step.amount)}`];
+      case "denoise": return [`Denoise ${Math.round(step.strength ?? 100)}`];
+      case "despeckle": return ["Dust removed"];
+      case "clarity": return [`Clarity ${Math.round(step.amount)}`];
+      case "tint": return [`Tint ${step.color}`];
+      case "descratch": return ["Scratches repaired"];
+      case "stroke": return [`${step.tool[0]!.toUpperCase()}${step.tool.slice(1)} brush`];
       default: return Object.entries(step).filter(([key, value]) => key !== "op" && typeof value === "number" && value !== 0)
         .map(([key, value]) => `${key === "radius" ? "Blur" : key[0]!.toUpperCase() + key.slice(1)} ${key === "radius" ? value : signed(value as number)}`);
     }

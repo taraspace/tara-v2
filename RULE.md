@@ -66,7 +66,7 @@ none. Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
 
 | You want to | Start here |
 |---|---|
-| Find where something lives | [AGENTS.md, Layout](AGENTS.md#layout), then that area's section |
+| Find where something lives | [AGENTS.md, Layout](AGENTS.md#layout), then that area's file in `docs/areas/` |
 | Add or change a product feature | Its own crate in `crates/`. Apps are screens; the core decides. |
 | Build an Orbit app | [docs/building-an-orbit-app.md](docs/building-an-orbit-app.md) |
 | Add a model or provider | [docs/adding-a-provider.md](docs/adding-a-provider.md) |
@@ -76,7 +76,7 @@ none. Name it `feat/...`, `fix/...`, `chore/...` or `docs/...`.
 | Work on an engine (`tarafold/`, `ringos/`, ...) | It has its own workspace and checks (`scripts/check-engines.sh`) |
 | Change how it deploys | [docs/deploy.md](docs/deploy.md) and `deploy/` |
 
-A change is finished when it works on web, CLI and desktop, or the gap is written into its AGENTS.md section.
+A change is finished when it works on web, CLI and desktop, or the gap is written into its file in `docs/areas/`.
 
 ## Worktrees and forks
 

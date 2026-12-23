@@ -223,8 +223,8 @@ if (wire) {
       replace: `            Kind::${typeName} => services.${snakeId}.run(user, tool, arguments, once).await.map_err(|message| tara_db::bad(&message)),\n            Kind::Platform => services.platform.run(headers, tool, arguments, once).await,`,
     },
     {
-      find: `                "erp"\n            ]\n        );`,
-      replace: `                "erp",\n                "${id}"\n            ]\n        );`,
+      find: `                "factory"\n            ]\n        );`,
+      replace: `                "factory",\n                "${id}"\n            ]\n        );`,
     },
     ...(screen
       ? [

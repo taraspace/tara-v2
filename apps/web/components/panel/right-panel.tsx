@@ -20,7 +20,6 @@ import { LiveApp } from "@/components/panel/live-app";
 import { ReviewsApp } from "@/components/panel/reviews-app";
 import { LeaderboardApp } from "@/components/panel/leaderboard-app";
 import { AuditApp } from "@/components/panel/audit-app";
-import { CraftsApp } from "@/components/panel/crafts-app";
 import { NexteditorApp } from "@/components/panel/nexteditor-app";
 import { DeploymentsApp } from "@/components/panel/deployments-app";
 import { BrainApp } from "@/components/panel/brain-app";
@@ -40,7 +39,6 @@ import { NoiseApp } from "@/components/panel/noise-app";
 import { NotMovedApp } from "@/components/panel/not-moved-app";
 import { SkillsApp } from "@/components/panel/skills-app";
 import { NotesApp } from "@/components/panel/notes-app";
-import { ErpApp } from "@/components/panel/erp-app";
 import { ActionsApp } from "@/components/panel/actions-app";
 import { DistributorApp } from "@/components/panel/distributor-app";
 import { ConnectorsApp } from "@/components/panel/connectors-app";
@@ -291,7 +289,6 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
                 : app === "brain" ? <BrainApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "markets" ? <MarketsApp bar={active === app ? bar : null} />
                 : app === "audit" ? <AuditApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "crafts" ? <CraftsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "deployments" ? <DeploymentsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "nexteditor" ? <NexteditorApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "leaderboard" ? <LeaderboardApp bar={active === app ? bar : null} />
@@ -312,7 +309,6 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
                 : app === "models" ? <ModelsApp />
                 : app === "code" ? <CodeApp onText={(text) => { onText(text); show(); }} />
                 : app === "editor" ? <EditorApp onText={(text) => { onText(text); show(); }} />
-                : app === "erp" ? <ErpApp />
                 : app === "secrets" ? <SecretsApp />
                 : app === "distributor" ? <DistributorApp bar={active === app ? bar : null} />
                 : ACTION_APPS.includes(app) ? <ActionsApp app={app} />

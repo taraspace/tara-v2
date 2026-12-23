@@ -103,14 +103,6 @@ pub const SCOPE_ORBITS_CODE_CREATE: &str = "orbits.code.create";
 pub const SCOPE_ORBITS_CODE_OPEN: &str = "orbits.code.open";
 pub const SCOPE_ORBITS_CODE_WRITE: &str = "orbits.code.write";
 pub const SCOPE_ORBITS_CODE_CLOSE: &str = "orbits.code.close";
-pub const SCOPE_ORBITS_ERP_STATUS: &str = "orbits.erp.status";
-pub const SCOPE_ORBITS_ERP_INIT: &str = "orbits.erp.init";
-pub const SCOPE_ORBITS_ERP_SALES_LIST: &str = "orbits.erp.sales.list";
-pub const SCOPE_ORBITS_ERP_SALES_CREATE: &str = "orbits.erp.sales.create";
-pub const SCOPE_ORBITS_ERP_INVENTORY_LIST: &str = "orbits.erp.inventory.list";
-pub const SCOPE_ORBITS_ERP_INVENTORY_MANAGE: &str = "orbits.erp.inventory.manage";
-pub const SCOPE_ORBITS_ERP_SUPPLY_LIST: &str = "orbits.erp.supply.list";
-pub const SCOPE_ORBITS_ERP_SUPPLY_MANAGE: &str = "orbits.erp.supply.manage";
 
 /// Orbit scopes on Gateway keys. Paid apps (Code, sandboxes and the paid `orbits.apps.*`) need theirs named on the key.
 pub const SCOPE_ORBITS_ARTIFACTS_UPDATE: &str = "orbits.artifacts.update";
@@ -186,14 +178,6 @@ pub const ALL_ORBIT_SCOPES: &[&str] = &[
     SCOPE_ORBITS_CODE_OPEN,
     SCOPE_ORBITS_CODE_WRITE,
     SCOPE_ORBITS_CODE_CLOSE,
-    SCOPE_ORBITS_ERP_STATUS,
-    SCOPE_ORBITS_ERP_INIT,
-    SCOPE_ORBITS_ERP_SALES_LIST,
-    SCOPE_ORBITS_ERP_SALES_CREATE,
-    SCOPE_ORBITS_ERP_INVENTORY_LIST,
-    SCOPE_ORBITS_ERP_INVENTORY_MANAGE,
-    SCOPE_ORBITS_ERP_SUPPLY_LIST,
-    SCOPE_ORBITS_ERP_SUPPLY_MANAGE,
     SCOPE_ORBITS_ARTIFACTS_UPDATE,
     SCOPE_ORBITS_SPACES,
     SCOPE_ORBITS_LIVE,
