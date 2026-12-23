@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import type { ChatSummary } from "@tara/sdk";
 import { MessageSquare, Search } from "lucide-react";
 
@@ -15,8 +16,13 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; chats: ChatSummary[] }>({ query: "", chats: [] });
+  // Index of the highlighted result, -1 when none is highlighted yet.
+  const [active, setActive] = useState(-1);
+  const router = useRouter();
+  const listId = useId();
   const asked = query.trim();
   const results = asked ? found.chats : [];
+  const current = results.length === 0 ? -1 : Math.min(active, results.length - 1);
 
   // The server searches titles and messages, a moment after typing pauses.
   useEffect(() => {
@@ -31,8 +37,14 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
     };
   }, [open, asked]);
 
+  // Keep the highlighted result in view while the arrow keys move it.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    if (current < 0) return;
+    document.getElementById(`${listId}-${current}`)?.scrollIntoView({ block: "nearest" });
+  }, [current, listId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== "k") return;
       event.preventDefault();
       setOpen(true);
@@ -40,6 +52,27 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  const openChat = (id: string) => {
+    setOpen(false);
+    onNavigate();
+    router.push(`/chat/${id}`);
+  };
+
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (results.length === 0) return;
+      event.preventDefault();
+      setActive(event.key === "ArrowDown" ? Math.min(current + 1, results.length - 1) : Math.max(current - 1, 0));
+      return;
+    }
+    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+      const target = results[current >= 0 ? current : 0];
+      if (!target) return;
+      event.preventDefault();
+      openChat(target.id);
+    }
+  };
 
   return <>
     <Button type="button" variant="ghost" size="icon-sm" className="rounded-lg [&_svg]:size-3.5" aria-label="Search" title="Search (Ctrl/Cmd+K)" onClick={() => setOpen(true)}>
@@ -50,17 +83,35 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
         <DialogHeader className="sr-only"><DialogTitle>Search your sessions</DialogTitle><DialogDescription>Search your session history.</DialogDescription></DialogHeader>
         <div className="flex items-center gap-2 border-b border-border px-4">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <Input type="search" aria-label="Search your sessions" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search session history…" autoComplete="off" autoFocus className="h-12 border-0 px-0 shadow-none focus-visible:ring-0" />
+          <Input
+            type="search"
+            role="combobox"
+            aria-label="Search your sessions"
+            aria-autocomplete="list"
+            aria-expanded={results.length > 0}
+            aria-controls={listId}
+            aria-activedescendant={current >= 0 ? `${listId}-${current}` : undefined}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(-1);
+            }}
+            onKeyDown={onInputKeyDown}
+            placeholder="Search session history…"
+            autoComplete="off"
+            autoFocus
+            className="h-12 border-0 px-0 shadow-none focus-visible:ring-0"
+          />
         </div>
         <ScrollArea className="min-h-52">
-        <ul className="space-y-1 p-2" aria-live="polite">
-          {results.map((session) => <li key={session.id}>
-            <Link href={`/chat/${session.id}`} onClick={() => { setOpen(false); onNavigate(); }} className="flex min-h-12 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+        {results.length > 0 ? <ul id={listId} role="listbox" aria-label="Sessions" className="space-y-1 p-2">
+          {results.map((session, index) => <li key={session.id} role="presentation">
+            <Link id={`${listId}-${index}`} role="option" aria-selected={index === current} href={`/chat/${session.id}`} onClick={() => { setOpen(false); onNavigate(); }} onMouseMove={() => setActive(index)} className={`flex min-h-12 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring${index === current ? " bg-muted" : ""}`}>
               <MessageSquare className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="truncate font-medium">{session.title}</span>
             </Link>
           </li>)}
-          {results.length === 0 ? <li className="px-6 py-16 text-center text-sm text-muted-foreground">{!asked ? "Find past conversations." : found.query === asked ? `No matches for “${asked}”` : "Searching…"}</li> : null}
-        </ul>
+        </ul> : null}
+        <p aria-live="polite" className={results.length === 0 ? "px-6 py-16 text-center text-sm text-muted-foreground" : "sr-only"}>{results.length === 0 ? (!asked ? "Find past conversations." : found.query === asked ? `No matches for “${asked}”` : "Searching…") : ""}</p>
         </ScrollArea>
       </DialogContent>
     </Dialog>
