@@ -7,7 +7,7 @@
     "dev": "tauri dev --no-dev-server",
     "build": "bun build.ts",
     "bundle": "tauri build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
     "@tara/sdk": "workspace:*",

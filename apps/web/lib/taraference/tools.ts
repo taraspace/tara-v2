@@ -53,7 +53,7 @@ type Gpu = {
 };
 
 async function gpu(): Promise<string> {
-  const nav = navigator as Navigator & { gpu?: Gpu; deviceMemory?: number };
+  const nav = navigator as Omit<Navigator, "gpu"> & { gpu?: Gpu; deviceMemory?: number };
   const about: Record<string, unknown> = {
     cpuThreads: nav.hardwareConcurrency ?? null,
     memoryGB: nav.deviceMemory ?? null,

@@ -8,7 +8,7 @@
     "start": "bun --env-file=.env.local src/main.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun --env-file=.env.local src/db/migrate.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "test": "bun test test"
   },
   "dependencies": {

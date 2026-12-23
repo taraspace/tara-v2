@@ -15,7 +15,7 @@
     "./tokens.css": "./src/tokens.css",
     "./motion.css": "./src/motion.css"
   },
-  "scripts": { "typecheck": "tsc --noEmit" },
+  "scripts": { "typecheck": "bun check" },
   "dependencies": {
     "@tara/sdk": "workspace:*",
     "@base-ui/react": "^1.6.0",

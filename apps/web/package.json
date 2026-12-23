@@ -6,8 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "bun lint",
+    "typecheck": "next typegen && bun check",
     "test": "bun test test"
   },
   "dependencies": {
