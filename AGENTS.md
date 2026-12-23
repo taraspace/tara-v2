@@ -376,8 +376,8 @@ runners off (no GitHub App or EC2 keys), MCP does not offer them, akmrouter's AP
 
 Tara can run commands on a person's server (`run_on_server`, `crates/cloud/src/ssh.rs`) with Lightsail's short-lived
 key and certificate, so no private key is stored and a server needs no key of the person's. It asks first; commands
-and output are never logged. Tara also makes, lists and revokes API keys in chat (`create_api_key` asks first; the
-secret enters the chat's history). Gaps: no host key pinning when Lightsail sends none, no file upload but heredocs.
+and output are never logged. Tara has no tool for API keys (made, listed and revoked only from the person's own screens, so a key
+never enters a chat's history; issue #141). Gaps: no host key pinning when Lightsail sends none, no file upload but heredocs.
 
 ## Connectors
 
