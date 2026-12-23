@@ -67,9 +67,9 @@ export function AppearanceSection() {
     </fieldset>
     <fieldset className={fieldset}>
       <legend className={legend}>Palette</legend>
-      <p className={hint}>The full palette behind everything. Cocoa is the Tara default.</p>
+      <p className={hint}>The full palette behind everything. Mono is the Tara default.</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <PaletteCard id="cocoa" label="Cocoa" swatch="linear-gradient(135deg, #17110F 50%, #FFFFFF 50%)" chosen={appearance.palette} onChoose={(id) => choose("palette", id)} />
+        <PaletteCard id="mono" label="Mono" swatch="linear-gradient(135deg, #0A0A0A 50%, #FFFFFF 50%)" chosen={appearance.palette} onChoose={(id) => choose("palette", id)} />
         {PALETTE_OPTIONS.map((preset) => <PaletteCard key={preset.id} {...preset} chosen={appearance.palette} onChoose={(id) => choose("palette", id)} />)}
       </div>
       <p className={`${hint} pt-2`}>Weird and wonderful: a CRT terminal, an architect&apos;s blueprint, 1980s mall neon, the deep sea, a matcha latte, Martian dust, yesterday&apos;s paper.</p>
@@ -85,7 +85,7 @@ export function AppearanceSection() {
           label="Default"
           selected={appearance.accent === "default"}
           onSelect={() => void choose("accent", "default" satisfies AccentId)}
-          swatch="linear-gradient(135deg, #F0A272 50%, #3457D5 50%)"
+          swatch="linear-gradient(135deg, #EDEDED 50%, #141414 50%)"
         />
         {ACCENT_PRESETS.map((preset) => <AccentSwatch
           key={preset.id}
