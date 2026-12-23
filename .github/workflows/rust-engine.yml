@@ -37,10 +37,10 @@ env:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with:
           fetch-depth: 0
       # A key per run, restored from the newest before it; saved from main only (see ci.yml).
@@ -98,7 +98,7 @@ jobs:
           key: ${{ inputs.dir }}-lint-${{ hashFiles(format('{0}/Cargo.lock', inputs.dir)) }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     strategy:
       fail-fast: false
@@ -109,7 +109,7 @@ jobs:
       CACHE: ${{ inputs.dir }}-test-${{ strategy.job-index }}
     steps:
       - run: echo "STEPS_START=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with:
           fetch-depth: 0
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -173,10 +173,10 @@ jobs:
           key: ${{ env.CACHE }}-${{ hashFiles(format('{0}/Cargo.lock', inputs.dir)) }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   secrets:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with:
           fetch-depth: 0
       - name: Secret scan

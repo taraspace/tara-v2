@@ -25,10 +25,10 @@ env:
 jobs:
   # The TypeScript side is split three ways because together it takes longer than 5 minutes.
   web:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.5.0
@@ -40,10 +40,10 @@ jobs:
       - run: bun audit
 
   web-build:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.5.0
@@ -63,10 +63,10 @@ jobs:
           key: next-web-${{ hashFiles('bun.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   apps-build:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.5.0
@@ -86,10 +86,10 @@ jobs:
           key: next-hq-${{ hashFiles('bun.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   core-lint:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with:
           fetch-depth: 0 # to compare with the commit the cache was built from
       # A key per run, restored from the newest one before it: a cache is never updated in place, so one key
@@ -145,7 +145,7 @@ jobs:
           key: rust-lint-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   core-test:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     # An empty throwaway database: the tests apply every migration to it first.
     services:
@@ -165,7 +165,7 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres
     steps:
       - run: echo "STEPS_START=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with:
           fetch-depth: 0 # to compare with the commit the cache was built from
       # A key per run, restored from the newest one before it: a cache is never updated in place, so one key
@@ -284,10 +284,10 @@ jobs:
       - run: bash scripts/check-migrations.sh
 
   security:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: useblacksmith/checkout@v1 # v5
         with:
           fetch-depth: 0
       - name: Secret scan
