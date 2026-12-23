@@ -131,8 +131,11 @@ jobs:
           build-args: |
             APP=${{ matrix.name == 'hq' && 'hq' || 'web' }}
             NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          # In our registry, not GitHub's cache: that one is shared with CI, whose large Rust caches pushed the core's
+          # compiled libraries out, and the next core image took 13 to 15 minutes instead of 5 or 6. A failed save
+          # never fails the deploy.
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.name }}:buildcache
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.name }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
 
   server:
     needs: [changes, image]

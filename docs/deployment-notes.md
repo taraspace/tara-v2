@@ -67,7 +67,7 @@ merge. Then, without anyone touching the server:
    only the images whose code changed (`apps/web/` only: the web image; `crates/`, `services/core/`: core; `packages/` or
    `bun.lock`: web and API). Unchanged images are the last ones, tagged again in seconds. A change to docs alone
    deploys nothing. Images go to GitHub's registry, private to the repo: `ghcr.io/taraspace/tara-v2/{core,api,web}`,
-   tagged with the commit and `beta`; builds are cached in GitHub Actions.
+   tagged with the commit and `beta`; each image's build steps are kept beside it as `buildcache`.
 3. Writes `.env`, `core.env` and `backup.env` from the `beta` environment, and copies them and the deploy files to
    the machine over SSH with a key made only for this (not anyone's own key).
 4. Takes a database backup, then runs `switch.sh`: the colour that is not live starts beside the live one with the
