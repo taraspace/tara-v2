@@ -29,73 +29,83 @@ fn spec(name: &'static str, description: String, properties: Value, required: &[
     }
 }
 
+fn specs() -> Vec<Spec> {
+    let name = json!({"type": "string", "maxLength": 60, "description": "Letters, digits, - and _"});
+    let operations = json!({"type": "array", "maxItems": MAX_OPERATIONS, "items": {"type": "object"}});
+    vec![
+        spec(
+            "create_design",
+            format!(
+                "Make a new design: a poster, logo, card, banner, flyer, cover, invitation, social post or story, infographic, or any drawing with shapes, text and pictures. The canvas (up to {MAX_CANVAS} pixels each way; pick a size that fits what was asked, such as 1080x1080 for a post, 1080x1920 for a story, 1240x1754 for an A4 page) is made, saved and opened on the person's screen at once. Do this yourself as soon as they describe something to design. Each operation is an object with a \"type\" key (for example {{\"type\":\"put-text\", ...}}); the operations and their keys are the ones edit_design describes."
+            ),
+            json!({"name": {"type": "string", "maxLength": 60, "description": "Letters, digits, - and _; a free one is picked if left out"}, "width": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "height": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "operations": operations}),
+            &[],
+            false,
+        ),
+        spec(
+            "list_designs",
+            "The person's designs (posters, logos, cards and other drawings).".into(),
+            json!({}),
+            &[],
+            false,
+        ),
+        spec(
+            "read_design",
+            "A design's JSON (cut if long): read it before editing to learn its ids and layers.".into(),
+            json!({"name": name}),
+            &["name"],
+            false,
+        ),
+        spec(
+            "edit_design",
+            format!(
+                "Change a design (a poster, logo, card, banner, flyer, cover, post or story); it is saved and shown at once. The answer has each changed object's box, so check that things sit where you meant. The person may be editing too: send only what you change. The one before is kept so undo_design can go back once.\n{GUIDE}"
+            ),
+            json!({"name": name, "operations": operations}),
+            &["name", "operations"],
+            false,
+        ),
+        spec(
+            "undo_design",
+            "Go back to the design as it was before its last edit.".into(),
+            json!({"name": name}),
+            &["name"],
+            false,
+        ),
+        spec(
+            "render_design",
+            format!(
+                "Draw a design as a PNG picture for the person's screen (base64). Tara cannot see it, so call it only when the person asks to see it. Costs {} units.",
+                PICTURE_CHARGE
+            ),
+            json!({"name": name, "maxSize": {"type": "integer", "minimum": 16, "maximum": 1280}}),
+            &["name"],
+            false,
+        ),
+        spec(
+            "export_design",
+            format!(
+                "Save a design (a poster, logo, card or other drawing) as a finished file in the person's Spaces: png, jpg, webp, svg (words become shapes) or pdf (every page, sharp at any size). Costs {PICTURE_CHARGE} units."
+            ),
+            json!({
+                "name": name,
+                "format": {"type": "string", "enum": ["png", "jpg", "webp", "svg", "pdf"]},
+                "maxSize": {"type": "integer", "minimum": 16, "maximum": MAX_EXPORT, "description": "The longest side in pixels; the canvas size if left out. Not for svg and pdf."},
+                "transparent": {"type": "boolean", "description": "Leave the background out (not for jpg)."},
+                "page": {"type": "string", "description": "A page's id; the first page (every page for pdf) if left out."},
+                "space": {"type": "string", "description": "A Space's address (slug) from list_spaces; the private 'Sandbox files' Space if left out."},
+                "saveAs": {"type": "string", "description": "The file's name; the design's name if left out."}
+            }),
+            &["name", "format"],
+            false,
+        ),
+        spec("delete_design", "Delete a design for good.".into(), json!({"name": name}), &["name"], true),
+    ]
+}
+
 impl Design {
     pub fn specs(&self) -> Vec<Spec> {
-        let name = json!({"type": "string", "maxLength": 60, "description": "Letters, digits, - and _"});
-        let operations = json!({"type": "array", "maxItems": MAX_OPERATIONS, "items": {"type": "object"}});
-        vec![
-            spec(
-                "create_design",
-                format!(
-                    "Make a new design: the canvas (up to {MAX_CANVAS} pixels each way; pick a size that fits what was asked, such as 1080x1080 for a post, 1080x1920 for a story, 1240x1754 for an A4 page) is made, saved and opened on the person's screen at once. Do this yourself as soon as they describe something to design. operations are the ones edit_design describes, so load that tool with this one."
-                ),
-                json!({"name": {"type": "string", "maxLength": 60, "description": "Letters, digits, - and _; a free one is picked if left out"}, "width": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "height": {"type": "integer", "minimum": 1, "maximum": MAX_CANVAS}, "operations": operations}),
-                &[],
-                false,
-            ),
-            spec("list_designs", "The person's designs.".into(), json!({}), &[], false),
-            spec(
-                "read_design",
-                "A design's JSON (cut if long): read it before editing to learn its ids and layers.".into(),
-                json!({"name": name}),
-                &["name"],
-                false,
-            ),
-            spec(
-                "edit_design",
-                format!(
-                    "Change a design; it is saved and shown at once. The answer has each changed object's box, so check that things sit where you meant. The person may be editing too: send only what you change. The one before is kept so undo_design can go back once.\n{GUIDE}"
-                ),
-                json!({"name": name, "operations": operations}),
-                &["name", "operations"],
-                false,
-            ),
-            spec(
-                "undo_design",
-                "Go back to the design as it was before its last edit.".into(),
-                json!({"name": name}),
-                &["name"],
-                false,
-            ),
-            spec(
-                "render_design",
-                format!(
-                    "Draw a design as a PNG picture for the person's screen (base64). Tara cannot see it, so call it only when the person asks to see it. Costs {} units.",
-                    PICTURE_CHARGE
-                ),
-                json!({"name": name, "maxSize": {"type": "integer", "minimum": 16, "maximum": 1280}}),
-                &["name"],
-                false,
-            ),
-            spec(
-                "export_design",
-                format!(
-                    "Save a design as a finished file in the person's Spaces: png, jpg, webp, svg (words become shapes) or pdf (every page, sharp at any size). Costs {PICTURE_CHARGE} units."
-                ),
-                json!({
-                    "name": name,
-                    "format": {"type": "string", "enum": ["png", "jpg", "webp", "svg", "pdf"]},
-                    "maxSize": {"type": "integer", "minimum": 16, "maximum": MAX_EXPORT, "description": "The longest side in pixels; the canvas size if left out. Not for svg and pdf."},
-                    "transparent": {"type": "boolean", "description": "Leave the background out (not for jpg)."},
-                    "page": {"type": "string", "description": "A page's id; the first page (every page for pdf) if left out."},
-                    "space": {"type": "string", "description": "A Space's address (slug) from list_spaces; the private 'Sandbox files' Space if left out."},
-                    "saveAs": {"type": "string", "description": "The file's name; the design's name if left out."}
-                }),
-                &["name", "format"],
-                false,
-            ),
-            spec("delete_design", "Delete a design for good.".into(), json!({"name": name}), &["name"], true),
-        ]
+        specs()
     }
 
     pub async fn run(&self, account: Uuid, tool: &str, arguments: Value, once: &str) -> Result<Value> {
@@ -205,4 +215,27 @@ struct Export {
     space: Option<String>,
     save_as: Option<String>,
     screen: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn design_tools_are_found_by_everyday_words() {
+        let specs = specs();
+        let description = |name: &str| specs.iter().find(|spec| spec.name == name).unwrap().description.to_lowercase();
+        for name in ["create_design", "edit_design"] {
+            let text = description(name);
+            for word in ["poster", "logo", "card", "banner"] {
+                assert!(text.contains(word), "{name} should mention {word}");
+            }
+        }
+        assert!(description("list_designs").contains("poster"));
+        assert!(description("export_design").contains("poster"));
+        // The operation envelope and layout guidance are in the guide Tara reads with edit_design.
+        for word in ["\"type\"", "\"op\"", "set-canvas", "align", "margin"] {
+            assert!(description("edit_design").contains(word), "edit_design should contain {word}");
+        }
+    }
 }

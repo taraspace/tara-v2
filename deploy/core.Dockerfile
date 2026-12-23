@@ -1,6 +1,7 @@
 # The Rust core. Built on the machine it runs on (or in the deploy workflow), never in CI.
-FROM rust:1-slim-bookworm AS build
-# aws-lc-sys (TLS) needs a C toolchain and cmake.
+# The same Rust as rust-toolchain.toml: move both together.
+FROM rust:1.100.1-slim-bookworm AS build
+# ring (TLS and SSH) needs a C toolchain.
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake clang pkg-config perl && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 

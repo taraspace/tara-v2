@@ -2,7 +2,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use pentool::{Deadline, Doc, Format, Options, Pictures, Step, edit_photo};
+use pentool::{CompareLayout, Deadline, Doc, Format, Options, Pictures, Step, compare, edit_photo};
 use serde_json::{Value, json};
 
 fn soon() -> Deadline {
@@ -190,6 +190,71 @@ fn a_style_repaints_what_follows_it_and_pages_are_their_own() {
     );
     let pdf = doc.draw(&options(Format::Pdf), &Pictures::new(), &soon()).unwrap().bytes;
     assert!(String::from_utf8_lossy(&pdf).contains("/Count 2"));
+}
+
+#[test]
+fn new_objects_without_an_id_get_one() {
+    let mut doc = Doc::new(400, 300).unwrap();
+    let applied = doc
+        .apply(
+            json!([
+                {"type": "put-shape", "shape": "circle", "cx": 20, "cy": 20, "r": 10, "fill": "#f00"},
+                {"type": "put-text", "content": "Hi", "x": 10, "y": 50},
+                {"type": "put-shape", "shape": "circle", "cx": 60, "cy": 20, "r": 10, "fill": "#0f0"}
+            ])
+            .as_array()
+            .unwrap(),
+            &soon(),
+        )
+        .unwrap();
+    let ids: Vec<&str> = applied.changed.iter().map(|changed| changed.id.as_str()).collect();
+    assert_eq!(ids, ["circle-1", "text-1", "circle-2"]);
+}
+
+#[test]
+fn restoration_steps_run_and_are_deterministic() {
+    let source = photo(80, 60);
+    let steps: Vec<Step> = serde_json::from_value(json!([
+        {"op": "denoise", "radius": 1.5, "strength": 60},
+        {"op": "despeckle", "threshold": 30},
+        {"op": "clarity", "radius": 8, "amount": 40},
+        {"op": "tint", "color": "#b07a4a", "amount": 30},
+        {"op": "stroke", "tool": "clone", "points": [[0.2, 0.2], [0.3, 0.25]], "radius": 0.05, "source": {"dx": 0.1, "dy": 0.05}},
+        {"op": "stroke", "tool": "heal", "points": [[0.4, 0.4], [0.5, 0.45]], "radius": 0.05, "source": {"dx": -0.1, "dy": 0.0}},
+        {"op": "stroke", "tool": "smudge", "points": [[0.5, 0.5], [0.7, 0.6]], "radius": 0.04},
+        {"op": "stroke", "tool": "dodge", "points": [[0.3, 0.3]], "radius": 0.05, "strength": 0.5},
+        {"op": "stroke", "tool": "burn", "points": [[0.6, 0.3]], "radius": 0.05, "strength": 0.5},
+        {"op": "stroke", "tool": "blur", "points": [[0.2, 0.7]], "radius": 0.05},
+        {"op": "stroke", "tool": "sharpen", "points": [[0.4, 0.7]], "radius": 0.05},
+        {"op": "stroke", "tool": "saturate", "points": [[0.6, 0.7]], "radius": 0.05, "strength": 0.5},
+        {"op": "stroke", "tool": "desaturate", "points": [[0.7, 0.7]], "radius": 0.05, "strength": 0.5},
+        {"op": "stroke", "tool": "paint", "points": [[0.8, 0.5]], "radius": 0.03, "color": "#ff0000", "opacity": 0.5},
+        {"op": "stroke", "tool": "patch", "points": [[0.2, 0.4], [0.3, 0.45]], "radius": 0.05, "source": {"dx": 0.1, "dy": 0.0}},
+        {"op": "stroke", "tool": "inpaint", "points": [[0.7, 0.2], [0.8, 0.25]], "radius": 0.03},
+        {"op": "descratch", "threshold": 18, "radius": 2, "strength": 80}
+    ]))
+    .unwrap();
+    let first = edit_photo(&source, &steps, 4096, Format::Png, &soon()).unwrap();
+    let second = edit_photo(&source, &steps, 4096, Format::Png, &soon()).unwrap();
+    assert_eq!(first.bytes, second.bytes);
+    assert_ne!(first.bytes, source);
+    let bad: Vec<Step> = serde_json::from_value(json!([{"op": "stroke", "tool": "clone", "points": [[0.5, 0.5]], "radius": 0.05}])).unwrap();
+    assert!(edit_photo(&source, &bad, 4096, Format::Png, &soon()).is_err());
+    let bad: Vec<Step> = serde_json::from_value(json!([{"op": "stroke", "tool": "paint", "points": [[0.5, 0.5]], "radius": 0.05}])).unwrap();
+    assert!(edit_photo(&source, &bad, 4096, Format::Png, &soon()).is_err());
+}
+
+#[test]
+fn compare_shows_before_and_after_and_measures_them() {
+    let source = photo(80, 60);
+    let steps: Vec<Step> = serde_json::from_value(json!([{"op": "brightness", "brightness": 30}])).unwrap();
+    let after = edit_photo(&source, &steps, 4096, Format::Png, &soon()).unwrap().bytes;
+    let side = compare(&source, &after, CompareLayout::SideBySide, &soon()).unwrap();
+    assert_eq!((side.width, side.height), (168, 60));
+    assert_eq!(&side.bytes[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(side.metrics["changedPercent"].as_f64().unwrap() > 0.0);
+    assert_eq!(compare(&source, &after, CompareLayout::Split, &soon()).unwrap().width, 80);
+    assert_eq!(compare(&source, &after, CompareLayout::Difference, &soon()).unwrap().width, 80);
 }
 
 #[test]
@@ -408,6 +473,20 @@ fn bad_photo_steps_are_refused() {
     assert!(serde_json::from_value::<Step>(json!({"op": "blur", "radius": 1, "file": "/etc/passwd"})).is_err());
     assert!(edit_photo(b"nonsense", &steps(json!([{"op": "invert"}])), 4096, Format::Png, &soon()).is_err());
     assert!(edit_photo(&source[..40], &steps(json!([{"op": "invert"}])), 4096, Format::Png, &soon()).is_err());
+}
+
+#[test]
+fn a_background_the_editor_cannot_paint_comes_drawn() {
+    let mut doc = Doc::new(100, 100).unwrap();
+    assert!(doc.ground(None).unwrap().is_none());
+    let gradient = json!({"type": "linear", "angle": 180, "stops": [{"offset": 0, "color": "#ff9900"}, {"offset": 1, "color": "#cc0000"}]});
+    let done = doc.apply(&[json!({"type": "set-canvas", "background": gradient})], &soon()).unwrap();
+    assert_eq!(done.notes, ["The canvas background was changed"]);
+    assert!(doc.ground(None).unwrap().unwrap().contains("linearGradient"));
+    for named in ["tomato", "#f80", "rgba(255, 0, 0, 0.5)"] {
+        doc.apply(&[json!({"type": "set-canvas", "background": named})], &soon()).unwrap();
+        assert!(doc.ground(None).unwrap().is_some(), "{named}");
+    }
 }
 
 #[test]

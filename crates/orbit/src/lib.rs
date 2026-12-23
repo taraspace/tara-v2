@@ -27,7 +27,6 @@ pub struct Orbit {
     pub leaderboard: tara_leaderboard::Leaderboard,
     pub messages: tara_messages::Messages,
     pub code: tara_code::Code,
-    pub erp: tara_erp::Erp,
 }
 
 impl Orbit {
@@ -42,7 +41,6 @@ impl Orbit {
         leaderboard: tara_leaderboard::Leaderboard,
         messages: tara_messages::Messages,
         code: tara_code::Code,
-        erp: tara_erp::Erp,
     ) -> Self {
         Self {
             db,
@@ -54,7 +52,6 @@ impl Orbit {
             leaderboard,
             messages,
             code,
-            erp,
         }
     }
 }
@@ -71,13 +68,6 @@ const NATIVES: &[(&str, &str, &str, &str, &str)] = &[
     ("leaderboard", "Leaderboard", "Who does the most, and your own place", "people", "orbits"),
     ("gather", "Gather", "Meet someone now, or open rooms", "people", "orbits"),
     ("code", "Code", "Projects Tara builds on their own machines", "cloud", "orbits"),
-    (
-        "erp",
-        "ERP",
-        "Small-business ERP on your own database: sales, inventory, suppliers",
-        "cloud",
-        "orbits",
-    ),
     ("spaces", "Spaces", "Places to hold things and share them", "people", "native"),
     ("models", "Models", "Playground: try models, prices and usage", "tara", "native"),
 ];
@@ -103,7 +93,6 @@ pub fn router(orbit: Orbit) -> Router {
         .merge(artifacts_routes())
         .merge(gather_routes())
         .merge(code_routes())
-        .merge(erp_routes())
         .with_state(orbit)
 }
 
@@ -995,99 +984,4 @@ async fn code_archive(State(o): State<Orbit>, headers: HeaderMap, Path(id): Path
     let user = o.auth.gateway_paid(&headers, tara_auth::SCOPE_ORBITS_CODE_CLOSE).await?;
     let project = o.code.archive(user.id, id, input.archived).await?;
     Ok(Json(json!({"project": project})))
-}
-
-// ---------- erp: BYOD + sqlite mini-ERP, scoped gateway keys ----------
-fn erp_routes() -> Router<Orbit> {
-    Router::new()
-        .route("/v1/orbits/erp/status", post(erp_status))
-        .route("/gateway/v1/orbits/erp/status", post(erp_status))
-        .route("/v1/orbits/erp/init", post(erp_init))
-        .route("/gateway/v1/orbits/erp/init", post(erp_init))
-        .route("/v1/orbits/erp/sales", get(erp_sales).post(erp_sale))
-        .route("/gateway/v1/orbits/erp/sales", get(erp_sales).post(erp_sale))
-        .route("/v1/orbits/erp/inventory", get(erp_inventory).post(erp_inventory_upsert))
-        .route("/gateway/v1/orbits/erp/inventory", get(erp_inventory).post(erp_inventory_upsert))
-        .route("/v1/orbits/erp/inventory/move", post(erp_move))
-        .route("/gateway/v1/orbits/erp/inventory/move", post(erp_move))
-        .route("/v1/orbits/erp/suppliers", get(erp_suppliers).post(erp_supplier))
-        .route("/gateway/v1/orbits/erp/suppliers", get(erp_suppliers).post(erp_supplier))
-        .route("/v1/orbits/erp/pos", get(erp_pos).post(erp_po))
-        .route("/gateway/v1/orbits/erp/pos", get(erp_pos).post(erp_po))
-        .route("/v1/orbits/erp/pos/receive", post(erp_receive))
-        .route("/gateway/v1/orbits/erp/pos/receive", post(erp_receive))
-}
-
-async fn erp_status(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_STATUS)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    let _ = once;
-    Ok(Json(o.erp.status(input).await?))
-}
-
-async fn erp_init(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_INIT)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.init(input, &once).await?))
-}
-
-async fn erp_sales(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SALES_LIST)).await?;
-    let _ = user;
-    // GET with body is awkward: accept db in query-style body too. For reads, once is unused.
-    Ok(Json(o.erp.sale_list(input).await?))
-}
-
-async fn erp_sale(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SALES_CREATE)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.sale_record(input, &once).await?))
-}
-
-async fn erp_inventory(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_INVENTORY_LIST)).await?;
-    let _ = user;
-    Ok(Json(o.erp.inventory_list(input).await?))
-}
-
-async fn erp_inventory_upsert(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_INVENTORY_MANAGE)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.inventory_upsert(input, &once).await?))
-}
-
-async fn erp_move(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_INVENTORY_MANAGE)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.inventory_move(input, &once).await?))
-}
-
-async fn erp_suppliers(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SUPPLY_LIST)).await?;
-    let _ = user;
-    Ok(Json(o.erp.supplier_list(input).await?))
-}
-
-async fn erp_supplier(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SUPPLY_MANAGE)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.supplier_upsert(input, &once).await?))
-}
-
-async fn erp_pos(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SUPPLY_LIST)).await?;
-    let _ = user;
-    Ok(Json(o.erp.po_list(input).await?))
-}
-
-async fn erp_po(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SUPPLY_MANAGE)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.po_create(input, &once).await?))
-}
-
-async fn erp_receive(State(o): State<Orbit>, headers: HeaderMap, Json(input): Json<Value>) -> Result<Json<Value>> {
-    let user = o.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_ORBITS_ERP_SUPPLY_MANAGE)).await?;
-    let once = format!("orbit:{}:{}", user.id, uuid::Uuid::new_v4());
-    Ok(Json(o.erp.po_receive(input, &once).await?))
 }

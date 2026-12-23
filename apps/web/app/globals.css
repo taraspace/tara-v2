@@ -59,8 +59,6 @@ body.tara-dashboard-shell {
   --orbit-local-ai-to: #0E5B43;
   --orbit-projects-from: #8659D8;
   --orbit-projects-to: #462A86;
-  --orbit-crafts-from: #A55B38;
-  --orbit-crafts-to: #5E2A1A;
   --orbit-brain-from: #F0A272;
   --orbit-brain-to: #A8512A;
   --orbit-markets-from: #1F9F9F;
@@ -91,8 +89,6 @@ body.tara-dashboard-shell {
   --orbit-recs-to: #714610;
   --orbit-distributor-from: #BF5C3E;
   --orbit-distributor-to: #772F1B;
-  --orbit-erp-from: #6A5BB9;
-  --orbit-erp-to: #372F7C;
 }
 
 /* Variables, not fixed values, so the nearest choice wins: Settings previews other choices inside Orbit.
@@ -131,7 +127,6 @@ body.tara-dashboard-shell {
 .orbit-icon-arcade { --orbit-tint: var(--orbit-arcade-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-arcade-from), var(--orbit-arcade-to)); }
 .orbit-icon-local-ai { --orbit-tint: var(--orbit-local-ai-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-local-ai-from), var(--orbit-local-ai-to)); }
 .orbit-icon-projects { --orbit-tint: var(--orbit-projects-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-projects-from), var(--orbit-projects-to)); }
-.orbit-icon-crafts { --orbit-tint: var(--orbit-crafts-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-crafts-from), var(--orbit-crafts-to)); }
 .orbit-icon-brain { --orbit-tint: var(--orbit-brain-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-brain-from), var(--orbit-brain-to)); }
 .orbit-icon-markets { --orbit-tint: var(--orbit-markets-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-markets-from), var(--orbit-markets-to)); }
 .orbit-icon-code { --orbit-tint: var(--orbit-code-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-code-from), var(--orbit-code-to)); }
@@ -147,7 +142,6 @@ body.tara-dashboard-shell {
 .orbit-icon-connectors { --orbit-tint: var(--orbit-connectors-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-connectors-from), var(--orbit-connectors-to)); }
 .orbit-icon-recs { --orbit-tint: var(--orbit-recs-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-recs-from), var(--orbit-recs-to)); }
 .orbit-icon-distributor { --orbit-tint: var(--orbit-distributor-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-distributor-from), var(--orbit-distributor-to)); }
-.orbit-icon-erp { --orbit-tint: var(--orbit-erp-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-erp-from), var(--orbit-erp-to)); }
 
 /* The accent a person picked for Orbit, taken from the app colours. "tara" leaves the theme's own. */
 :root { --orbit-tara-accent: var(--accent); }

@@ -1,5 +1,8 @@
 //! Every statement about chats. A worker's writes name its `epoch`, so one that lost its turn changes nothing.
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -355,6 +358,44 @@ fn forget_editor_snapshot(message: &mut Value) {
     *parts = kept;
 }
 
+/// `search_tools`, `load_tools` and `unload_tools` only change the offered tools; the session's loaded set is replayed
+/// from saved messages and the offered tools are authoritative. Earlier replies' calls and answers are hidden from the
+/// history the model reads to save context and avoid stale "loaded" answers.
+fn forget_tool_loading(messages: &mut Vec<Value>) {
+    let mut dropped: HashSet<String> = HashSet::new();
+    for message in messages.iter_mut() {
+        if message["role"] != "assistant" {
+            continue;
+        }
+        let Some(calls) = message["tool_calls"].as_array_mut() else { continue };
+        calls.retain(|call| {
+            let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
+            if crate::tool_catalog::is_meta(name) {
+                if let Some(id) = call["id"].as_str() {
+                    dropped.insert(id.to_owned());
+                }
+                false
+            } else {
+                true
+            }
+        });
+        if calls.is_empty()
+            && let Some(object) = message.as_object_mut()
+        {
+            object.remove("tool_calls");
+        }
+    }
+    messages.retain(|message| match message["role"].as_str() {
+        Some("tool") => !message["tool_call_id"].as_str().is_some_and(|id| dropped.contains(id)),
+        Some("assistant") => {
+            let has_calls = message["tool_calls"].as_array().is_some_and(|calls| !calls.is_empty());
+            let has_text = message["content"].as_str().is_some_and(|text| !text.trim().is_empty());
+            has_calls || has_text
+        }
+        _ => true,
+    });
+}
+
 /// A reply stopped while it was only reasoning says nothing, and a model may refuse an empty message.
 fn says_nothing(message: &Value) -> bool {
     message["role"] == "assistant" && message["content"] == "" && message["tool_calls"].is_null()
@@ -574,6 +615,21 @@ impl Claimed {
             .bind(self.turn)
             .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Saves a message once per marker in this turn, so a retried tool never attaches the same picture twice.
+    pub async fn save_once(&self, db: &PgPool, marker: &str, body: &Value) -> Result<bool> {
+        let Some(mut tx) = self.mine(db).await? else { return Ok(false) };
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM core.message WHERE turn_id = $1 AND body->>'tara_once' = $2)")
+            .bind(self.turn)
+            .bind(marker)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !exists {
+            add(&mut tx, self.turn, body).await?;
+        }
         tx.commit().await?;
         Ok(true)
     }
@@ -819,6 +875,24 @@ impl Claimed {
             .await?)
     }
 
+    /// Messages that decide which tools are loaded for this chat session: assistant tool calls from the main turns of
+    /// this chat up to this turn. A subagent sees only its own turn's messages, so its loads do not leak into the chat.
+    pub async fn tool_messages(&self, db: &PgPool) -> Result<Vec<Value>> {
+        if self.parent.is_some() {
+            return self.messages(db).await;
+        }
+        Ok(sqlx::query_scalar(
+            "SELECT m.body FROM core.turn t JOIN core.message m ON m.turn_id = t.id
+             WHERE t.chat_id = $1 AND t.parent_id IS NULL AND t.seq <= $2
+               AND m.body->>'role' = 'assistant' AND m.body->'tool_calls' IS NOT NULL
+             ORDER BY t.seq, m.id",
+        )
+        .bind(self.chat)
+        .bind(self.seq)
+        .fetch_all(db)
+        .await?)
+    }
+
     /// What the model may be shown: earlier answered turns within `earlier_room` tokens, newest kept, then
     /// this one whole (`context::plan_turn` fits it). A subagent is shown only its task and its own work.
     pub async fn history(&self, db: &PgPool, earlier_room: u64, manual_upto: Option<i64>) -> Result<History> {
@@ -878,7 +952,7 @@ impl Claimed {
                 }
             }
             // Measured as it is sent, so saved reasoning does not push older turns out.
-            let messages: Vec<Value> = messages
+            let mut messages: Vec<Value> = messages
                 .iter()
                 .map(|message| {
                     let mut message = for_model(message);
@@ -889,6 +963,10 @@ impl Claimed {
                 })
                 .filter(|message| !says_nothing(message))
                 .collect();
+            if id != self.turn {
+                forget_tool_loading(&mut messages);
+                messages.retain(|message| !(message["role"] == "user" && message["tara_auto"].is_string()));
+            }
             let size = crate::context::tokens(&messages);
             if pinned {
                 tokens += size;
@@ -1402,7 +1480,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
             let body: Value = row.get("body");
             let turn: Uuid = row.get("turn_id");
             let role = body["role"].as_str()?;
-            if role == "tool" || (role == "user" && body["tara_fellow_update_note"].as_bool() == Some(true)) {
+            if role == "tool" || (role == "user" && (body["tara_fellow_update_note"].as_bool() == Some(true) || body["tara_auto"].is_string())) {
                 return None;
             }
             // Text is a string on plain messages and text parts on ones with images.
@@ -1770,6 +1848,38 @@ mod tests {
             made_artifacts(&bodies, &turn, &calls),
             vec![json!({"id": made_id.to_string(), "title": "Snake", "version": 3})]
         );
+    }
+
+    #[test]
+    fn an_old_reply_does_not_show_meta_tool_calls() {
+        let mut old = vec![
+            json!({"role": "assistant", "content": "", "tool_calls": [
+                {"id": "s1", "type": "function", "function": {"name": "search_tools", "arguments": "{}"}},
+                {"id": "l1", "type": "function", "function": {"name": "load_tools", "arguments": "{}"}},
+            ]}),
+            json!({"role": "tool", "tool_call_id": "s1", "content": "{\"matches\":[]}"}),
+            json!({"role": "tool", "tool_call_id": "l1", "content": "{\"loaded\":[\"edit_design\"]}"}),
+            json!({"role": "assistant", "content": "", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "edit_design", "arguments": "{}"}},
+            ]}),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "{\"ok\":true}"}),
+            json!({"role": "assistant", "content": "Done."}),
+        ];
+        forget_tool_loading(&mut old);
+        assert_eq!(old.len(), 3, "{old:?}");
+        assert_eq!(old[0]["tool_calls"][0]["function"]["name"], "edit_design");
+        assert_eq!(old[1]["tool_call_id"], "c1");
+        assert_eq!(old[2]["content"], "Done.");
+
+        // A reply with words beside the meta calls keeps its words and its other calls.
+        let mut mixed = vec![
+            json!({"role": "assistant", "content": "Let me look that up.", "tool_calls": [
+                {"id": "l2", "type": "function", "function": {"name": "load_tools", "arguments": "{}"}},
+            ]}),
+            json!({"role": "tool", "tool_call_id": "l2", "content": "{\"loaded\":[\"edit_design\"]}"}),
+        ];
+        forget_tool_loading(&mut mixed);
+        assert_eq!(mixed, vec![json!({"role": "assistant", "content": "Let me look that up."})]);
     }
 
     #[test]

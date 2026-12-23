@@ -1,0 +1,64 @@
+# Chat
+
+Replies are made by the core, never by an app. Sending saves the message and a `core.turn` job and answers at once;
+any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only `stop` ends a reply. The client is
+`createTaraChat` in `packages/sdk`.
+
+- **Screens get everything; how to show it is theirs to choose.** A reply keeps its reasoning (`tara_reasoning`) and
+  how the model call went (`tara_meta`: finish reason, usage, request id, time, reasoning time); a chat shows these
+  with the model, time and each tool call's arguments, result and timing. Long arguments and results are only their
+  start (`cut`), the whole at `GET /v1/turns/{id}/calls/{call}` (owner, signed in). Live events carry `reasoning`
+  as it arrives. Every `tara_` field is removed before a model sees the history.
+  Whatever else a provider sends (reply id, timings, metrics, new kinds of piece) is kept as it came, up to 32 KiB,
+  and shown as `extra`, so a new provider field needs no change to be stored.
+- How long each part of a reply took is kept in `core.turn_profile` (`crates/chat/src/profile.rs`): the worker's
+  marks (`core`), what each stream connection delivered and how late (`stream`), and what an app measured (`web`,
+  `cli`, `desktop`, posted to `POST /v1/turns/{id}/profile`, owner only). Times and counts, never content. Read them
+  with `tara-core profile [turn or chat id] [--last N]`. One tailer per core copy reads Redis for every watched turn
+  and fans pieces out in memory; it starts each turn where its first watcher's read of the log ended
+  (`follow_from`), so no piece is skipped. Sending opens the connection to the model's provider ahead of the call
+  (`Gateway::warm`). Gap: the web does not post its profile yet, and the CLI reads a reply when done, not as it streams.
+- A message may name `effort` (`reasoning_effort`). Bedrock gets it only for models AWS documents a control for
+  (Nova 2: `low` or `medium`; Kimi K3: `none` to `high`), in `crates/gateway/src/bedrock.rs` (`efforts`); GLM and
+  Kimi K2.5 have none. Nemotron on NVIDIA takes `none`, `medium` (not Lightning) and `high`, sent as
+  `chat_template_kwargs` (`crates/gateway/src/nvidia.rs`). Those levels are `efforts` on each chat model in `/v1/models`; chat refuses any other (400),
+  and the web shows the switch, the Settings model cards and their API example only with them. A new level is
+  offered only after a measured call shows it changes the reply.
+- Chats run in parallel; one reply at a time, in order, inside a chat. `CHAT_PER_ACCOUNT` (16) replies and subagents
+  run at once per account and `CHAT_PER_COPY` (256) per core copy; the rest wait. A message sent while a reply runs
+  waits its turn (10 waiting per chat, 100 per account); the web shows it as Queued and sends in order.
+- A session has no end: auto context (`crates/chat/src/context.rs`) keeps what each step sends inside a budget (the
+  model's window, at most 400k tokens). Earlier turns that do not fit are summarised into `core.chat.digest`; inside
+  a reply, old tool results are cut to their start, then old steps are summarised into `core.turn.digest` by the
+  same model on the person's credit. Everything stays saved; only what the model rereads shrinks. A reply may take
+  100 steps. Model windows are in `context::window`; a model not listed is taken as 128k.
+- **Progressive tools load per chat session:** `load_tools` adds tools to the session and `unload_tools` removes
+  them; loaded tools stay offered on later replies in the same chat until unloaded. A new chat starts with only the
+  pinned tools. The session set is replayed from saved `load_tools`/`unload_tools` calls in the chat's main turns
+  (`Claimed::tool_messages` in `store.rs`; a subagent sees only its own turn). `search_tools` marks loaded cards,
+  the session cap is 32, and unloading frees a slot. Earlier replies' meta-tool calls are hidden from model history
+  (`forget_tool_loading`). Pinned tools are always offered (`ChatTools::pinned`).
+- Load: `crates/chat/tests/load.rs` (ignored; `scripts/load.ps1`) runs one core copy with a stand-in model and Tara Gateway
+  over HTTP; results in `docs/benchmarks/`. Point `TEST_DATABASE_URL` at a throwaway Neon branch, never Postgres on
+  Windows (100 ms or more a statement). The ceiling is database round trips and locks, not CPU or RAM. Gap: not yet
+  run from a server in the database's region.
+- A reply may start up to 50 subagents (`spawn_agent`), one level deep. Each is its own job and spends the person's credit.
+- A copy that dies loses only its unfinished step. A tool call is recorded before it runs and is not repeated unless
+  its manifest says `repeatable: true`. A tool is offered to chat only when its manifest says `chat: true`.
+- Asking the person: an app that sends `ask: true` gets two things. Tara may put a question (`ask_user`), and tools
+  whose manifest says `ask_first: true` are offered, each call running only after the person says yes to its exact
+  arguments. The reply is `waiting` and holds no worker. It is answered at `/v1/turns/{id}/calls/{call}`; no answer
+  in 24 hours, a new message or `stop` closes it with nothing done. Subagents and apps that do not send `ask` are
+  never offered either, and a call made anyway does not run. At most 10 asks per reply. `ask_first` guards chat only,
+  not the same tool called through the API or MCP.
+- **Tara can look at her own context** (`crates/chat/src/selfview.rs`, built into the worker beside `ask_user`, not offered to subagents): `context_status` (tokens now against the budget, split into instructions, earlier turns, this reply and tool definitions; which turns are only summarised), `context_digest` (the chat's and the reply's summaries) and `context_recall` (a saved turn in full by its number from 1, or a text search of the chat). Read only, free, no yes needed, this chat only. Sizes are estimates. Gaps: never run against a real model or a database (only the pure helpers are tested), she cannot yet change what is kept or pin a fact, and the chat digest's own text still counts turns by `seq` (shared by every chat), not their number in the chat.
+- The composer's `+` adds pictures, files and opens Connectors. The core takes text and pictures only, so a text
+  file (code, Markdown, CSV, JSON) is read in the browser and goes into the message fenced and named
+  (`lib/chat/files.ts`, 80 KB in all). Gap: PDFs and Office files need the core to read them.
+- Redis holds the pieces of replies being made, so the core needs `REDIS_URL`; Postgres holds everything that lasts.
+- The CLI has a chat screen: `tara` or `tara chat [id]` (`apps/cli/src/chat/`, plain ANSI on Bun, no UI library). It
+  watches `/v1/turns/{id}/events`, keeps your chats (Ctrl+O), draws Markdown (`marked`, `markdown.ts`), and answers
+  approvals and questions; `/usage` and `tara usage` read `GET /v1/usage` (own use and credit, session or Taraspace key).
+  Gap: it has no Orbit apps screen and no `local_` device calls inside it (use `tara local`); mobile has no
+  chat screen (desktop has one, see Desktop). Tools on the person's computer exist for `tara local` only (see Code);
+  two CLIs on the same reply would both answer, and the first answer counts.

@@ -55,7 +55,9 @@ export type Art = { key: string; x: number; y: number; width: number; height: nu
 type Rect = { x: number; y: number; width: number; height: number };
 
 export type DesignFile = { name: string; bytes: number; updatedAt: string };
-export type Opened = { name: string; width: number; height: number; background: string; shapes: Shape[]; revision: number };
+export type Opened = { name: string; width: number; height: number; background: string; shapes: Shape[]; revision: number; ground?: HTMLImageElement };
+/** A background as the design holds it: a colour, or a gradient written as JSON. `set-canvas` takes what this gives. */
+export const asPaint = (background: string): unknown => (background.startsWith("{") ? JSON.parse(background) : background);
 
 export const NAME = /^[A-Za-z0-9_-]{1,60}$/;
 export const MAX_SHAPES = 500;
@@ -473,7 +475,7 @@ export function parseDesign(name: string, source: string, parts: Part[] = []): O
     .flatMap((layer) => (Array.isArray(layer.nodes) ? layer.nodes.map(record) : []))
     .filter((node) => node.visible !== false)
     .flatMap((node) => shapeOf(node, drawn.get(String(node.id))) ?? []);
-  const background = typeof canvas.background === "string" && /^#[0-9a-fA-F]{6}$/.test(canvas.background) ? canvas.background : "#ffffff";
+  const background = typeof canvas.background === "string" ? canvas.background : canvas.background ? JSON.stringify(canvas.background) : "#ffffff";
   return {
     name, background, shapes, revision: num(doc.revision),
     width: Math.min(MAX_CANVAS, Math.max(1, Math.round(num(canvas.width, 1024)))),
@@ -557,16 +559,23 @@ export const designClient = {
   list: () => result<{ designs: DesignFile[] }>("list_designs", {}),
   /** The design now, with its drawings ready to paint. Drawings already here are not sent again. */
   open: async (name: string): Promise<Opened> => {
-    const read = await result<{ design: string; cut: boolean; parts?: Part[] }>("read_design", { name, full: true, has: [...drawings.keys()].slice(-1000) });
+    const read = await result<{ design: string; cut: boolean; parts?: Part[]; ground?: string | null }>("read_design", { name, full: true, has: [...drawings.keys()].slice(-1000) });
     if (read.cut) throw new Error("This design is too large to open here.");
     const parts = read.parts ?? [];
     // One drawing that cannot be read leaves its shape plain, not the whole design shut.
     await Promise.all(parts.map((part) => (part.svg ? keepDrawing(part.key, part.svg).catch(() => undefined) : undefined)));
     dropDrawings(new Set(parts.map((part) => part.key)));
-    return parseDesign(name, read.design, parts);
+    const opened = parseDesign(name, read.design, parts);
+    // A gradient or see-through background comes drawn by the core. Unreadable is an error: white would hide white text.
+    if (read.ground) {
+      opened.ground = new Image();
+      opened.ground.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(read.ground)}`;
+      await opened.ground.decode();
+    }
+    return opened;
   },
   create: (name: string, width: number, height: number, background: string, shapes: Shape[]) => {
-    const operations = [...(background === "#ffffff" ? [] : [{ type: "set-canvas", background }]), ...shapes.filter((shape) => shape.kind !== "art").map(toOperation)];
+    const operations = [...(background === "#ffffff" ? [] : [{ type: "set-canvas", background: asPaint(background) }]), ...shapes.filter((shape) => shape.kind !== "art").map(toOperation)];
     return result<{ revision: number }>("create_design", { name, width, height, ...(operations.length ? { operations } : {}) });
   },
   /** Sends what changed; free. Answers the revision that made. */

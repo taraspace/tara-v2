@@ -19,7 +19,7 @@ self-serve path. This page says what exists, what is missing, and a suggested or
   `ask_first`, `SCREENS`, `show()`, `Services`, `/v1/apps`, `/v1/apps/{app}`, `/v1/apps/{app}/{action}`.
   Caller rules: `PAID_APPS`, `KEYLESS_APPS`, `orbits.apps.<app>` scopes.
 - **One crate per app** (`crates/<app>`): `tools.rs` (`Spec`: name, action, description, input schema,
-  `ask_first`), `rules.rs`, migrations, tests. Examples: `crates/notes`, `crates/crafts`, `crates/audit`.
+  `ask_first`), `rules.rs`, migrations, tests. Examples: `crates/notes`, `crates/audit`.
 - **One action, most surfaces:** an action registered in `apps.rs` is automatically an HTTP route
   (`/v1/apps/{app}/{action}`), a CLI command (`tara <app> <action>`, learned from the server) and part of the
   SDK. To be a Tara chat/MCP tool it must also be wired into `ChatTools::list()` / `call()` in

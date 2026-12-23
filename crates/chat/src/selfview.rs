@@ -110,8 +110,9 @@ async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
             "olderStepsSummarisedUpTo": turn_digest.map(|(upto, _)| upto),
         },
         "notes": "Sizes are estimated from bytes (about 3 per token), not counted by the model's provider. Tool definitions \
-                  are sent on every step on top of the history; only the core tools and those loaded for this reply are \
-                  counted, while search_tools can find more. Turns not sent whole are still saved: read them with context_recall.",
+                  are sent on every step on top of the history; only the core tools and those loaded for this chat \
+                  session are counted, while search_tools can find more. Turns not sent whole are still saved: read \
+                  them with context_recall.",
     }))
 }
 

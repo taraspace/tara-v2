@@ -96,6 +96,9 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
     } else if let Some(names) = said.strip_prefix("load ") {
         let names: Vec<&str> = names.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
         deltas.extend(call(0, "load_tools", &json!({"names": names})));
+    } else if let Some(names) = said.strip_prefix("unload ") {
+        let names: Vec<&str> = names.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+        deltas.extend(call(0, "unload_tools", &json!({"names": names})));
     } else if let Some(question) = said.strip_prefix("ask ") {
         deltas.extend(call(0, "ask_user", &json!({"question": question, "options": ["red", "blue"]})));
     } else if said.starts_with("think") {
@@ -430,7 +433,7 @@ async fn tools_run_once_on_the_server_and_their_answers_reach_the_model() {
 }
 
 #[tokio::test]
-async fn progressive_loading_offers_pinned_tools_until_others_are_searched_and_loaded() {
+async fn progressive_loading_loads_once_per_chat_until_unloaded() {
     let Some(s) = setup().await else { return };
     *s.tools.pinned.lock().unwrap() = Some(vec!["look".into()]);
     let (_, token) = sign_in(&s.db).await;
@@ -455,13 +458,44 @@ async fn progressive_loading_offers_pinned_tools_until_others_are_searched_and_l
     assert!(offered.iter().any(|name| name == "note"), "{offered:?}");
     assert!(offered.iter().any(|name| name == "search_tools"), "{offered:?}");
     assert!(offered.iter().any(|name| name == "load_tools"), "{offered:?}");
+    assert!(offered.iter().any(|name| name == "unload_tools"), "{offered:?}");
     assert!(!offered.iter().any(|name| name == "slow_note"), "{offered:?}");
 
-    // Loading lasts for one reply only: the next reply starts from the pinned set again.
+    // The tool stays loaded for the rest of this chat session.
     send(&s, &token, chat, "hello").await;
     let _ = settled(&s, &token, chat).await;
     let offered = s.model.offered.lock().unwrap().clone();
+    assert!(offered.iter().any(|name| name == "note"), "{offered:?}");
+
+    // A new chat starts from the pinned set only.
+    let other = Uuid::new_v4();
+    send(&s, &token, other, "hello").await;
+    let _ = settled(&s, &token, other).await;
+    let offered = s.model.offered.lock().unwrap().clone();
     assert!(!offered.iter().any(|name| name == "note"), "{offered:?}");
+
+    // Unloading removes it on the next step; using it again is refused until it is loaded again.
+    send(&s, &token, chat, "unload note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("\"unloaded\":[\"note\"]"), "{value}");
+    let offered = s.model.offered.lock().unwrap().clone();
+    assert!(!offered.iter().any(|name| name == "note"), "{offered:?}");
+    send(&s, &token, chat, "use note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("not loaded"), "{value}");
+    assert!(s.tools.ran("note").is_empty());
+
+    // Pinned tools cannot be unloaded, and a tool can be loaded again after unloading.
+    send(&s, &token, chat, "unload look").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("cannot be unloaded"), "{value}");
+    send(&s, &token, chat, "load note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("\"loaded\":[\"note\"]"), "{value}");
+    send(&s, &token, chat, "use note").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value).join("\n").contains("\"saw\":\"x\""), "{value}");
+    assert_eq!(s.tools.ran("note").len(), 1);
 }
 
 #[tokio::test]

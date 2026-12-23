@@ -26,7 +26,7 @@ import { changed, describeSteps, doneHere, lookSteps, NEUTRAL, type Look } from 
 import { LookPanel, Slide } from "@/components/panel/image-look";
 import { imagesClient, type EditInput, type Kept, type PenStep, type Tool } from "@/lib/images/client";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
-import { boundsOf, boxOf, designChanges, designClient, knownOf, mergeShapes as mergeBoth, wantsArt, watchDesign, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
+import { asPaint, boundsOf, boxOf, designChanges, designClient, knownOf, mergeShapes as mergeBoth, wantsArt, watchDesign, type Opened, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
 
 /** Told to Tara with the picture: which tool does what to it. */
 const HOW =
@@ -669,6 +669,25 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   /** The newest revision of the design seen here, and its background. */
   const known = useRef(0);
   const ground = useRef("#ffffff");
+  /** The picture that is nothing but the design's background, so a new background may replace it. A photo never is. */
+  const blank = useRef<HTMLCanvasElement | null>(null);
+  const groundPicture = (opened: Opened) => {
+    const page = canvasOf(opened.width, opened.height);
+    const c = context(page);
+    if (opened.ground) c.drawImage(opened.ground, 0, 0, page.width, page.height);
+    else { c.fillStyle = opened.background; c.fillRect(0, 0, page.width, page.height); }
+    blank.current = page;
+    ground.current = opened.background;
+    return page;
+  };
+  const groundOf = (picture: HTMLCanvasElement) => (blank.current === picture ? ground.current : plainColour(picture));
+  const reground = useRef<(opened: Opened) => void>(() => undefined);
+  // eslint-disable-next-line react-hooks/refs
+  reground.current = (opened) => {
+    const now = live.current.doc;
+    if (opened.background === ground.current || opened.width !== now.width || opened.height !== now.height) return;
+    if (blank.current === now || plainColour(now) === ground.current) commit(groundPicture(opened));
+  };
   const loadDesigns = async () => {
     setDesignBusy(true);
     setDesignNote(null);
@@ -687,10 +706,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     setDesignNote(null);
     try {
       const opened = await designClient.open(name);
-      const page = canvasOf(opened.width, opened.height);
-      const c = context(page);
-      c.fillStyle = opened.background;
-      c.fillRect(0, 0, page.width, page.height);
+      const page = groundPicture(opened);
       settle();
       era.current = ++eras.current;
       detach();
@@ -702,7 +718,6 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       setLiveName(name);
       onServer.current = knownOf(opened.shapes);
       known.current = opened.revision;
-      ground.current = opened.background;
       setDesignNote("Opened.");
     } catch (failure) {
       setDesignNote(errorText(failure));
@@ -717,12 +732,12 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     const name = `photo-${crypto.randomUUID().slice(0, 8)}`;
     const { doc: picture, shapes: drawn } = live.current;
     const mine = era.current;
-    const job = designClient.create(name, picture.width, picture.height, plainColour(picture) ?? "#ffffff", drawn).then(({ revision }) => {
+    const job = designClient.create(name, picture.width, picture.height, groundOf(picture) ?? "#ffffff", drawn).then(({ revision }) => {
       if (mine !== era.current) throw new Error("The picture changed while its design was being made. Try again.");
       openedName.current = name;
       onServer.current = knownOf(drawn);
       known.current = revision;
-      ground.current = plainColour(picture) ?? "#ffffff";
+      ground.current = groundOf(picture) ?? "#ffffff";
       setDesignName(name);
       setLiveName(name);
       return name;
@@ -773,7 +788,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       picture,
       note:
         `[My Images editor has the design "${name}" open, ${doc.width}×${doc.height} px, and the attached picture is what it shows now (${seen} px wide: multiply positions by ${k} for design pixels). ` +
-        `The design holds only the shapes on top of the picture${selId ? `; I have shape "${selId}" selected, so "this" or "it" means that one` : ""}. ${HOW}]`,
+        `${groundOf(doc) ? "The background is the design's own: change it with edit_design, set-canvas background (a colour or a gradient). " : ""}The design holds only the shapes on top of the picture${selId ? `; I have shape "${selId}" selected, so "this" or "it" means that one` : ""}. ${HOW}]`,
     };
   };
   useEffect(() => {
@@ -788,10 +803,10 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     try {
       if (openedName.current === name) await flush(name);
       else {
-        const { revision } = await designClient.create(name, doc.width, doc.height, plainColour(doc) ?? "#ffffff", shapes);
+        const { revision } = await designClient.create(name, doc.width, doc.height, groundOf(doc) ?? "#ffffff", shapes);
         known.current = revision;
         onServer.current = knownOf(shapes.filter((item) => item.kind !== "art"));
-        ground.current = plainColour(doc) ?? "#ffffff";
+        ground.current = groundOf(doc) ?? "#ffffff";
       }
       openedName.current = name;
       setLiveName(name);
@@ -822,6 +837,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
         const next = mergeBoth(base, now, opened.shapes);
         onServer.current = knownOf(opened.shapes);
         known.current = opened.revision;
+        reground.current(opened);
         if (next.length === now.length && next.every((item, i) => item === now[i])) return;
         const before = knownOf(now);
         const fresh = next.filter((item) => !before.has(item.id)).length, gone = now.filter((item) => !next.some((one) => one.id === item.id)).length;
@@ -1140,12 +1156,12 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       return pdfOf(new Uint8Array(await (await exportBlob(canvas, "jpg")).arrayBuffer()), canvas.width, canvas.height);
     }
     // Shapes and text on one plain colour stay sharp at any size: the core draws them from the design itself, for a charge.
-    const plain = shapes.length && !pics.length && pending === "" ? plainColour(doc) : null;
+    const plain = shapes.length && !pics.length && pending === "" ? groundOf(doc) : null;
     if (!plain) throw new Error("This keeps shapes and text on a plain background, and this picture has more than that. Choose PNG or PDF.");
     const name = await ensureDesign();
     await flush(name);
     if (ground.current !== plain) {
-      await designClient.save(name, [{ type: "set-canvas", background: plain }]);
+      await designClient.save(name, [{ type: "set-canvas", background: asPaint(plain) }]);
       ground.current = plain;
     }
     return designClient.export(name, format === "svg" ? "svg" : "pdf");

@@ -25,5 +25,5 @@ uv run --extra train --extra dev pytest
 ## Where Python goes at Tara, and where it does not
 
 Goes here: training and research (simulators, RL, PyTorch), model conversion and checks, evaluations and
-benchmarks, data analysis (LSI, ARGUS, Crafts). Does not go here: the API, wallet, gateway, chat or anything a
+benchmarks, data analysis (LSI, ARGUS). Does not go here: the API, wallet, gateway, chat or anything a
 screen calls; those are Rust. If a result is needed in the product it becomes an exported model file or a Rust crate.

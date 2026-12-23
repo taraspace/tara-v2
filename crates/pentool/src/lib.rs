@@ -24,7 +24,7 @@ pub use export::{Drawn, Format, Options, Part};
 pub use fonts::families;
 pub use model::Doc;
 pub use ops::{Applied, Changed, OPERATIONS};
-pub use photo::{Edited, STEPS, Step, check as check_steps, edit as edit_photo};
+pub use photo::{CompareLayout, Compared, Edited, STEPS, Step, check as check_steps, compare, edit as edit_photo};
 
 /// The operations, for whoever writes them. The same words are given to Tara.
 pub const GUIDE: &str = include_str!("../GUIDE.md");

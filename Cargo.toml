@@ -20,7 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10"
 sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "sqlite", "uuid", "json", "migrate", "macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "json", "migrate", "macros"] }
 tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 tracing = "0.1"
@@ -37,7 +37,6 @@ tara-reviews = { path = "crates/reviews" }
 tara-gather = { path = "crates/gather" }
 tara-lsi = { path = "crates/lsi" }
 tara-audit = { path = "crates/audit" }
-tara-crafts = { path = "crates/crafts" }
 tara-nexteditor = { path = "crates/nexteditor" }
 tara-swarm = { path = "crates/swarm" }
 tara-brain = { path = "crates/brain" }
@@ -77,5 +76,4 @@ tara-attachments = { path = "crates/attachments" }
 tara-mcp = { path = "crates/mcp" }
 tara-streams = { path = "crates/streams" }
 tara-orbit = { path = "crates/orbit" }
-tara-erp = { path = "crates/erp" }
 tara-wallet = { path = "crates/wallet" }
