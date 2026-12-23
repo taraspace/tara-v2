@@ -13,7 +13,7 @@ jobs:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
       - id: tag
-        run: echo "image=ghcr.io/$GITHUB_REPOSITORY/core-build:$(sha256sum deploy/core.Dockerfile | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "image=ghcr.io/$GITHUB_REPOSITORY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -48,14 +48,14 @@ jobs:
           git status --short
       - name: Build
         run: |
-          from="ghcr.io/$GITHUB_REPOSITORY/core-build:$(sha256sum deploy/core.Dockerfile | cut -c1-16)"
+          from="ghcr.io/$GITHUB_REPOSITORY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)"
           s=$(date +%s)
           docker buildx build --progress=plain --build-arg COMPILED="$from" --target compile --output type=cacheonly -f deploy/core.Dockerfile . 2>&1 | tee log | grep -E "Compiling|Finished|DONE [0-9]{2,}|ERROR|error"
           test "${PIPESTATUS[0]}" = 0
           echo "::notice::${{ matrix.case }}: $(( $(date +%s) - s ))s, $(grep -c Compiling log) crates compiled"
       - name: The change is in the binary
         run: |
-          from="ghcr.io/$GITHUB_REPOSITORY/core-build:$(sha256sum deploy/core.Dockerfile | cut -c1-16)"
+          from="ghcr.io/$GITHUB_REPOSITORY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)"
           printf 'ARG COMPILED=build\n' > /dev/null
           docker buildx build --build-arg COMPILED="$from" --target compile --output type=docker,dest=/tmp/x.tar -f deploy/core.Dockerfile . > /dev/null 2>&1
           docker load -q -i /tmp/x.tar | tee id

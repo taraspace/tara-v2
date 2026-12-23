@@ -37,5 +37,6 @@ RUN mkdir -p /app/.data/spaces && chown -R tara /app/.data
 USER tara
 ENV CORE_BIND=0.0.0.0:4870 CORE_HQ_BIND=0.0.0.0:4872 ROUTING_CONFIG=config/routes.json SPACES_DIR=/app/.data/spaces FFMPEG_BIN=/usr/bin/ffmpeg FFMPEG_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 EXPOSE 4870 4872
-HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD curl -fsS http://127.0.0.1:4870/health || exit 1
+# Asked every second while it starts, so a deploy does not wait 10 seconds for each container's first answer.
+HEALTHCHECK --start-period=30s --start-interval=1s --interval=10s --timeout=3s --retries=5 CMD curl -fsS http://127.0.0.1:4870/health || exit 1
 ENTRYPOINT ["tara-core"]

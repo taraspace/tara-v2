@@ -27,5 +27,6 @@ COPY --from=build --chown=node /out ./
 USER node
 ENV CORE_URL=$CORE_URL NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 NEXT_TELEMETRY_DISABLED=1 APP=$APP
 EXPOSE 3000
-HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"
+# Asked every second while it starts, so a deploy does not wait 10 seconds for each container's first answer.
+HEALTHCHECK --start-period=30s --start-interval=1s --interval=10s --timeout=3s --retries=5 CMD node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"
 CMD ["sh", "-c", "node apps/$APP/server.js"]

@@ -30,9 +30,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Tagged by the Dockerfile's own hash: another Rust or C toolchain never starts from this one.
+      # Tagged by the hash of the Dockerfile's compile stages (images.yml looks for the same): another Rust or C toolchain never starts from this one.
       - id: tag
-        run: echo "image=ghcr.io/$GITHUB_REPOSITORY/core-build:$(sha256sum deploy/core.Dockerfile | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "image=ghcr.io/$GITHUB_REPOSITORY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

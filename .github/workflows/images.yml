@@ -124,13 +124,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: steps.ready.outputs.found != 'true'
         with: { ref: "${{ env.SHA }}" }
-      # The core starts from what core-build.yml compiled with this same Dockerfile, so with this same Rust. None yet
-      # (the Dockerfile just changed): it compiles everything, which takes several minutes more.
+      # The core starts from what core-build.yml compiled with these same first stages of the Dockerfile, so with this same
+      # Rust. None yet (they just changed): it compiles everything, which takes several minutes more.
       - name: Where compiling starts
         id: compiled
         if: steps.ready.outputs.found != 'true' && matrix.name == 'core'
         run: |
-          from="$REGISTRY/core-build:$(sha256sum deploy/core.Dockerfile | cut -c1-16)"
+          from="$REGISTRY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)"
           if ! docker buildx imagetools inspect "$from" > /dev/null 2>&1; then from=build; fi
           echo "from=$from" | tee -a "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
