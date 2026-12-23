@@ -6,7 +6,7 @@ export type AccentId =
   | "default" | "ember" | "blue" | "green" | "violet" | "rose" | "amber"
   | "lime" | "cyber" | "plasma" | "gold" | "lava" | "ultraviolet" | "seafoam" | "bloodmoon";
 export type PaletteId =
-  | "cocoa" | "midnight" | "forest" | "dusk" | "ocean" | "clay" | "blossom" | "slate"
+  | "mono" | "cocoa" | "midnight" | "forest" | "dusk" | "ocean" | "clay" | "blossom" | "slate"
   | "phosphor" | "blueprint" | "vaporwave" | "abyss" | "matcha" | "mars" | "newsprint";
 export type RadiusId = "sharp" | "subtle" | "soft" | "round";
 export type FontId = "default" | "system" | "serif";
@@ -24,7 +24,7 @@ export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{
 export const COMPOSER_SHAPES: Array<{ id: ComposerShapeId; label: string }> = [{ id: "square", label: "Square" }, { id: "soft", label: "Soft" }, { id: "round", label: "Round" }];
 export const COMPOSER_SIZES: Array<{ id: ComposerSizeId; label: string }> = [{ id: "compact", label: "Compact" }, { id: "normal", label: "Normal" }, { id: "roomy", label: "Roomy" }];
 
-export const DEFAULT_APPEARANCE: Appearance = { accent: "default", palette: "cocoa", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerShape: "soft", composerSize: "normal" };
+export const DEFAULT_APPEARANCE: Appearance = { accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerShape: "soft", composerSize: "normal" };
 
 /** The chat area (sidebar and the chat beside it). Each is one `data-chat-*` attribute on <html>, drawn in globals.css. */
 export const SURFACE_OPTIONS: Array<{ id: SurfaceId; label: string; hint: string }> = [
@@ -78,9 +78,10 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   { id: "bloodmoon", label: "Blood moon", swatch: "#E8323F", light: "#A3121F" },
 ];
 
-export type PalettePreset = { id: Exclude<PaletteId, "cocoa">; label: string; swatch: string };
+export type PalettePreset = { id: Exclude<PaletteId, "mono">; label: string; swatch: string };
 
 export const PALETTE_OPTIONS: PalettePreset[] = [
+  { id: "cocoa", label: "Cocoa", swatch: "linear-gradient(135deg, #17110F 50%, #FFFFFF 50%)" },
   { id: "midnight", label: "Midnight", swatch: "linear-gradient(135deg, #0A0F1C 50%, #F5F7FC 50%)" },
   { id: "forest", label: "Forest", swatch: "linear-gradient(135deg, #0B130E 50%, #F4F7F3 50%)" },
   { id: "dusk", label: "Dusk", swatch: "linear-gradient(135deg, #130F18 50%, #F7F4FA 50%)" },
@@ -137,7 +138,7 @@ export function foregroundFor(accent: string): string {
 }
 
 const ACCENT_IDS: AccentId[] = ["default", ...ACCENT_PRESETS.map((preset) => preset.id)];
-const PALETTE_IDS: PaletteId[] = ["cocoa", ...[...PALETTE_OPTIONS, ...EXOTIC_PALETTES].map((preset) => preset.id)];
+const PALETTE_IDS: PaletteId[] = ["mono", ...[...PALETTE_OPTIONS, ...EXOTIC_PALETTES].map((preset) => preset.id)];
 
 /** A random look, never the one already chosen. */
 export function surprise(current: Appearance, random = Math.random): Appearance {
@@ -266,7 +267,7 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
   if (appearance.accent === "default") {
     for (const name of Object.keys(accentVariables("ember"))) root.style.removeProperty(name);
   }
-  if (appearance.palette === "cocoa") root.removeAttribute("data-palette");
+  if (appearance.palette === "mono") root.removeAttribute("data-palette");
   else root.setAttribute("data-palette", appearance.palette);
   root.style.setProperty("--radius", radiusValue(appearance.radius));
   for (const key of ["surface", "backdrop", "borders", "layout"] as const) root.setAttribute(`data-chat-${key}`, appearance[key]);
