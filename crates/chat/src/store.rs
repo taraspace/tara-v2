@@ -335,6 +335,62 @@ fn for_model(message: &Value) -> Value {
 /// design as it was then.
 const EDITOR_NOTE: &str = "[My Images editor has the design ";
 
+/// How the note starts when the editor holds a picture but no design (`snapshot` in `image-editor.tsx`).
+const EDITOR_PICTURE_NOTE: &str = "[The attached picture is what my Images editor shows now.";
+
+/// Whether the message this turn answers came from a screen with a picture open in the Images editor. The app says so
+/// with a note; without it nothing there would take Tara's steps (on a phone the editor closes with Orbit).
+pub async fn editor_open(db: &PgPool, account: Uuid, turn: Uuid) -> Result<bool> {
+    let bodies: Vec<Value> = sqlx::query_scalar(
+        "SELECT m.body FROM core.message m JOIN core.turn t ON t.id = m.turn_id
+         WHERE t.id = $1 AND t.account_id = $2 AND m.body->>'role' = 'user'",
+    )
+    .bind(turn)
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    Ok(bodies.iter().any(|body| {
+        let text = body["content"].as_str().or_else(|| body["content"][0]["text"].as_str()).unwrap_or("");
+        text.starts_with(EDITOR_NOTE) || text.starts_with(EDITOR_PICTURE_NOTE)
+    }))
+}
+
+/// A picture the person sent in a chat, as the model was shown it.
+pub struct SentPicture {
+    /// The message it came with: the same picture always has the same one.
+    pub message: i64,
+    /// A `data:image/...;base64,` address.
+    pub url: String,
+}
+
+/// The `number`th picture (from 1) of the newest message with pictures that the person sent in this turn's chat, up to
+/// this turn. Only their own chat; pictures a tool attached do not count.
+pub async fn sent_picture(db: &PgPool, account: Uuid, turn: Uuid, number: usize) -> Result<Option<SentPicture>> {
+    let row = sqlx::query(
+        "SELECT m.id, m.body FROM core.turn now
+         JOIN core.turn t ON t.chat_id = now.chat_id AND t.account_id = now.account_id AND t.parent_id IS NULL AND t.seq <= now.seq
+         JOIN core.message m ON m.turn_id = t.id
+         WHERE now.id = $1 AND now.account_id = $2 AND m.body->>'role' = 'user' AND jsonb_typeof(m.body->'tara_attachments') = 'array'
+         ORDER BY t.seq DESC, m.id DESC LIMIT 1",
+    )
+    .bind(turn)
+    .bind(account)
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let body: Value = row.get("body");
+    let url = body["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["image_url"]["url"].as_str())
+        .nth(number.saturating_sub(1));
+    Ok(url.map(|url| SentPicture {
+        message: row.get("id"),
+        url: url.to_owned(),
+    }))
+}
+
 /// An earlier message's editor picture and note are stale (the design has moved on and the newest message carries
 /// a fresh picture), so they are not reread: only the person's own words stay. The stored message is unchanged.
 fn forget_editor_snapshot(message: &mut Value) {
@@ -1336,6 +1392,26 @@ fn made_artifacts(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Ve
     made
 }
 
+/// The pictures an assistant message's `edit_picture_file` calls saved, so the app shows each in the reply: on a phone
+/// the Spaces app is out of sight. Failed calls answer with plain text and are skipped.
+fn made_pictures(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
+    calls
+        .iter()
+        .filter(|call| call["function"]["name"] == "edit_picture_file")
+        .filter_map(|call| {
+            let id = call["id"].as_str()?;
+            let answer = bodies
+                .iter()
+                .find(|(other, body)| other == turn && body["role"] == "tool" && body["tool_call_id"] == id)
+                .and_then(|(_, body)| body["content"].as_str())?;
+            let saved: Value = serde_json::from_str(answer).ok()?;
+            let (file, space, name) = (saved["fileId"].as_str()?, saved["spaceSlug"].as_str()?, saved["saved"].as_str()?);
+            Uuid::parse_str(file).ok()?;
+            Some(json!({"id": file, "space": space, "name": name}))
+        })
+        .collect()
+}
+
 #[derive(Serialize)]
 pub struct Summary {
     pub id: Uuid,
@@ -1525,6 +1601,10 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
                 let made = made_artifacts(&bodies, &turn, &calls);
                 if !made.is_empty() {
                     message["artifacts"] = Value::Array(made);
+                }
+                let pictures = made_pictures(&bodies, &turn, &calls);
+                if !pictures.is_empty() {
+                    message["pictures"] = Value::Array(pictures);
                 }
             }
             Some(message)
@@ -1847,6 +1927,32 @@ mod tests {
         assert_eq!(
             made_artifacts(&bodies, &turn, &calls),
             vec![json!({"id": made_id.to_string(), "title": "Snake", "version": 3})]
+        );
+    }
+
+    #[test]
+    fn edited_pictures_come_from_their_calls_answers() {
+        let (turn, file) = (Uuid::new_v4(), Uuid::new_v4().to_string());
+        let call = |id: &str, name: &str| json!({"id": id, "type": "function", "function": {"name": name, "arguments": "{}"}});
+        let answer = |id: &str, content: String| json!({"role": "tool", "tool_call_id": id, "content": content});
+        let saved = json!({"saved": "photo-7-edited.png", "fileId": file, "size": 9, "space": "Sandbox files", "spaceSlug": "abc"}).to_string();
+        let calls = [
+            call("c1", "edit_picture_file"),
+            call("c2", "edit_picture_file"),
+            call("c3", "save_sandbox_file"),
+            call("c4", "edit_picture_file"),
+        ];
+        let bodies = vec![
+            (turn, answer("c1", saved.clone())),
+            // It failed, it is another tool's, and it is another turn's.
+            (turn, answer("c2", "No such file".into())),
+            (turn, answer("c3", saved.clone())),
+            (Uuid::new_v4(), answer("c4", saved)),
+        ];
+        let calls: Vec<&Value> = calls.iter().collect();
+        assert_eq!(
+            made_pictures(&bodies, &turn, &calls),
+            vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"})]
         );
     }
 

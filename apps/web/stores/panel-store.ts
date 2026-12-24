@@ -33,8 +33,8 @@ export type PanelState = OrbitView & {
   call: string | null;
   /** A secret Tara asked the person to paste: the vault's form opens filled in. Never saved. */
   secretAsk: { name: string; kind: string } | null;
-  /** A description Tara put in the Images app (`draw_image`); nothing is made until the person presses Make. */
-  imageAsk: { prompt: string; at: number; steps?: PenStep[]; tool?: string; design?: string; place?: { x: number; y: number; width: number; height: number } } | null;
+  /** A description Tara put in the Images app (`draw_image`); nothing is made until the person presses Make. `file` is a picture in a Space to open. */
+  imageAsk: { prompt: string; at: number; file?: { space: string; id: string }; steps?: PenStep[]; tool?: string; design?: string; place?: { x: number; y: number; width: number; height: number } } | null;
   /** A page Tara started on a machine, for the Code app to show. Never saved. */
   preview: { sandboxId: string; port: number } | null;
   setPreview: (preview: { sandboxId: string; port: number } | null) => void;
@@ -75,6 +75,8 @@ export type PanelState = OrbitView & {
   setArtifact: (id: string | null) => void;
   /** Opens the artifacts app on one of them. */
   showArtifact: (id: string) => void;
+  /** Opens a picture Tara saved (its card in the chat) in the Images app. */
+  showPicture: (picture: { space: string; id: string }) => void;
   /** Tara made or changed one: its tab appears without taking over what is shown. */
   artifactsChanged: () => void;
   setSpace: (slug: string | null) => void;
@@ -230,6 +232,10 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       showArtifact: (artifact) => {
         set({ artifact });
         get().launch("artifacts");
+      },
+      showPicture: ({ space, id }) => {
+        set({ imageAsk: { prompt: "", file: { space, id }, at: Date.now() } });
+        get().launch("images");
       },
       artifactsChanged: () => {
         const { tabs, active, open, changed } = get();

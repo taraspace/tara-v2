@@ -979,6 +979,34 @@ async fn a_photo_reaches_the_model_and_comes_back_as_a_key_not_bytes() {
     assert!(!shown.to_string().contains("tara_attachments"), "{shown}");
 }
 
+/// A photo sent in a chat can be edited on the server: by its sender, from a later turn too, and by nobody else.
+#[tokio::test]
+async fn a_sent_photo_is_found_for_editing_only_by_its_sender() {
+    let Some(s) = setup().await else { return };
+    let (user, token) = sign_in(&s.db).await;
+    let (other, _) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    s.worker();
+    let (status, body) = send_photo(&s, &token, chat, &format!("chat/{user}/photo.jpg"), PHOTO_URL, "restore this").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    settled(&s, &token, chat).await;
+    // "Save it for me": a later message without a picture still means the one sent before.
+    for text in ["save it for me", "[My Images editor has the design \"photo-a\" open.]\n\nwarmer"] {
+        let turn = Uuid::new_v4();
+        let sent = json!({"id": turn, "text": text, "model": "m"});
+        let (status, body) = request(&s.app, &token, "POST", &format!("/v1/chats/{chat}/turns"), Some(sent)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+        settled(&s, &token, chat).await;
+        let found = tara_chat::sent_picture(&s.db, user, turn, 1).await.unwrap().unwrap();
+        assert_eq!(found.url, PHOTO_URL);
+        assert!(tara_chat::sent_picture(&s.db, user, turn, 2).await.unwrap().is_none());
+        assert!(tara_chat::sent_picture(&s.db, other, turn, 1).await.unwrap().is_none());
+        // Only a message from a screen with the editor open can have its picture adjusted there.
+        assert_eq!(tara_chat::editor_open(&s.db, user, turn).await.unwrap(), text.starts_with('['));
+        assert!(!tara_chat::editor_open(&s.db, other, turn).await.unwrap());
+    }
+}
+
 #[tokio::test]
 async fn uploads_from_someone_else_or_in_a_bad_shape_are_refused() {
     let Some(s) = setup().await else { return };

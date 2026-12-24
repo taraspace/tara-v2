@@ -13,6 +13,7 @@ import { errorText } from "@/lib/api";
 import { canvasFromBase64, canvasFromBlob, canvasOf, context } from "@/lib/images/editor";
 import { designClient, type DesignFile } from "@/lib/images/design";
 import { imagesClient, SHAPES, type PenStep, type Shape, type Tool } from "@/lib/images/client";
+import { sniff, spacesClient } from "@/lib/spaces/client";
 import { usePanelStore } from "@/stores/panel-store";
 
 const FILES = "image/png,image/jpeg,image/webp";
@@ -62,6 +63,22 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
 
   useEffect(() => {
     if (!ask) return;
+    if (ask.file) {
+      // A picture Tara edited, tapped in the chat.
+      const { space, id } = ask.file;
+      clear(null);
+      void (async () => {
+        try {
+          const body = await spacesClient.read(space, id);
+          const canvas = await canvasFromBlob(new Blob([body], { type: sniff(new Uint8Array(body)) }));
+          setProblem(null);
+          if (await mayDiscard()) replace(canvas);
+        } catch (failure) {
+          setProblem(errorText(failure));
+        }
+      })();
+      return;
+    }
     if (ask.place) {
       // Tara asked for a picture on the design: the editor makes it and lays it above the photo.
       setPicture((now) => now ?? { canvas: canvasOf(1024, 1024), id: ++count.current });
