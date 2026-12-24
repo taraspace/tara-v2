@@ -13,6 +13,7 @@ RUN bun install --frozen-lockfile --production --filter @tara/api
 USER bun
 ENV HOST=0.0.0.0 PORT=4871 NODE_ENV=production
 EXPOSE 4871
-HEALTHCHECK --interval=10s --timeout=3s --retries=5 CMD bun -e "fetch('http://127.0.0.1:4871/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+# Asked every second while it starts, so a deploy does not wait 10 seconds for each container's first answer.
+HEALTHCHECK --start-period=30s --start-interval=1s --interval=10s --timeout=3s --retries=5 CMD bun -e "fetch('http://127.0.0.1:4871/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 WORKDIR /app/services/api
 CMD ["bun", "src/main.ts"]

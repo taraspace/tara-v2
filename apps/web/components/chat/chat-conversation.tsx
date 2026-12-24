@@ -17,6 +17,7 @@ import { ChatHeaderActions } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
 import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
+import { EditedPicture } from "@/components/chat/edited-picture";
 import { FellowUpdateCard } from "@/components/chat/fellow-update";
 import { ScheduledRunCard } from "@/components/chat/scheduled-run";
 import { ModelPicker } from "@/components/chat/model-picker";
@@ -117,6 +118,7 @@ ${said.text}` : said.text));
   const hint = unseenOrbit && !dismissed;
   const openApps = () => { setDismissed(true); browse(); };
   const showArtifact = usePanelStore((state) => state.showArtifact);
+  const showPicture = usePanelStore((state) => state.showPicture);
   const attached = usePanelStore((state) => state.attached);
   const detach = usePanelStore((state) => state.detach);
   const editorLive = usePanelStore((state) => !!state.designLive);
@@ -393,6 +395,11 @@ ${said.text}` : said.text));
                     <span className="block text-xs text-muted-foreground">Version {artifact.version} · Click to open</span>
                   </span>
                 </button>)}
+                {message.role === "assistant" && message.pictures?.map((picture) => <EditedPicture
+                  key={picture.id}
+                  picture={picture}
+                  onOpen={() => { showPicture(picture); setPanelOpen(true, isWide()); }}
+                />)}
                 {message.role === "user" && turn?.status === "queued" && chat.turns.some((other) => other !== turn && isOpen(other.status) && other.created_at <= turn.created_at)
                   ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
                 {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}

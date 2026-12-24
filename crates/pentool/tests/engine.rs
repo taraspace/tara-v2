@@ -244,6 +244,66 @@ fn restoration_steps_run_and_are_deterministic() {
     assert!(edit_photo(&source, &bad, 4096, Format::Png, &soon()).is_err());
 }
 
+/// Grain is clearly softer after `denoise` with no strength said.
+#[test]
+fn denoise_takes_grain_away() {
+    let grain = |x: u32, y: u32| if (x * 7 + y * 13) % 5 < 2 { 132u8 } else { 120 };
+    let picture = image::RgbImage::from_fn(120, 90, |x, y| image::Rgb([grain(x, y); 3]));
+    let mut source = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut source, image::ImageFormat::Png).unwrap();
+    let done = edit_photo(source.get_ref(), &steps(json!([{"op": "denoise", "radius": 2}])), 4096, Format::Png, &soon()).unwrap();
+    let after = image::load_from_memory(&done.bytes).unwrap().to_rgb8();
+    let spread = |picture: &image::RgbImage| {
+        let inside: Vec<u8> = picture
+            .enumerate_pixels()
+            .filter(|(x, y, _)| (10..110).contains(x) && (10..80).contains(y))
+            .map(|(_, _, p)| p[0])
+            .collect();
+        inside.iter().max().unwrap() - inside.iter().min().unwrap()
+    };
+    assert_eq!(spread(&picture), 12);
+    assert!(spread(&after) <= 8, "still {}", spread(&after));
+}
+
+/// Bright scratches of one to five pixels are gone after `descratch` as it is when nothing is said, on dark and
+/// light ground; a small light thing that is no scratch stays.
+#[test]
+fn descratch_takes_scratches_away_and_leaves_the_rest() {
+    for ground in [60u8, 120, 170] {
+        let picture = image::RgbImage::from_fn(400, 300, |x, y| {
+            let slant = x as i64 - y as i64 / 10;
+            let scratch = [(60, 1), (120, 2), (180, 3), (240, 5)]
+                .iter()
+                .any(|(at, wide)| (*at..at + wide).contains(&slant));
+            let light = (320..350).contains(&x) && (100..130).contains(&y);
+            image::Rgb(if scratch {
+                [250, 246, 235]
+            } else if light {
+                [230; 3]
+            } else {
+                [ground; 3]
+            })
+        });
+        let mut source = std::io::Cursor::new(vec![]);
+        picture.write_to(&mut source, image::ImageFormat::Png).unwrap();
+        let done = edit_photo(source.get_ref(), &steps(json!([{"op": "descratch"}])), 4096, Format::Png, &soon()).unwrap();
+        let after = image::load_from_memory(&done.bytes).unwrap().to_rgb8();
+        let worst = |from: i64, to: i64| {
+            (0..300u32)
+                .flat_map(|y| (from..to).map(move |x| (x, y)))
+                .map(|(x, y)| after.get_pixel((x + i64::from(y) / 10) as u32, y)[0].abs_diff(ground))
+                .max()
+                .unwrap()
+        };
+        let left = [worst(55, 66), worst(115, 127), worst(175, 188), worst(235, 250)];
+        assert!(
+            left.iter().all(|off| *off <= 12),
+            "on {ground}, scratches of 1, 2, 3 and 5 pixels are still off by {left:?}"
+        );
+        assert_eq!(after.get_pixel(335, 115)[0], 230);
+    }
+}
+
 #[test]
 fn compare_shows_before_and_after_and_measures_them() {
     let source = photo(80, 60);

@@ -232,4 +232,10 @@ describe("Orbit", () => {
     expect(sizeWithin(4000, 3000, 1568)).toEqual({ width: 1568, height: 1176 });
     expect(sizeWithin(100, 50, 1568)).toEqual({ width: 100, height: 50 });
   });
+
+  test("a picture tapped in the chat opens in Images", () => {
+    const store = createPanelStore(() => undefined, () => undefined);
+    store.getState().showPicture({ space: "abc", id: "f1" });
+    expect(store.getState()).toMatchObject({ active: "images", tabs: ["images"], imageAsk: { file: { space: "abc", id: "f1" } } });
+  });
 });

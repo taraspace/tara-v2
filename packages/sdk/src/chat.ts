@@ -10,6 +10,8 @@ export type TurnStatus = "queued" | "running" | "waiting" | "done" | "failed" | 
 /** `asking`: a reply is waiting for this person. */
 export type ChatSummary = { id: string; title: string; updated_at: string; working: boolean; asking: boolean };
 export type ChatArtifact = { id: string; title: string; version: number };
+/** A picture a reply edited and saved: the file and the Space it is in. */
+export type ChatPicture = { id: string; space: string; name: string };
 /** How hard a model is asked to think. Not every model has the control. */
 export type ChatEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 /** One tool call. In a chat, long arguments and results are only their start (`cut`); `call` reads the whole. */
@@ -42,6 +44,7 @@ export type ChatMessage = {
   tools: string[];
   images?: string[];
   artifacts?: ChatArtifact[];
+  pictures?: ChatPicture[];
   /** Set on an assistant message the core posted in a Fellow channel after a task run finished. */
   fellowUpdate?: FellowTaskUpdate;
   /** ISO time it was saved. */

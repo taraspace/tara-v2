@@ -62,12 +62,15 @@ requests with a review) and, for more, give the `beta` environment required revi
 The team's flow, as at most companies: work on a branch, open a pull request, CI runs on it, someone reviews,
 merge. Then, without anyone touching the server:
 
-1. CI runs on `main` (`ci.yml`, every job within 2 minutes). **If it fails, nothing deploys.**
-2. When it passes, `.github/workflows/deploy.yml` compares the commit with the last one that deployed and builds
-   only the images whose code changed (`apps/web/` only: the web image; `crates/`, `services/core/`: core; `packages/` or
-   `bun.lock`: web and API). Unchanged images are the last ones, tagged again in seconds. A change to docs alone
-   deploys nothing. Images go to GitHub's registry, private to the repo: `ghcr.io/taraspace/tara-v2/{core,api,web}`,
-   tagged with the commit and `beta`; each image's build steps are kept beside it as `buildcache`.
+1. CI runs on `main` (`ci.yml`). **If it fails, nothing deploys.** Beside it, `images.yml` already builds the images
+   whose code changed since the last deploy (`apps/web/` only: the web image; `crates/`, `services/core/`: core;
+   `packages/` or `bun.lock`: web, HQ and API). Building does not deploy: nothing reaches the server yet.
+2. When CI passes, `deploy.yml` takes those images (it waits for that build if it is still running, and builds what is
+   missing). Unchanged images are the live ones, tagged again in seconds. A change to docs alone deploys nothing.
+   Images are in GitHub's registry, private to the repo: `ghcr.io/taraspace/tara-v2/{core,api,web,hq}`, tagged with
+   the commit. `core-build` beside them is the core already compiled, made from nothing by `core-build.yml` after every
+   change to it, so the next core image compiles only the crates that changed. If it is missing, the core image
+   compiles everything and only takes longer.
 3. Writes `.env`, `core.env` and `backup.env` from the `beta` environment, and copies them and the deploy files to
    the machine over SSH with a key made only for this (not anyone's own key).
 4. Takes a database backup, then runs `switch.sh`: the colour that is not live starts beside the live one with the
@@ -79,7 +82,7 @@ merge. Then, without anyone touching the server:
 All three containers move to the new colour together, even when only one image changed, so web, API and core are
 always a matching set. Only one deploy runs at a time. Actions > Deploy > Run workflow deploys `main` as it is,
 building everything, without waiting for CI (for when CI itself is broken). The deploy jobs are not CI: a Rust image
-built without cache takes longer than 2 minutes, so they have their own limits (40 and 15 minutes).
+built from nothing takes longer than CI may, so they have their own limits (40 and 15 minutes).
 
 ## GitHub settings
 

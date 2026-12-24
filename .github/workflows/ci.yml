@@ -1,6 +1,7 @@
 name: CI
 
-# Rule: the whole run finishes within 5 minutes (raised from 3 on 2026-12-21; the 3-minute runs were timing out on cold caches). Jobs run in parallel.
+# Rule: every job finishes within 5 minutes, except the two Rust jobs, which may take 10 when their cache is cold or changed
+# (raised on 2026-12-24: a new Cargo.lock spent the 5 minutes moving the cache, and the tests never started). Jobs run in parallel.
 on:
   # A change only inside an engine's folder runs that engine's workflow (tarafold.yml, taraference.yml, ringos.yml, taralab.yml), not this one.
   push:
@@ -87,7 +88,7 @@ jobs:
 
   core-lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -129,9 +130,9 @@ jobs:
       # The Rust in rust-toolchain.toml, with rustfmt and clippy.
       - run: rustup toolchain install
       - run: cargo fmt --all --check
-      # A cold cache cannot build in 5 minutes. Stopping early fails the job but leaves time to save what was built,
+      # A cold cache may not build in 10 minutes. Stopping early fails the job but leaves time to save what was built,
       # so the next run starts further on; once the cache is warm this finishes well inside the limit.
-      - run: timeout 255 cargo clippy --all-targets --locked -- -D warnings
+      - run: timeout 480 cargo clippy --all-targets --locked -- -D warnings
       - if: always() && github.event_name != 'pull_request'
         run: mkdir -p target && git rev-parse HEAD > target/.commit
       - if: always() && github.event_name != 'pull_request'
@@ -146,7 +147,7 @@ jobs:
 
   core-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     # An empty throwaway database: the tests apply every migration to it first.
     services:
       postgres:
@@ -220,7 +221,8 @@ jobs:
       # whole build may not fit one run, and each run that runs out of time leaves the next one less to do.
       - id: build
         run: |
-          left=$(( 258 - ($(date +%s) - STEPS_START) ))
+          # The rest of the 10 minutes is for saving the cache (about 95 seconds) and the tests (about 30).
+          left=$(( 420 - ($(date +%s) - STEPS_START) ))
           began=$(date +%s)
           if [ "$left" -ge 5 ] && timeout "$left" cargo test --locked --no-run; then
             echo "secs=$(( $(date +%s) - began ))" >> "$GITHUB_OUTPUT"
@@ -261,7 +263,7 @@ jobs:
           secs="${{ steps.build.outputs.secs }}"
           if [ "${{ steps.build.outputs.partial }}" = true ]; then echo "save=true" >> "$GITHUB_OUTPUT"
           elif [ "${secs:-0}" -le 10 ]; then echo "Cache not saved: the build took ${secs:-0}s, so the one it started from is still good"
-          elif [ "$used" -ge 255 ]; then echo "No time to save the cache (${used}s used)"
+          elif [ "$used" -ge 460 ]; then echo "No time to save the cache (${used}s used)"
           else echo "save=true" >> "$GITHUB_OUTPUT"; fi
       # Only a whole build records its commit; a part keeps the older one, so what it did not rebuild still looks changed.
       - if: always() && steps.budget.outputs.save == 'true' && steps.build.outputs.partial != 'true'
