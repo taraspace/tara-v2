@@ -22,7 +22,7 @@ There is one long-lived branch, `main`. There is no staging branch and no stagin
 2. One PR carries 10 solved issues. Checks are expensive, so no PR for a small one: fixes collect on a batch branch,
    one commit each, and the PR is opened when it closes 10. A broken live site does not wait (rule 7).
 3. A batch branch lasts until it holds 10. Bring `main` into it often, and keep anything unfinished behind a switch.
-4. Green before push ([AGENTS.md](AGENTS.md#green-before-push)).
+4. Green before push ([AGENTS.md](AGENTS.md#green-before-push)), or a [fast deploy](AGENTS.md#fast-deploy) when the owner says so: checked once, on the PR.
 5. A second person looks, always for money, keys, sign-in and database migrations.
 6. A migration works with the code before it, because old and new run side by side during a deploy.
 7. If the live site breaks, revert first (the Revert button on the PR), then fix.

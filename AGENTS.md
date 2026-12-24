@@ -21,7 +21,7 @@ everything CI will run on it already passes on this machine**, and a PR is green
 1. Run `scripts/check.sh` (`bun run check`): it runs what CI will run for what changed against `origin/main` and
    stops at the first failure. Fix what fails; never push to "see what CI says", and never re-run a red job hoping it
    passes. The pre-push hook (`.githooks/pre-push`, turned on by `bun install`, or `git config core.hooksPath
-   .githooks`) runs it on every push; `--no-verify` only when the user says so.
+   .githooks`) runs it on every push; `--no-verify` only when the user says so ("Fast deploy" below).
 2. Review the PR yourself before opening it: read the whole diff as a reviewer would (stray files, debug output,
    unrelated changes, a migration that breaks the code before it, a route with no refusal test), and fill in the
    PR template's checklist truthfully. A PR from someone else is reviewed against the same list before it is merged.
@@ -44,6 +44,21 @@ it is moved only on purpose, in its own PR, after every check above passes on it
 `rustfmt.toml`; the root's `max_width = 160` is for our crates only. Touch shared workflow files only when needed:
 a change there runs every engine's checks.
 CI runs the engines on Ubuntu, so a crate that needs a Linux system library gets it through the `apt` input in its engine workflow, and this Windows machine cannot catch a missing one: when adding such a dependency, add the package there too.
+
+## Fast deploy
+
+When the user says **"fast deploy"**, the change is checked once, on the pull request, and nowhere else. It is their
+say-so for `--no-verify`, and for that change only; without the words, "Green before push" applies.
+
+1. **Nothing runs on this machine**: no `scripts/check.sh`, push with `git push --no-verify`. Still read the whole diff
+   first, for secrets above all: the repo is public, and a pushed secret is out before CI sees it.
+2. Bring `origin/main` into the branch, open the PR, and label it: `gh pr edit <number> --add-label fast-deploy`.
+3. **The PR's checks still run and must be green.** Red: fix it and push again. Never merge red.
+4. `gh pr merge --squash --delete-branch`. On `main`, CI's `fast` job sees the label and that these exact files passed on
+   the PR, skips the other jobs, and the deploy starts. If `main` moved in between, it runs every check by itself.
+5. Confirm the deploy and the live site in the background, as always.
+
+A fast deploy saves no Rust build cache on `main`. If PR checks get slow, merge one change the normal way: it saves one.
 
 ## Never wait on a deploy
 
@@ -217,7 +232,7 @@ until 2026-12-19 they had never passed (unformatted code, new lints from an unpi
 - Money is whole units (1,000 = $1), append-only, idempotent. Never floating point.
 - One wallet, one balance: there is no free weekly credit (`tara_wallet::FREE_WEEKLY` is 0; its columns are dropped in a
   later release). Promotions, when they come, are grants of ordinary credit.
-- Never print or commit secrets. Push only when asked, and only when every check passes here (see "Green before push").
+- Never print or commit secrets. Push only when asked, and only when every check passes here (see "Green before push"; "Fast deploy" is the exception).
 - Every new route says who may call it, and has a test for who may not.
 - Every action that matters is visible to admins (request id, outcome), without arguments, content or keys.
 - No new service, library or pattern when an existing one is enough.

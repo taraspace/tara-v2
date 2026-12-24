@@ -62,7 +62,8 @@ requests with a review) and, for more, give the `beta` environment required revi
 The team's flow, as at most companies: work on a branch, open a pull request, CI runs on it, someone reviews,
 merge. Then, without anyone touching the server:
 
-1. CI runs on `main` (`ci.yml`). **If it fails, nothing deploys.** Beside it, `images.yml` already builds the images
+1. CI runs on `main` (`ci.yml`). **If it fails, nothing deploys.** A PR labelled `fast-deploy` whose exact files
+   already passed is not checked again here (AGENTS.md, "Fast deploy"). Beside it, `images.yml` already builds the images
    whose code changed since the last deploy (`apps/web/` only: the web image; `crates/`, `services/core/`: core;
    `packages/` or `bun.lock`: web, HQ and API). Building does not deploy: nothing reaches the server yet.
 2. When CI passes, `deploy.yml` takes those images (it waits for that build if it is still running, and builds what is
