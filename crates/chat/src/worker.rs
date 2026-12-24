@@ -565,6 +565,7 @@ async fn fit(chat: &Chat, claimed: &Claimed, user: &User, run: &Run, messages: &
     let mut history = system;
     history.extend(found.earlier);
     history.extend(current);
+    context::keep_newest_pictures(&mut history);
     let history_tokens = context::tokens(&history);
     run.profile.mark(
         "history",

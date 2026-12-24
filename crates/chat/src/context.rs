@@ -285,8 +285,46 @@ pub fn orbit_note(view: &Value) -> Option<String> {
     Some(line)
 }
 
+/// The most pictures one request may hold (the gateway refuses more, `MAX_IMAGES_PER_REQUEST`), and the most bytes of
+/// them: a request has a size limit too, and providers have their own.
+const MAX_PICTURES: usize = 20;
+const MAX_PICTURE_BYTES: usize = 8 * 1024 * 1024;
+
+/// A chat collects pictures (photos sent, pages and comparisons Tara looked at), so the newest stay attached while
+/// there is room and each older one gives way to a line saying so. What is sent changes, never what is saved.
+pub fn keep_newest_pictures(messages: &mut [Value]) {
+    let (mut count, mut bytes) = (0, 0);
+    for message in messages.iter_mut().rev() {
+        let Some(parts) = message["content"].as_array_mut() else { continue };
+        for part in parts.iter_mut().rev() {
+            if part["type"] != "image_url" {
+                continue;
+            }
+            count += 1;
+            bytes += part["image_url"]["url"].as_str().map_or(0, str::len);
+            if count > MAX_PICTURES || bytes > MAX_PICTURE_BYTES {
+                *part = json!({"type": "text", "text": "[An earlier picture, no longer attached. Look again if you need it.]"});
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_newest_pictures_are_sent() {
+        let kept = |count: usize, size: usize| {
+            let mut messages: Vec<Value> = (0..count)
+                .map(|_| json!({"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x".repeat(size)}}]}))
+                .collect();
+            keep_newest_pictures(&mut messages);
+            (0..count).filter(|n| messages[*n]["content"][0]["type"] == "image_url").collect::<Vec<_>>()
+        };
+        assert_eq!(kept(23, 10), (3..23).collect::<Vec<_>>());
+        // Too many bytes: the oldest go first.
+        assert_eq!(kept(4, 3 * 1024 * 1024), [2, 3]);
+    }
+
     #[test]
     fn what_is_open_becomes_one_plain_line() {
         let view = json!({"tabs": ["calendar", "markets", "bad id!"], "active": "markets", "artifact": null, "note": "n1", "space": "x".repeat(61)});

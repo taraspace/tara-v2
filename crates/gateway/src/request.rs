@@ -28,7 +28,8 @@ pub fn token_cost(input: i64, output: i64, input_rate: i64, output_rate: i64) ->
 /// itself is never counted, so a large base64 payload does not inflate the reservation. Settlement bills the
 /// provider's reported usage.
 const IMAGE_BYTES_EQUIVALENT: usize = 3_000;
-const MAX_IMAGES_PER_REQUEST: usize = 4;
+/// Enough for reading a document page by page. A model with a lower limit of its own refuses at the provider.
+const MAX_IMAGES_PER_REQUEST: usize = 20;
 /// The same flat charge for one sound clip (a few minutes of speech is a few thousand tokens), so the base64 size
 /// is not counted. Settlement bills the provider's reported usage.
 const AUDIO_BYTES_EQUIVALENT: usize = 6_000;
@@ -113,7 +114,7 @@ pub fn token_request_input_bytes(body: &Value) -> Result<usize> {
     }
     let (images, image_bytes) = image_stats(messages);
     if images > MAX_IMAGES_PER_REQUEST {
-        return Err(bad("At most 4 images per request"));
+        return Err(bad("At most 20 images per request"));
     }
     let (clips, audio_bytes) = audio_stats(messages);
     if clips > MAX_AUDIO_PER_REQUEST {
@@ -281,7 +282,7 @@ mod tests {
         let one = token_request_input_bytes(&with(vec![clip("wav", "UklGRg==")])).unwrap();
         assert!(token_request_input_bytes(&with(vec![clip("wav", &loud)])).unwrap().abs_diff(one) < 100);
         assert!(token_request_input_bytes(&with(vec![])).is_err());
-        assert!(token_request_input_bytes(&with(vec![img(png); 5])).is_err());
+        assert!(token_request_input_bytes(&with(vec![img(png); 21])).is_err());
         assert!(token_request_input_bytes(&json!({"messages":[{"role":"assistant","content":[{"type":"text","text":"x"}]}]})).is_err());
         // a huge base64 payload counts as one flat image, not by its size
         let big = format!("data:image/png;base64,{}", "A".repeat(500_000));

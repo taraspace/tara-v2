@@ -25,7 +25,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    body::{Body, Bytes},
+    body::Body,
     extract::{DefaultBodyLimit, Query, State},
     http::HeaderMap,
     response::Response,
@@ -60,6 +60,8 @@ pub fn chat_cost(gateway: &Gateway, model: &str, answer: &Value) -> Option<i64> 
 const MAX_IMAGE_BODY_BYTES: usize = 24 * 1024 * 1024;
 /// Long histories and a few images fit well under this.
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// A chat request carries its pictures inside it.
+const MAX_CHAT_BODY_BYTES: usize = 16 * 1024 * 1024;
 /// Chat requests one account may have running at once. Spend is bounded by the balance; this keeps one account
 /// from using up the shared provider rate limits.
 const MAX_INFLIGHT_PER_ACCOUNT: usize = 8;
@@ -303,9 +305,8 @@ async fn list_models(State(gateway): State<Arc<Gateway>>, headers: HeaderMap) ->
     Ok(Json(json!({"object": "list", "data": gateway.catalog()})))
 }
 
-async fn chat_completions(State(gateway): State<Arc<Gateway>>, headers: HeaderMap, body: Bytes) -> Result<Response> {
-    let user = gateway.auth.gateway_scoped(&headers, Some(tara_auth::SCOPE_CHAT_CREATE)).await?;
-    let body: Value = serde_json::from_slice(&body).map_err(|_| bad("The body must be JSON"))?;
+async fn chat_completions(State(gateway): State<Arc<Gateway>>, headers: HeaderMap, body: Body) -> Result<Response> {
+    let (user, body) = admit(&gateway, &headers, body, MAX_CHAT_BODY_BYTES, tara_auth::SCOPE_CHAT_CREATE).await?;
     // Taraspace's chat limits its own replies (CHAT_PER_ACCOUNT); the per-account limit is for keys and apps.
     let limit = user.via != tara_auth::Via::Service;
     chat::complete(gateway, user, body, limit).await

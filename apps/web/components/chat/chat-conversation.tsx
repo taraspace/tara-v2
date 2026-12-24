@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUp, FileText, Orbit, Play, Square, X } from "lucide-react";
+import { ArrowUp, FileText, Orbit, Play, Square, X, Eye } from "lucide-react";
 import { asksForMessage, isOpen, liveParts, parseScheduledRun, replyParts, type ThreadStyle } from "@tara/sdk";
 
 import { GoogleButton } from "@/components/account/google-button";
@@ -38,7 +38,7 @@ import { isWide, SEEN_KEY, usePanelStore } from "@/stores/panel-store";
 import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
 
 // The note the editor puts before a message (see `submit`) is for Tara; the thread shows only the person's words.
-const stripEditorNote = (text: string) => text.replace(/^\[My Images editor has the design[^\]]*\]\n\n/, "");
+const stripEditorNote = (text: string) => text.replace(/^\[(?:My Images editor has the design|On my screen in Spaces:)[^\]]*\]\n\n/, "");
 
 // A little narrower than the thread, so the box lines up with the words above it.
 const COMPOSER_WIDTH = { normal: "max-w-2xl", wide: "max-w-4xl" } as const;
@@ -126,6 +126,9 @@ ${said.text}` : said.text));
   const [skipEditor, setSkipEditor] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!editorLive) setSkipEditor(false); }, [editorLive]);
+  // What Spaces has open goes with the message too, unless the person takes it off for this file.
+  const screen = usePanelStore((state) => (state.active === "spaces" ? state.screen : null));
+  const [skippedScreen, setSkippedScreen] = useState<string | null>(null);
   const setAttached = usePanelStore((state) => state.setAttached);
   // Before the first paint, so another session's apps are not shown even for a moment.
   useLayoutEffect(() => void orbitSync.open(sessionId ?? null, signedIn), [sessionId, signedIn]);
@@ -218,6 +221,7 @@ ${said.text}` : said.text));
     };
     // A design open in the Images editor goes with the message: Tara sees the picture as it is now, with no extra step.
     const live = usePanelStore.getState().designLive;
+    if (text && screen && skippedScreen !== screen.label && (!live || skipEditor)) { dispatch(`${screen.note}\n\n${text}`, attached); return; }
     if (!live || !text || skipEditor) { dispatch(text, attached); return; }
     void live().then(
       ({ picture, note }) => dispatch(`${note}\n\n${text}`, picture && attached.length < MAX_PICTURES ? [...attached, picture] : attached),
@@ -260,6 +264,13 @@ ${said.text}` : said.text));
         addFiles([...event.dataTransfer.files]);
       }}
     >
+      {screen && skippedScreen !== screen.label && (!editorLive || skipEditor) ? <div className="flex px-2 pt-1 pb-2">
+        <span className="flex max-w-64 items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs">
+          <Eye className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">Tara sees {screen.label}</span>
+          <Button type="button" variant="ghost" size="icon-xs" aria-label="Don't send what is open" onClick={() => setSkippedScreen(screen.label)}><X aria-hidden="true" /></Button>
+        </span>
+      </div> : null}
       {editorLive && !skipEditor ? <div className="flex px-2 pt-1 pb-2">
         <span className="flex max-w-56 animate-in items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs duration-150 fade-in zoom-in-95">
           <Orbit className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

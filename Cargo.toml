@@ -67,6 +67,7 @@ tara-gateway = { path = "crates/gateway" }
 tara-hq = { path = "crates/hq" }
 tara-messages = { path = "crates/messages" }
 tara-people = { path = "crates/people" }
+tara-pdf = { path = "crates/pdf" }
 tara-polar = { path = "crates/polar" }
 tara-promotions = { path = "crates/promotions" }
 tara-realtime = { path = "crates/realtime" }

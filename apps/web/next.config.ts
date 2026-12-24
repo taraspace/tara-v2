@@ -1,3 +1,4 @@
+import { cpSync } from "node:fs";
 import { join } from "node:path";
 import type { NextConfig } from "next";
 import { createMDX } from 'fumadocs-mdx/next';
@@ -33,6 +34,12 @@ const DOCS_MOVES: [string, string][] = [
 
 /** Where the first hosted Orbit app lives (Swarm, on its own deployment): only this list lets Tara frame it besides E2B previews. */
 const SWARM_ORIGIN = (process.env.NEXT_PUBLIC_SWARM_ORIGIN ?? "https://swarmgg.vercel.app").replace(/\/+$/, "");
+
+// PDF.js fetches these while reading (decoders for scanned pages, fonts): served from our own site, from the
+// installed version. Copied here so `next dev` and `next build` both have them; the folder is not in git.
+for (const folder of ["wasm", "cmaps", "standard_fonts"]) {
+  cpSync(join(import.meta.dirname, "node_modules/pdfjs-dist", folder), join(import.meta.dirname, "public/pdfjs", folder), { recursive: true });
+}
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
