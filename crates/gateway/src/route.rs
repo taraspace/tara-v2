@@ -17,6 +17,27 @@ pub struct Answer {
     pub body: Body,
 }
 
+/// Sarvam's chat models read text only and refuse a picture, which would end a chat that ever held one. Each message
+/// made of parts becomes plain text, with a note where a picture was.
+fn words_only(mut body: Value) -> Value {
+    const UNSEEN: &str = "[A picture was here. You cannot see pictures with this model: say so if it matters, and suggest another model.]";
+    for message in body["messages"].as_array_mut().into_iter().flatten() {
+        let Some(parts) = message["content"].as_array() else { continue };
+        let text: Vec<&str> = parts
+            .iter()
+            .map(|part| {
+                if part["type"] == "image_url" {
+                    UNSEEN
+                } else {
+                    part["text"].as_str().unwrap_or_default()
+                }
+            })
+            .collect();
+        message["content"] = Value::String(text.join("\n"));
+    }
+    body
+}
+
 /// Tries the routes of `record.model` and fills `record` with what happened, success or not.
 pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Generation, started: Instant) -> Result<Answer, Error> {
     let model = record.model.clone();
@@ -47,12 +68,16 @@ pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Gener
                 .client
                 .post(format!("{}/chat/completions", provider.base.trim_end_matches('/')))
                 .json(&sent)
-        } else {
-            // Sarvam's current chat API is under /v2; its speech and translation APIs are not.
-            let version = if provider.api == Api::Sarvam { "/v2" } else { "" };
+        } else if provider.api == Api::Sarvam {
+            // Its current chat API is under /v2; its speech and translation APIs are not.
             gateway
                 .client
-                .post(format!("{}{version}/chat/completions", provider.base.trim_end_matches('/')))
+                .post(format!("{}/v2/chat/completions", provider.base.trim_end_matches('/')))
+                .json(&words_only(body.clone()))
+        } else {
+            gateway
+                .client
+                .post(format!("{}/chat/completions", provider.base.trim_end_matches('/')))
                 .json(&body)
         };
         let mut request = request.bearer_auth(&provider.key);
@@ -180,4 +205,19 @@ pub fn provider_request_id(headers: &reqwest::header::HeaderMap) -> Option<Strin
         .and_then(|value| value.to_str().ok())
         .map(|value| value.chars().filter(|c| !c.is_control()).take(128).collect::<String>())
         .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_only_model_gets_a_note_in_place_of_a_picture() {
+        let body = words_only(json!({"messages": [
+            {"role": "system", "content": "be brief"},
+            {"role": "user", "content": [{"type": "text", "text": "what is this?"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]}]}));
+        assert_eq!(body["messages"][0]["content"], "be brief");
+        let said = body["messages"][1]["content"].as_str().unwrap();
+        assert!(said.starts_with("what is this?\n[A picture was here") && !said.contains("base64"));
+    }
 }

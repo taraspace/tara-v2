@@ -56,3 +56,4 @@ Speaking instead of typing in chat, and hearing the reply.
 
 **Other Sarvam models:** `sarvam-bulbul-v4` (personas such as `shubh_enhi_ads`), chat `sarvam-105b` (`/v2/chat/completions`;
 it thinks first, so a small token limit can leave no words). Prices of all new Sarvam entries are placeholders.
+Sarvam's chat models read text only: the gateway swaps each picture for a note (`route::words_only`).
