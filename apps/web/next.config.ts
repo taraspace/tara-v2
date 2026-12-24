@@ -73,7 +73,7 @@ const nextConfig: NextConfig = {
       { source: "/.well-known/oauth-protected-resource/mcp", destination: `${core}/.well-known/oauth-protected-resource/mcp` },
       { source: "/.well-known/oauth-authorization-server/api/auth", destination: `${api}/.well-known/oauth-authorization-server/api/auth` },
       { source: "/.well-known/openid-configuration/api/auth", destination: `${api}/.well-known/openid-configuration/api/auth` },
-      { source: "/v1/:path(models|wallet|keys|chat/completions|embeddings|rerank|images|attachments|audio/speech|search)", destination: `${core}/v1/:path` },
+      { source: "/v1/:path(models|wallet|keys|chat/completions|embeddings|rerank|images|attachments|audio/speech|audio/transcriptions|search)", destination: `${core}/v1/:path` },
       { source: "/gateway/v1/:path*", destination: `${core}/gateway/v1/:path*` },
       // Big files: only the core's own /v1/attachments routes go to the core. Chat pictures live at
       // /v1/attachments/chat/{account}/{id} and belong to the API (the catch-all at the bottom).

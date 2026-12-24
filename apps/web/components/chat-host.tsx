@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { chatClient } from "@/lib/chat/client";
 import { pictureSrc } from "@/lib/pictures";
+import { reader, readThen, stopReading, unreadable } from "@/lib/voice/speak";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 
 const host = {
@@ -15,6 +16,8 @@ const host = {
     setOpen(true, isWide());
   },
   fullCall: (turn: string, call: string) => chatClient.call(turn, call),
+  // The speaker button under a reply uses the reader and voice chosen in Settings → Read aloud.
+  readAloud: { read: (markdown: string, onDone: () => void) => unreadable(markdown) || readThen(markdown, onDone), stop: stopReading, about: reader },
 };
 
 /** Tells the shared chat components how this website reaches a stored picture. */

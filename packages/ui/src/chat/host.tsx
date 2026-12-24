@@ -14,6 +14,9 @@ export type ChatHost = {
   openPicture?: (value: string) => void;
   /** The whole of one tool call, when the app can fetch it (the web does). Without it a cut call shows only its start. */
   fullCall?: (turn: string, call: string) => Promise<ChatToolCall>;
+  /** Reads a reply with the voice the person chose; `onDone` when it ends or is stopped. False when it cannot.
+   * Without this the reply's speaker button uses the device's default voice. */
+  readAloud?: { /** True when it started; words when it cannot, to show under the reply. */ read: (markdown: string, onDone: () => void) => boolean | string; stop: () => void; /** Who would read it, shown on hover. */ about?: (markdown: string) => string };
 };
 
 const HostContext = createContext<ChatHost>({ pictureSrc: (value) => value });

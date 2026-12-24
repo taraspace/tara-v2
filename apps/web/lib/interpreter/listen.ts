@@ -58,13 +58,14 @@ export class Segmenter {
   private voiced = 0;
   private preRoll: Float32Array[] = [];
   private frames: Float32Array[] = [];
-  constructor(private onSegment: (frames: Float32Array[]) => void) {}
+  /** `hangover`: how many quiet frames end a segment. */
+  constructor(private onSegment: (frames: Float32Array[]) => void, private hangoverFrames = HANGOVER) {}
 
   get active() { return this.speaking; }
 
   push(frame: Float32Array, score: number) {
     const voice = score > SPEECH;
-    if (voice) this.hangover = HANGOVER; else if (this.hangover > 0) this.hangover--;
+    if (voice) this.hangover = this.hangoverFrames; else if (this.hangover > 0) this.hangover--;
     const now = voice || (this.speaking && this.hangover > 0);
     if (!this.speaking && now) {
       this.speaking = true;
@@ -84,6 +85,15 @@ export class Segmenter {
     else if (length >= MAX_SEGMENT_MS || (length >= SOFT_CUT_MS && score < BREATH)) this.close(true);
   }
 
+  /** Forgets the open segment and what led to it: that sound was not the person's. */
+  drop() {
+    this.speaking = false;
+    this.hangover = 0;
+    this.voiced = 0;
+    this.frames = [];
+    this.preRoll = [];
+  }
+
   /** Ends the open segment, if any, as the person pressed stop. */
   finish() {
     if (this.speaking) this.close(false);
@@ -98,11 +108,17 @@ export class Segmenter {
   }
 }
 
-export type Listening = { stop: () => void; usingModel: boolean };
+/** `flush` hands over what has been said so far and goes on listening. `mute` stops hearing without closing the
+ * microphone, for while the device itself is speaking. */
+export type Listening = { stop: () => void; flush: () => void; mute: (muted: boolean) => void; usingModel: boolean };
 
 /** Opens the microphone. `onSegment` gets each finished stretch of speech as 512-sample frames; `onLevel` the live state. */
-export async function listen(onSegment: (frames: Float32Array[]) => void, onLevel: (speaking: boolean, score: number) => void): Promise<Listening> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+export async function listen(onSegment: (frames: Float32Array[]) => void, onLevel: (speaking: boolean, score: number, loudness: number) => void,
+  { cancelAll = false, hangover }: { cancelAll?: boolean; hangover?: number } = {}): Promise<Listening> {
+  // `cancelAll` asks for everything the computer is playing to be taken out, the device's own reading voice included;
+  // it works the microphone harder, so only for when something is read aloud. A
+  // browser that does not know the word reads it as `true`, ordinary echo cancellation. The type knows only booleans.
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: cancelAll ? "all" as unknown as boolean : true, noiseSuppression: true, autoGainControl: false } });
   try {
     let context: AudioContext;
     try { context = new AudioContext({ sampleRate: 16000 }); } catch { context = new AudioContext(); }
@@ -112,10 +128,11 @@ export async function listen(onSegment: (frames: Float32Array[]) => void, onLeve
     source.connect(node);
     await context.resume();
     const vad = await Vad.load().catch(() => null);
-    const segmenter = new Segmenter(onSegment);
+    const segmenter = new Segmenter(onSegment, hangover);
     const queue: Float32Array[] = [];
     let busy = false;
     let stopped = false;
+    let muted = false;
     const pump = async () => {
       busy = true;
       try {
@@ -123,20 +140,25 @@ export async function listen(onSegment: (frames: Float32Array[]) => void, onLeve
           // Far behind (the tab slept): drop the oldest so the model catches up.
           if (queue.length > 300) queue.splice(0, queue.length - 300);
           const frame = queue.shift()!;
-          let score: number;
-          if (vad) score = await vad.probability(frame).catch(() => 0);
-          else {
-            let sum = 0;
-            for (const value of frame) sum += value * value;
-            score = Math.sqrt(sum / frame.length) > 0.02 ? 1 : 0;
-          }
-          if (stopped) break;
+          let sum = 0;
+          for (const value of frame) sum += value * value;
+          const loudness = Math.sqrt(sum / frame.length);
+          const score = vad ? await vad.probability(frame).catch(() => 0) : loudness > 0.02 ? 1 : 0;
+          if (stopped || muted) break;
           segmenter.push(frame, score);
-          onLevel(segmenter.active, score);
+          onLevel(segmenter.active, score, loudness);
         }
       } finally { busy = false; }
     };
-    node.port.onmessage = (event) => { queue.push(event.data as Float32Array); if (!busy) void pump(); };
+    node.port.onmessage = (event) => { if (muted) return; queue.push(event.data as Float32Array); if (!busy) void pump(); };
+    const mute = (next: boolean) => {
+      if (next === muted || stopped) return;
+      muted = next;
+      if (!muted) return;
+      queue.length = 0;
+      segmenter.drop();
+      onLevel(false, 0, 0);
+    };
     const stop = () => {
       if (stopped) return;
       stopped = true;
@@ -148,7 +170,7 @@ export async function listen(onSegment: (frames: Float32Array[]) => void, onLeve
       void context.close().catch(() => undefined);
     };
     stream.getAudioTracks()[0]?.addEventListener("ended", stop);
-    return { stop, usingModel: vad !== null };
+    return { stop, flush: () => { if (!stopped) segmenter.finish(); }, mute, usingModel: vad !== null };
   } catch (failure) {
     stream.getTracks().forEach((track) => track.stop());
     throw failure;

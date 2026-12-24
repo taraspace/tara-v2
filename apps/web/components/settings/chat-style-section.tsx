@@ -15,7 +15,9 @@ import { useChatStyle } from "@/hooks/use-chat-style";
 import { useChatStyleStore } from "@/stores/chat-style-store";
 
 const picked = "relative has-checked:border-ring has-checked:bg-muted has-focus-visible:ring-2 has-focus-visible:ring-ring";
-const groups = [...new Set(THREAD_STYLE_FIELDS.map((field) => field.group))];
+// The website always shows the speaker under a reply (Settings → Read aloud), so there is no switch for it here.
+const FIELDS = THREAD_STYLE_FIELDS.filter((field) => field.key !== "speak");
+const groups = [...new Set(FIELDS.map((field) => field.group))];
 const STATUS = { idle: "Saved to your account.", saving: "Saving…", saved: "Saved.", failed: "Not saved. Check your connection and choose again." };
 
 /** A made-up chat with one of everything a style can show or hide. */
@@ -104,7 +106,7 @@ export function ChatStyleSection() {
         </div>
         {groups.map((group) => <div key={group} className="space-y-4">
           <h3 className="text-[15px] font-medium">{group}</h3>
-          {THREAD_STYLE_FIELDS.filter((field) => field.group === group).map((field) => <fieldset key={field.key}>
+          {FIELDS.filter((field) => field.group === group).map((field) => <fieldset key={field.key}>
             <legend className="mb-1.5 text-[13px] text-muted-foreground">{field.label}</legend>
             <div className="flex flex-wrap gap-1.5">
               {field.values.map((option) => <label key={String(option.value)} className={`cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm ${picked}`}>

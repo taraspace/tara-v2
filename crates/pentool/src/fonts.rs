@@ -90,35 +90,44 @@ fn joins(c: char) -> bool {
 
 pub fn resolver() -> FontResolver<'static> {
     FontResolver {
-        select_font: Box::new(|font, db| {
-            let mut names: Vec<Family<'_>> = font
-                .families()
-                .iter()
-                .map(|family| match family {
-                    FontFamily::Serif => Family::Serif,
-                    FontFamily::Monospace => Family::Monospace,
-                    FontFamily::Named(name) => Family::Name(name),
-                    _ => Family::SansSerif,
-                })
-                .collect();
-            names.push(Family::SansSerif);
-            let style = if font.style() == FontStyle::Normal { Style::Normal } else { Style::Italic };
-            db.query(&Query {
-                families: &names,
-                weight: Weight(font.weight()),
-                style,
-                ..Query::default()
-            })
-        }),
-        // The face closest in weight and slant among those that have the character; ours first.
-        select_fallback: Box::new(|c, used, db| {
-            let base = db.face(*used.first()?)?;
-            let far = |weight: Weight, style: Style| u32::from(weight.0.abs_diff(base.weight.0)) + if style == base.style { 0 } else { 150 };
-            let mut faces: Vec<_> = db.faces().enumerate().filter(|(_, face)| !used.contains(&face.id)).collect();
-            faces.sort_by_key(|(at, face)| (*at >= BUNDLED.len(), far(face.weight, face.style)));
-            faces.into_iter().map(|(_, face)| face.id).find(|id| covers(db, *id, c))
-        }),
+        select_font: Box::new(|font, db| named(db, font.families(), font.weight(), font.style() != FontStyle::Normal)),
+        select_fallback: Box::new(|c, used, db| other(db, c, used)),
     }
+}
+
+/// The face a list of families asks for.
+fn named(db: &Database, families: &[FontFamily], weight: u16, italic: bool) -> Option<ID> {
+    let mut names: Vec<Family<'_>> = families
+        .iter()
+        .map(|family| match family {
+            FontFamily::Serif => Family::Serif,
+            FontFamily::Monospace => Family::Monospace,
+            FontFamily::Named(name) => Family::Name(name),
+            _ => Family::SansSerif,
+        })
+        .collect();
+    names.push(Family::SansSerif);
+    db.query(&Query {
+        families: &names,
+        weight: Weight(weight),
+        style: if italic { Style::Italic } else { Style::Normal },
+        ..Query::default()
+    })
+}
+
+/// The face closest in weight and slant to the first one used, among those that have the character; ours first.
+fn other(db: &Database, c: char, used: &[ID]) -> Option<ID> {
+    let base = db.face(*used.first()?)?;
+    let far = |weight: Weight, style: Style| u32::from(weight.0.abs_diff(base.weight.0)) + if style == base.style { 0 } else { 150 };
+    let mut faces: Vec<_> = db.faces().enumerate().filter(|(_, face)| !used.contains(&face.id)).collect();
+    faces.sort_by_key(|(at, face)| (*at >= BUNDLED.len(), far(face.weight, face.style)));
+    faces.into_iter().map(|(_, face)| face.id).find(|id| covers(db, *id, c))
+}
+
+/// The face that draws this character in words set in `family`: the same choice the drawing makes.
+pub fn drawing(db: &Database, family: &str, weight: u16, italic: bool, c: char) -> Option<ID> {
+    let base = named(db, &svgtypes::parse_font_families(family).unwrap_or_default(), weight, italic)?;
+    if covers(db, base, c) { Some(base) } else { other(db, c, &[base]) }
 }
 
 /// Every font family a design can name on this machine.

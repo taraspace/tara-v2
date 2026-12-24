@@ -36,11 +36,15 @@ fn missing() -> Error {
 }
 
 pub fn title(text: &str) -> String {
-    // A note the app put before the person's words (what is open on their screen) is not part of the title.
-    let text = match text.split_once("]\n\n") {
-        Some((note, words)) if note.starts_with(EDITOR_NOTE) || note.starts_with("[On my screen in ") => words,
-        _ => text,
-    };
+    // Notes the app put before the person's words (what is open on their screen, that it was spoken) are not part of
+    // the title.
+    let mut text = text;
+    while let Some((note, words)) = text.split_once("]\n\n") {
+        if !(note.starts_with(EDITOR_NOTE) || note.starts_with("[On my screen in ") || note.starts_with("[Spoken: ")) {
+            break;
+        }
+        text = words;
+    }
     let clean = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean = clean.trim_end_matches(['?', '!', '.']);
     let mut short: String = clean.chars().take(60).collect();
@@ -2089,6 +2093,7 @@ mod tests {
         assert_eq!(title("  why is the sky blue??  "), "Why is the sky blue");
         assert_eq!(title("???"), "New session");
         assert!(title(&"word ".repeat(40)).chars().count() <= 61);
+        assert_eq!(title("[On my screen in Spaces: x.]\n\n[Spoken: aloud.]\n\nwhat is this"), "What is this");
         assert_eq!(title("[On my screen in Spaces: the PDF \"a.pdf\".]\n\nexplain it"), "Explain it");
     }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Check, Wand2 } from "lucide-react";
 
 import { RANGES, type Range } from "@/lib/images/client";
@@ -11,14 +11,31 @@ import { Button } from "@tara/ui/ui/button";
 export function Slide({ label, value, min, max, step = 1, rest, onChange, show }: {
   label: string; value: number; min: number; max: number; step?: number; rest?: number; onChange: (value: number) => void; show?: string;
 }) {
+  // The filled part grows from the resting point, so a dial at rest shows an empty track.
+  const part = (at: number) => ((Math.min(max, Math.max(min, at)) - min) / (max - min)) * 100;
+  const from = part(rest ?? min), to = part(value);
+  const track = { "--track": `linear-gradient(to right, var(--slide-rest) ${Math.min(from, to)}%, var(--accent) ${Math.min(from, to)}% ${Math.max(from, to)}%, var(--slide-rest) ${Math.max(from, to)}%)` } as CSSProperties;
   return (
-    <label className="flex flex-col text-xs text-muted-foreground">
-      <span className="flex justify-between" title={rest === undefined ? undefined : "Double-click to reset"} onDoubleClick={rest === undefined ? undefined : () => onChange(rest)}>
-        <span>{label}</span><span className={`tabular-nums ${rest !== undefined && value !== rest ? "font-medium text-foreground" : ""}`}>{show ?? value}</span>
+    <label className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-x-2 text-xs text-muted-foreground @2xl:grid-cols-[1fr_auto]">
+      <span className="truncate" title={rest === undefined ? undefined : "Double-click to reset"} onDoubleClick={rest === undefined ? undefined : () => onChange(rest)}>
+        {label}
       </span>
-      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} onChange={(event) => onChange(Number(event.target.value))} className="h-7 w-full accent-primary" />
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={label} onChange={(event) => onChange(Number(event.target.value))} style={track} className={`${RANGE} @2xl:order-last @2xl:col-span-2 @2xl:h-7`} />
+      <span className={`text-right tabular-nums ${rest !== undefined && value !== rest ? "font-medium text-foreground" : ""}`}>{show ?? value}</span>
     </label>
   );
+}
+
+/** A thin round track with a white knob, the same in every browser. The input itself stays tall enough for a finger. */
+const RANGE = "h-9 w-full cursor-pointer appearance-none rounded-full bg-transparent outline-none [--slide-rest:color-mix(in_oklab,var(--foreground)_16%,transparent)] focus-visible:ring-2 focus-visible:ring-ring "
+  + "[&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-runnable-track]:[background:var(--track)] "
+  + "[&::-webkit-slider-thumb]:-mt-[7px] [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-[3px] [&::-webkit-slider-thumb]:border-accent [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-sm "
+  + "[&::-moz-range-track]:h-1.5 [&::-moz-range-track]:rounded-full [&::-moz-range-track]:[background:var(--track)] "
+  + "[&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-[3px] [&::-moz-range-thumb]:border-accent [&::-moz-range-thumb]:bg-white";
+
+/** A round colour well that opens the browser's own picker. */
+export function Swatch({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return <input type="color" value={value} title={label} aria-label={label} onChange={(event) => onChange(event.target.value)} className="size-10 shrink-0 cursor-pointer appearance-none rounded-full border-0 bg-transparent p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-moz-color-swatch]:rounded-full [&::-moz-color-swatch]:border-2 [&::-moz-color-swatch]:border-foreground/25 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-2 [&::-webkit-color-swatch]:border-foreground/25 [&::-webkit-color-swatch-wrapper]:p-0" />;
 }
 
 type Dial = Exclude<keyof Look, "colours" | "auto" | "mono" | "sepia">;
@@ -45,10 +62,10 @@ export function LookPanel({ look, onLook, onApply }: { look: Look; onLook: (look
   ));
   const same = (preset: Partial<Look>) => JSON.stringify({ ...NEUTRAL, ...preset }) === JSON.stringify(look);
   const chip = (label: string, on: boolean, onClick: () => void, icon?: React.ReactNode) => (
-    <Button key={label} type="button" size="sm" variant={on ? "accent" : "outline"} aria-pressed={on} className="h-10" onClick={onClick}>{icon}{label}</Button>
+    <Button key={label} type="button" size="sm" variant={on ? "accent" : "outline"} aria-pressed={on} className="h-10 shrink-0 rounded-full px-3 @2xl:rounded-md" onClick={onClick}>{icon}{label}</Button>
   );
   return <>
-    <div className="flex flex-wrap gap-1" role="group" aria-label="Quick looks">
+    <div className="-mx-3 flex gap-1 overflow-x-auto px-3 py-1 [scrollbar-width:none] @2xl:mx-0 @2xl:flex-wrap @2xl:overflow-visible @2xl:p-0" role="group" aria-label="Quick looks">
       {chip("Auto", look.auto === 1, () => onLook({ ...look, auto: look.auto ? 0 : 1 }), <Wand2 aria-hidden="true" />)}
       {PRESETS.map((preset) => chip(preset.label, same(preset.look), () => onLook(same(preset.look) ? NEUTRAL : { ...NEUTRAL, ...preset.look })))}
     </div>
@@ -57,7 +74,7 @@ export function LookPanel({ look, onLook, onApply }: { look: Look; onLook: (look
     </div>
     <div className="flex flex-col gap-1.5">
       {section === "light" ? rows(LIGHT) : section === "colour" ? rows(COLOUR) : section === "detail" ? rows(DETAIL) : <>
-        <div className="flex flex-wrap gap-1 pb-1">{RANGES.map((id) => chip(NAMES[id], id === range, () => setRange(id)))}</div>
+        <div className="-mx-3 flex gap-1 overflow-x-auto px-3 py-1 [scrollbar-width:none] @2xl:mx-0 @2xl:flex-wrap @2xl:overflow-visible @2xl:p-0 @2xl:pb-1">{RANGES.map((id) => chip(NAMES[id], id === range, () => setRange(id)))}</div>
         {(["hue", "saturation", "lightness"] as const).map((id) => (
           <Slide key={id} label={id[0]!.toUpperCase() + id.slice(1)} value={one[id]} min={-100} max={100} rest={0} onChange={(value) => onLook({ ...look, colours: { ...look.colours, [range]: { ...one, [id]: value } } })} />
         ))}

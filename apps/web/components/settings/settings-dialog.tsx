@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Gauge, KeyRound, Sparkles, MessagesSquare, Plug, SlidersHorizontal, UserRound } from "lucide-react";
+import { Gauge, KeyRound, Mic, Sparkles, Volume2, MessagesSquare, Plug, SlidersHorizontal, UserRound } from "lucide-react";
 
 import { AccountSection } from "@/components/settings/account-section";
 import { ApiKeysSection } from "@/components/settings/api-keys-section";
@@ -10,7 +10,9 @@ import { AppearanceSection } from "@/components/settings/appearance-section";
 import { ChatStyleSection } from "@/components/settings/chat-style-section";
 import { GeniusSection } from "@/components/settings/genius-section";
 import { McpSection } from "@/components/settings/mcp-section";
+import { ReadAloudSection } from "@/components/settings/read-aloud-section";
 import { UsageSection } from "@/components/settings/usage-section";
+import { VoiceSettings } from "@/components/settings/voice-section";
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@tara/ui/ui/dialog";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -23,6 +25,8 @@ export type SettingsSectionId =
   | "mcp"
   | "appearance"
   | "chat"
+  | "voice"
+  | "read-aloud"
   | "genius";
 
 export const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; label: string; icon: typeof UserRound }> = [
@@ -32,6 +36,8 @@ export const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; label: string; ic
   { id: "mcp", label: "Tara MCP", icon: Plug },
   { id: "appearance", label: "Appearance", icon: SlidersHorizontal },
   { id: "chat", label: "Chat thread", icon: MessagesSquare },
+  { id: "voice", label: "Voice", icon: Mic },
+  { id: "read-aloud", label: "Read aloud", icon: Volume2 },
   { id: "genius", label: "Genius Mode", icon: Sparkles },
 ];
 
@@ -85,6 +91,8 @@ export function SettingsDialog({
                   {section === "mcp" ? <McpSection /> : null}
                   {section === "appearance" ? <AppearanceSection /> : null}
                   {section === "chat" ? <ChatStyleSection /> : null}
+                  {section === "voice" ? <VoiceSettings /> : null}
+                  {section === "read-aloud" ? <ReadAloudSection /> : null}
                   {section === "genius" ? <GeniusSection /> : null}
                 </>
               ) : null}

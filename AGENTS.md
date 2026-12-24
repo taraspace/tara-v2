@@ -114,6 +114,7 @@ everywhere. A new area gets a new file and one line below.
 - `code.md`: `crates/code`, Code and Editor apps, git, `.env`, `tara local`
 - `spaces.md`: `crates/spaces`, file storage and doors
 - `video.md`: `crates/video`, ffmpeg
+- `voice.md`: speaking in chat, speech-to-text providers
 - `deployments.md`: `crates/deployments`, one-click apps
 - `servers.md`: `crates/cloud`, Lightsail. **Real keys make billed machines: ask first**
 - `people-messages.md`: `crates/people`, `crates/messages`, `crates/realtime`

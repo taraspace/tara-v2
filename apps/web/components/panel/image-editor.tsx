@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  ArrowDown, ArrowUp, BoxSelect, Brush, Check, Circle, Crop, Download, Eraser, Expand, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, ImagePlus, Maximize2, Minimize2, Minus, MousePointer2, Plus,
+  ArrowDown, ArrowUp, BoxSelect, Brush, Check, Circle, Crop, Ellipsis, Download, Eraser, Expand, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, ImagePlus, Maximize2, Minimize2, Minus, MousePointer2, Plus,
   PenTool, Redo2, RotateCcw, RotateCw, Save, SlidersHorizontal, Sparkles, Square, Trash2, Type, Undo2,
 } from "lucide-react";
 
@@ -23,7 +23,7 @@ import {
   type Box, type ExportFormat, type Handle, type Lettering, type Pt, type View,
 } from "@/lib/images/editor";
 import { changed, describeSteps, doneHere, lookSteps, NEUTRAL, type Look } from "@/lib/images/look";
-import { LookPanel, Slide } from "@/components/panel/image-look";
+import { LookPanel, Slide, Swatch } from "@/components/panel/image-look";
 import { imagesClient, type EditInput, type Kept, type PenStep, type Tool } from "@/lib/images/client";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
 import { asPaint, boundsOf, boxOf, designChanges, designClient, knownOf, mergeShapes as mergeBoth, wantsArt, watchDesign, type Opened, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
@@ -66,6 +66,11 @@ const TOOL_LIST: { id: Mode; label: string; icon: typeof Hand; key: string }[] =
   { id: "adjust", label: "Adjust", icon: SlidersHorizontal, key: "A" },
   { id: "ai", label: "AI tools", icon: Sparkles, key: "I" },
 ];
+
+/** On a small screen these wait under More, so the bar holds what is used most. */
+const LESS_USED: Mode[] = ["hand", "select", "extend", "shrink"];
+/** One tap for the usual brush colours; the round well beside them takes any other. */
+const PAINTS = [["White", "#ffffff"], ["Black", "#111111"], ["Red", "#e5484d"], ["Orange", "#ff9f43"], ["Yellow", "#ffd93d"], ["Green", "#46c98b"], ["Blue", "#4d9fff"], ["Pink", "#ff8fc7"]] as const;
 
 const BRUSH_MODES: Mode[] = ["brush", "eraser"];
 const ACCENT = "#0a84ff";
@@ -146,6 +151,8 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
 }) {
   const [doc, setDoc] = useState(start);
   const [mode, setMode] = useState<Mode>("brush");
+  /** On a small screen, whether the tool's options are put away to give the picture the room. */
+  const [folded, setFolded] = useState(false);
   const [view, setView] = useState<View>({ zoom: 1, x: 0, y: 0 });
   const [brush, setBrush] = useState({ size: Math.max(6, Math.round(Math.max(start.width, start.height) / 60)), softness: 0.3, opacity: 1, color: "#e5484d" });
   const [selection, setSelection] = useState<Box | null>(null);
@@ -624,6 +631,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     if ((next === "eraser" && pics.length) || (next === "brush" && selection && (shapes.length || pics.length))) mergeShapes();
     if (mode === "text" && next !== "text" && pending) applyText();
     setMode(next);
+    setFolded(false);
   };
   const finishPen = () => {
     setShapes((list) => list.filter((item) => item.id !== penId || (item.path?.nodes.length ?? 0) >= 2));
@@ -718,7 +726,6 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       setLiveName(name);
       onServer.current = knownOf(opened.shapes);
       known.current = opened.revision;
-      setDesignNote("Opened.");
     } catch (failure) {
       setDesignNote(errorText(failure));
     } finally {
@@ -1498,16 +1505,16 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   // ------------------------------------------------------------------------------------------ panels
 
   const note = (text: string) => <p className="text-xs text-muted-foreground">{text}</p>;
+  /** Help that a small screen leaves out. What costs credit or changes the picture for good stays a `note`. */
+  const tip = (text: string) => <p className="hidden text-xs text-muted-foreground @2xl:block">{text}</p>;
   const slider = (label: string, value: number, min: number, max: number, onChange: (value: number) => void, show?: string) => (
     <Slide label={label} value={value} min={min} max={max} onChange={onChange} show={show} />
   );
   const colour = (label: string, value: string, onChange: (value: string) => void) => (
-    <label className="flex items-center gap-2 text-xs text-muted-foreground">
-      <input type="color" value={value} onChange={(event) => onChange(event.target.value)} aria-label={label} className="size-10 cursor-pointer rounded-md border bg-transparent p-0.5" />{label}
-    </label>
+    <label className="flex items-center gap-2 text-xs text-muted-foreground"><Swatch label={label} value={value} onChange={onChange} />{label}</label>
   );
   const chip = (label: string, on: boolean, onClick: () => void) => (
-    <Button key={label} type="button" size="sm" variant={on ? "accent" : "outline"} aria-pressed={on} className="h-10" onClick={onClick}>{label}</Button>
+    <Button key={label} type="button" size="sm" variant={on ? "accent" : "outline"} aria-pressed={on} className="h-10 shrink-0 rounded-full px-3 @2xl:rounded-md" onClick={onClick}>{label}</Button>
   );
 
   const sides = sidesOf(ext, doc);
@@ -1531,17 +1538,23 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   const panel = (() => {
     switch (mode) {
       case "hand":
-        return <>{note("Drag to move around the picture. Scroll or pinch to zoom. Hold Space with any tool to move.")}</>;
+        return <>{tip("Drag to move around the picture. Scroll or pinch to zoom. Hold Space with any tool to move.")}</>;
       case "brush":
       case "eraser":
         return <>
           {slider("Size", brush.size, 1, 400, (size) => setBrush({ ...brush, size }), `${brush.size} px`)}
-          {mode === "brush" && !selection && (shapes.length || pics.length) ? note("There are layers above the picture, so a stroke becomes a line layer on top: solid, with no softness.") : <>
+          {mode === "brush" && !selection && (shapes.length || pics.length) ? tip("There are layers above the picture, so a stroke becomes a line layer on top: solid, with no softness.") : <>
           {slider("Softness", Math.round(brush.softness * 100), 0, 100, (v) => setBrush({ ...brush, softness: v / 100 }), `${Math.round(brush.softness * 100)}%`)}
           {slider("Opacity", Math.round(brush.opacity * 100), 5, 100, (v) => setBrush({ ...brush, opacity: v / 100 }), `${Math.round(brush.opacity * 100)}%`)}
           </>}
-          {mode === "brush" ? colour("Colour", brush.color, (value) => setBrush({ ...brush, color: value })) : null}
-          {note(mode === "eraser" ? "Rubs the picture out to empty. Save as PNG keeps it empty." : selection ? "Painting stays inside the selection." : "Tip: [ and ] change the size.")}
+          {mode === "brush" ? <div className="flex flex-wrap items-center" role="group" aria-label="Colour">
+            <Swatch label="Any colour" value={brush.color} onChange={(value) => setBrush({ ...brush, color: value })} />
+            <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-border" />
+            {PAINTS.map(([label, value]) => <button key={value} type="button" title={label} aria-label={label} aria-pressed={brush.color === value} onClick={() => setBrush({ ...brush, color: value })} className="group/paint grid h-10 w-8 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span style={{ backgroundColor: value }} className="size-5 rounded-full border border-foreground/20 ring-accent ring-offset-2 ring-offset-background transition-transform group-hover/paint:scale-110 group-aria-pressed/paint:scale-110 group-aria-pressed/paint:ring-2 motion-reduce:transition-none" />
+            </button>)}
+          </div> : null}
+          {tip(mode === "eraser" ? "Rubs the picture out to empty. Save as PNG keeps it empty." : selection ? "Painting stays inside the selection." : "Tip: [ and ] change the size.")}
         </>;
       case "select":
         return <>
@@ -1554,7 +1567,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           </div>
           {colour("Fill colour", fill, setFill)}
           <Button type="button" size="sm" variant="outline" className="h-10" disabled={!selection} onClick={() => commit(filled(flat(), selection, fill), NONE)}>Fill it</Button>
-          {note("A selection also limits the brush, and marks the area for Paint and change, Erase and the other AI tools.")}
+          {tip("A selection also limits the brush, and marks the area for Paint and change, Erase and the other AI tools.")}
         </>;
       case "crop":
         return <>
@@ -1600,7 +1613,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
               <Button key={id} type="button" size="icon" variant={shapeTool === id ? "accent" : "outline"} aria-pressed={shapeTool === id} aria-label={label} title={label} className="size-10" onClick={() => setShapeTool(id)}><Icon aria-hidden="true" /></Button>
             ))}
           </div>
-          {note(shapeTool === "path" ? "Click to add points; drag to curve. Click the first point to close, or press Enter to finish." : shapeTool === "pick" ? (sel ? "Drag to move; drag a corner to resize. Delete removes it." : "Tap a shape to select it, or pick a shape tool and drag on the picture.") : "Drag on the picture to draw it (a tap makes a standard size).")}
+          {tip(shapeTool === "path" ? "Click to add points; drag to curve. Click the first point to close, or press Enter to finish." : shapeTool === "pick" ? (sel ? "Drag to move; drag a corner to resize. Delete removes it." : "Tap a shape to select it, or pick a shape tool and drag on the picture.") : "Drag on the picture to draw it (a tap makes a standard size).")}
           {sel?.kind !== "line" ? colour("Fill", sel?.fill ?? ink.fill, (value) => edit({ fill: value })) : null}
           {sel?.kind !== "text" ? <>
             {colour("Outline", sel?.stroke ?? ink.stroke, (value) => edit({ stroke: value }))}
@@ -1718,7 +1731,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       }
       case "extend":
         return <>
-          {note("Drag the edges outward, or pick a shape. The new space is empty until you fill it.")}
+          {tip("Drag the edges outward, or pick a shape. The new space is empty until you fill it.")}
           <div className="flex flex-wrap gap-1" role="group" aria-label="Extend to a shape">
             {[["1:1", 1], ["16:9", 16 / 9], ["9:16", 9 / 16], ["4:3", 4 / 3], ["3:4", 3 / 4]].map(([label, value]) => chip(label as string, false, () => {
               const s = sidesFor(doc.width, doc.height, value as number);
@@ -1752,13 +1765,13 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       }
       case "adjust":
         return <>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium">Change</span>
+          <div className={`flex-col gap-1 @2xl:flex ${selection || pics.length ? "flex" : "hidden"}`}>
+            <span className="hidden text-xs font-medium @2xl:block">Change</span>
             <div className="flex flex-wrap gap-1">
               {chip(selection ? "Selected area" : "Whole picture", !picId, () => setPicId(null))}
               {pics.map((item) => chip(`Picture: ${item.label.slice(0, 14)}`, picId === item.id, () => setPicId(item.id)))}
             </div>
-            {note(picId ? "Only that picture layer changes." : selection ? `Only the ${selection.width} × ${selection.height} px you selected changes. Drag again to choose another area.` : "Drag a box on the picture to change only that part, or pick a picture layer.")}
+            {tip(picId ? "Only that picture layer changes." : selection ? `Only the ${selection.width} × ${selection.height} px you selected changes. Drag again to choose another area.` : "Drag a box on the picture to change only that part, or pick a picture layer.")}
             {selection && !picId ? <Button type="button" size="sm" variant="outline" className="h-10 w-fit" onClick={() => setSelection(null)}>Deselect</Button> : null}
           </div>
           <LookPanel look={adjust} onLook={setAdjust} onApply={applyAdjust} />
@@ -1771,8 +1784,8 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
         </>;
       case "ai":
         return <>
-          <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="AI tool">
-            {AI.map((item) => <Button key={item.id} type="button" size="sm" variant={item.id === ai ? "accent" : "outline"} role="radio" aria-checked={item.id === ai} className="h-10" onClick={() => setAi(item.id)}>{item.label}</Button>)}
+          <div className="-mx-3 flex gap-1 overflow-x-auto px-3 py-1 [scrollbar-width:none] @2xl:mx-0 @2xl:flex-wrap @2xl:overflow-visible @2xl:p-0" role="radiogroup" aria-label="AI tool">
+            {AI.map((item) => <Button key={item.id} type="button" size="sm" variant={item.id === ai ? "accent" : "outline"} role="radio" aria-checked={item.id === ai} className="h-10 shrink-0 rounded-full px-3 @2xl:rounded-md" onClick={() => setAi(item.id)}>{item.label}</Button>)}
           </div>
           {note(spec.hint)}
           {spec.mask ? <>
@@ -1799,16 +1812,17 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     className="@container flex min-h-0 flex-1 flex-col outline-none"
   >
     <AppBar slot={bar} crumbs={[{ label: "Images" }]} menu={[
+      { label: "New picture", icon: Plus, onSelect: onExit, disabled: busy !== null },
       { label: "Start from another picture…", icon: ImagePlus, onSelect: onOpen },
     ]} />
-    <div className="flex shrink-0 flex-wrap items-center gap-1 border-b p-1">
+    <div className="flex shrink-0 items-center gap-1 px-2 pt-1 @2xl:border-b @2xl:p-1">
       <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" disabled={!canUndo || busy !== null} onClick={() => void travel(-1)}><Undo2 aria-hidden="true" /></Button>
       <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)" disabled={!canRedo || busy !== null} onClick={() => void travel(1)}><Redo2 aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" className="h-10 px-2" title="Close this and start a new picture" disabled={busy !== null} onClick={onExit}><Plus aria-hidden="true" />New</Button>
-      <span className="hidden min-w-0 flex-1 truncate px-2 text-right text-xs text-muted-foreground @md:block" aria-live="polite">{saved ? `In ${saved.space} as ${saved.saved}${savedAs?.jpeg ? " (JPEG: the PNG was over 8 MB)" : ""}` : unsaved ? "Not saved" : ""}</span>
-      <Button type="button" variant="outline" className="ml-auto h-10 @md:ml-0" disabled={busy !== null || saved !== null} title="Keep it in your Spaces" onClick={() => void save()}>{saved ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />}{busy === "keep" ? "Saving…" : saved ? "Saved" : "Save"}</Button>
+      <Button type="button" variant="ghost" className="hidden h-10 px-2 @2xl:inline-flex" title="Close this and start a new picture" disabled={busy !== null} onClick={onExit}><Plus aria-hidden="true" />New</Button>
+      <span className="min-w-0 flex-1 truncate px-2 text-right text-xs text-muted-foreground" aria-live="polite">{saved ? `In ${saved.space} as ${saved.saved}${savedAs?.jpeg ? " (JPEG: the PNG was over 8 MB)" : ""}` : unsaved ? "Not saved" : ""}</span>
+      <Button type="button" variant="ghost" className="size-10 rounded-full p-0 @2xl:h-10 @2xl:w-auto @2xl:rounded-md @2xl:border-border @2xl:px-3" disabled={busy !== null || saved !== null} title="Keep it in your Spaces" onClick={() => void save()}>{saved ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />}<span className="sr-only @2xl:not-sr-only">{busy === "keep" ? "Saving…" : saved ? "Saved" : "Save"}</span></Button>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button type="button" variant="accent" className="h-10" disabled={busy !== null} />}><Download aria-hidden="true" />{busy === "export" ? "Exporting…" : "Export"}</DropdownMenuTrigger>
+        <DropdownMenuTrigger render={<Button type="button" variant="accent" className="size-10 rounded-full p-0 @2xl:h-10 @2xl:w-auto @2xl:rounded-md @2xl:px-3" title="Export" disabled={busy !== null} />}><Download aria-hidden="true" /><span className="sr-only @2xl:not-sr-only">{busy === "export" ? "Exporting…" : "Export"}</span></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-56">
           <DropdownMenuItem className="min-h-10" onClick={() => void download("png")}>PNG, best quality</DropdownMenuItem>
           <DropdownMenuItem className="min-h-10" onClick={() => void download("jpg")}>JPEG, smaller file</DropdownMenuItem>
@@ -1822,14 +1836,21 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     </div>
     {problem ? <div role="alert" className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 py-1 pl-3 pr-1 text-sm text-destructive"><p className="min-w-0 flex-1">{problem}</p><Button type="button" variant="ghost" className="h-10" onClick={() => setProblem(null)}>Dismiss</Button></div> : null}
     <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
-      <div inert={busy === "ai"} className="flex shrink-0 gap-0.5 overflow-x-auto border-b p-1 [scrollbar-width:none] @2xl:w-[4.5rem] @2xl:flex-col @2xl:overflow-x-visible @2xl:overflow-y-auto @2xl:border-r @2xl:border-b-0" role="toolbar" aria-label="Tools">
-        {TOOL_LIST.map((tool) => (
-          <Button key={tool.id} type="button" variant={tool.id === mode ? "accent" : "ghost"} aria-pressed={tool.id === mode} title={`${tool.label} (${tool.key})`} className="h-12 min-w-14 shrink-0 flex-col gap-0.5 px-1 text-[11px] font-normal" onClick={() => choose(tool.id)}>
-            <tool.icon aria-hidden="true" />{tool.label}
-          </Button>
-        ))}
+      <div inert={busy === "ai"} className="order-3 mx-auto mt-2 flex max-w-[calc(100%-1rem)] shrink-0 overflow-x-auto rounded-full border bg-card/80 p-1 [scrollbar-width:none] @2xl:order-none @2xl:m-0 @2xl:w-[4.5rem] @2xl:max-w-none @2xl:flex-col @2xl:gap-0.5 @2xl:overflow-x-visible @2xl:overflow-y-auto @2xl:rounded-none @2xl:border-0 @2xl:border-r @2xl:bg-transparent" role="toolbar" aria-label="Tools">
+        {TOOL_LIST.map((tool) => {
+          const on = tool.id === mode;
+          return <Button key={tool.id} type="button" variant={on ? "accent" : "ghost"} aria-pressed={on} title={`${tool.label} (${tool.key})`} className={`h-10 min-w-10 shrink-0 gap-1.5 rounded-full text-xs font-medium @2xl:h-12 @2xl:min-w-14 @2xl:flex-col @2xl:gap-0.5 @2xl:rounded-md @2xl:px-1 @2xl:text-[11px] @2xl:font-normal ${on ? "px-3" : "px-0"} ${!on && LESS_USED.includes(tool.id) ? "hidden @2xl:inline-flex" : ""}`} onClick={() => { if (on) setFolded((was) => !was); else choose(tool.id); }}>
+            <tool.icon aria-hidden="true" /><span className={on ? "" : "sr-only @2xl:not-sr-only"}>{tool.label}</span>
+          </Button>;
+        })}
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 rounded-full @2xl:hidden" aria-label="More tools" title="More tools" />}><Ellipsis aria-hidden="true" /></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top">
+            {TOOL_LIST.filter((tool) => LESS_USED.includes(tool.id)).map((tool) => <DropdownMenuItem key={tool.id} className="min-h-10" onClick={() => choose(tool.id)}><tool.icon aria-hidden="true" />{tool.label}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
-      <div ref={box} className="relative min-h-[16rem] min-w-0 flex-1 bg-muted/60">
+      <div ref={box} className="relative order-1 mx-2 mt-1 min-h-40 min-w-0 flex-1 overflow-hidden rounded-2xl bg-muted/40 @2xl:order-none @2xl:m-0 @2xl:min-h-[16rem] @2xl:rounded-none @2xl:bg-muted/60">
         <canvas
           ref={area}
           aria-label="Picture"
@@ -1846,9 +1867,17 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
             Selection {selection.width} × {selection.height}
             <button type="button" className="grid size-8 place-items-center rounded hover:bg-muted" aria-label="Clear selection" onClick={() => setSelection(null)}>✕</button>
           </span> : null}
-          <span className="rounded-md border bg-background/90 px-2 py-1 text-xs tabular-nums text-muted-foreground shadow-sm backdrop-blur">{doc.width} × {doc.height}</span>
+          <span className="hidden rounded-md border bg-background/90 px-2 py-1 text-xs tabular-nums text-muted-foreground shadow-sm backdrop-blur @2xl:block">{doc.width} × {doc.height}</span>
         </div>
-        <div className="pointer-events-auto absolute bottom-1 left-1 flex items-center gap-0.5 rounded-lg border bg-background/90 p-0.5 shadow-sm backdrop-blur">
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button type="button" variant="ghost" className="absolute right-1.5 bottom-1.5 h-10 rounded-full bg-background/70 px-3 text-xs tabular-nums backdrop-blur @2xl:hidden" aria-label={`Zoom, ${percent}%`} />}>{percent}%</DropdownMenuTrigger>
+          <DropdownMenuContent align="end" side="top">
+            <DropdownMenuItem className="min-h-10" onClick={() => nudge(1.25)}><Plus aria-hidden="true" />Zoom in</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-10" onClick={() => nudge(0.8)}><Minus aria-hidden="true" />Zoom out</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-10" onClick={() => { moved.current = false; fit(doc); }}><Maximize2 aria-hidden="true" />Fit {doc.width} × {doc.height}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <div className="pointer-events-auto absolute bottom-1 left-1 hidden items-center gap-0.5 rounded-lg border bg-background/90 p-0.5 shadow-sm backdrop-blur @2xl:flex">
           <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Zoom out" onClick={() => nudge(0.8)}><Minus aria-hidden="true" /></Button>
           <button type="button" className="h-10 min-w-12 rounded-md px-1 text-xs tabular-nums hover:bg-muted" aria-label="Zoom to 100 percent" onClick={() => { moved.current = true; setView((v) => zoomAt(v, { x: area2().width / 2, y: area2().height / 2 }, clampZoom(1))); }}>{percent}%</button>
           <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Zoom in" onClick={() => nudge(1.25)}><Plus aria-hidden="true" /></Button>
@@ -1859,19 +1888,19 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
         </div> : null}
         {busy === "ai" ? <div className="absolute inset-0 grid place-items-center bg-background/50 text-sm backdrop-blur-[1px]" role="status">Working on it…</div> : null}
       </div>
-      <div inert={busy === "ai"} className="flex h-[38%] shrink-0 flex-col border-t @2xl:h-auto @2xl:w-72 @2xl:border-t-0 @2xl:border-l">
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-3 p-3">
-          <h2 className="text-sm font-medium">{TOOL_LIST.find((tool) => tool.id === mode)!.label}</h2>
+      <div inert={busy === "ai"} className={`order-2 mx-2 mt-2 max-h-[42%] shrink-0 flex-col overflow-hidden rounded-2xl border bg-card/60 @2xl:order-none @2xl:m-0 @2xl:flex @2xl:max-h-none @2xl:w-72 @2xl:rounded-none @2xl:border-0 @2xl:border-l @2xl:bg-transparent ${folded || mode === "hand" ? "hidden" : "flex"}`}>
+      <ScrollArea className="min-h-0 flex-initial @2xl:flex-1">
+        <div className="flex flex-col gap-2 px-3 py-2 @2xl:gap-3 @2xl:p-3">
+          <h2 className="sr-only text-sm font-medium @2xl:not-sr-only">{TOOL_LIST.find((tool) => tool.id === mode)!.label}</h2>
           {panel}
         </div>
       </ScrollArea>
       </div>
     </div>
-    <form className="flex shrink-0 flex-col gap-1 border-t p-2" onSubmit={(event) => { event.preventDefault(); void askTara(); }}>
-      <div className="flex items-center gap-2">
-        <Input value={asking} maxLength={500} onChange={(event) => setAsking(event.target.value)} placeholder="Tell Tara what to change: warmer, lift the shadows, add a title…" aria-label="Tell Tara what to change" className="h-10 min-w-0 flex-1" />
-        <Button type="submit" variant="accent" className="h-10" disabled={!asking.trim() || designBusy || busy !== null}><Sparkles aria-hidden="true" />Ask Tara</Button>
+    <form className="flex shrink-0 flex-col gap-1 p-2 @2xl:border-t" onSubmit={(event) => { event.preventDefault(); void askTara(); }}>
+      <div className="relative flex items-center gap-2">
+        <Input value={asking} maxLength={500} onChange={(event) => setAsking(event.target.value)} placeholder="Ask Tara: warmer, add a title…" aria-label="Tell Tara what to change" className="h-12 min-w-0 flex-1 rounded-full pr-13 pl-4 @2xl:h-10 @2xl:rounded-md @2xl:px-3" />
+        <Button type="submit" variant="accent" className="absolute right-1 size-10 rounded-full p-0 @2xl:static @2xl:h-10 @2xl:w-auto @2xl:rounded-md @2xl:px-3" title="Ask Tara" disabled={!asking.trim() || designBusy || busy !== null}><Sparkles aria-hidden="true" /><span className="sr-only @2xl:not-sr-only">Ask Tara</span></Button>
       </div>
       {designNote || liveName ? <p className="truncate px-1 text-xs text-muted-foreground" role="status">{designNote ?? `Live: you and Tara both draw in "${liveName}", saved as you go.`}</p> : null}
     </form>
