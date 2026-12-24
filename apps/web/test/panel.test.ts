@@ -237,5 +237,9 @@ describe("Orbit", () => {
     const store = createPanelStore(() => undefined, () => undefined);
     store.getState().showPicture({ space: "abc", id: "f1" });
     expect(store.getState()).toMatchObject({ active: "images", tabs: ["images"], imageAsk: { file: { space: "abc", id: "f1" } } });
+    // What the chat has already is handed over, not downloaded again: on a phone that took long enough to look broken.
+    const blob = new Blob(["x"]);
+    store.getState().showPicture({ blob });
+    expect(store.getState().imageAsk?.file).toEqual({ blob });
   });
 });

@@ -8,12 +8,13 @@ import { Button } from "@tara/ui/ui/button";
 import { errorText } from "@/lib/api";
 import { downloadBlob } from "@/lib/images/editor";
 import { sniff, spacesClient } from "@/lib/spaces/client";
+import type { ChatPictureSource } from "@/stores/panel-store";
 
 /**
- * A picture Tara edited, in the reply that made it, like an artifact's card: tap to open it in Images, or download it.
+ * A picture Tara finished, in the reply that made it, like an artifact's card: tap to open it in Images, or download it.
  * It is already in the person's Spaces, so nothing has to be saved.
  */
-export function EditedPicture({ picture, onOpen }: { picture: ChatPicture; onOpen: () => void }) {
+export function EditedPicture({ picture, onOpen }: { picture: ChatPicture; onOpen: (picture: ChatPictureSource) => void }) {
   const [shown, setShown] = useState<{ blob: Blob; url: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
@@ -35,7 +36,7 @@ export function EditedPicture({ picture, onOpen }: { picture: ChatPicture; onOpe
   }, [space, id, tries]);
 
   return <div className="w-full max-w-sm overflow-hidden rounded-xl border border-border bg-card transition-colors hover:border-accent/60">
-    <button type="button" onClick={onOpen} className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+    <button type="button" onClick={() => onOpen(shown ? { blob: shown.blob } : { space, id })} className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
       {shown
         // Bytes already in the page, which `next/image` cannot load.
         // eslint-disable-next-line @next/next/no-img-element

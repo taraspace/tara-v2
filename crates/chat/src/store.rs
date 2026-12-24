@@ -391,6 +391,56 @@ pub async fn sent_picture(db: &PgPool, account: Uuid, turn: Uuid, number: usize)
     }))
 }
 
+/// Every call of one tool in this turn's chat, up to this turn: the turn it was in, its id and its arguments. Only the
+/// person's own chat; empty for anyone else.
+pub async fn tool_calls(db: &PgPool, account: Uuid, turn: Uuid, tool: &str) -> Result<Vec<(Uuid, String, String)>> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, call->>'id', call->'function'->>'arguments' FROM core.turn now
+         JOIN core.turn t ON t.chat_id = now.chat_id AND t.account_id = now.account_id AND t.seq <= now.seq
+         JOIN core.message m ON m.turn_id = t.id AND m.body->>'role' = 'assistant'
+         CROSS JOIN LATERAL jsonb_array_elements(
+             CASE WHEN jsonb_typeof(m.body->'tool_calls') = 'array' THEN m.body->'tool_calls' ELSE '[]' END) AS call
+         WHERE now.id = $1 AND now.account_id = $2 AND call->'function'->>'name' = $3
+           AND call->>'id' IS NOT NULL AND call->'function'->>'arguments' IS NOT NULL
+         ORDER BY m.id",
+    )
+    .bind(turn)
+    .bind(account)
+    .bind(tool)
+    .fetch_all(db)
+    .await?)
+}
+
+/// Marks the note a reply gets when it would end with a picture still a draft.
+pub const DRAFT_NOTE: &str = "draft";
+
+/// The newest picture draft this reply made and never finished: the person would be told it is done and have nothing.
+/// None once the reply has been told, so it is told once.
+pub fn draft_left(messages: &[Value]) -> Option<String> {
+    let mut left = None;
+    for message in messages {
+        if message["tara_auto"] == DRAFT_NOTE {
+            return None;
+        }
+        if message["role"] != "tool" {
+            continue;
+        }
+        let name = messages
+            .iter()
+            .filter_map(|other| other["tool_calls"].as_array())
+            .flatten()
+            .find(|call| call["id"] == message["tool_call_id"])
+            .and_then(|call| call["function"]["name"].as_str());
+        let answer: Option<Value> = message["content"].as_str().and_then(|content| serde_json::from_str(content).ok());
+        match (name, answer) {
+            (Some("edit_picture_file"), Some(answer)) if answer["draft"].is_string() => left = answer["draft"].as_str().map(str::to_owned),
+            (Some("finish_picture"), Some(answer)) if answer["fileId"].is_string() => left = None,
+            _ => {}
+        }
+    }
+    left
+}
+
 /// An earlier message's editor picture and note are stale (the design has moved on and the newest message carries
 /// a fresh picture), so they are not reread: only the person's own words stay. The stored message is unchanged.
 fn forget_editor_snapshot(message: &mut Value) {
@@ -1392,12 +1442,13 @@ fn made_artifacts(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Ve
     made
 }
 
-/// The pictures an assistant message's `edit_picture_file` calls saved, so the app shows each in the reply: on a phone
-/// the Spaces app is out of sight. Failed calls answer with plain text and are skipped.
+/// The pictures an assistant message's `finish_picture` calls saved, so the app shows each in the reply: on a phone
+/// the Spaces app is out of sight. Failed calls answer with plain text and are skipped. `edit_picture_file` saved
+/// files itself until 2026-12-24; its drafts have no file and are never shown.
 fn made_pictures(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
     calls
         .iter()
-        .filter(|call| call["function"]["name"] == "edit_picture_file")
+        .filter(|call| ["finish_picture", "edit_picture_file"].iter().any(|name| call["function"]["name"] == *name))
         .filter_map(|call| {
             let id = call["id"].as_str()?;
             let answer = bodies
@@ -1941,19 +1992,41 @@ mod tests {
             call("c2", "edit_picture_file"),
             call("c3", "save_sandbox_file"),
             call("c4", "edit_picture_file"),
+            call("c5", "edit_picture_file"),
+            call("c6", "finish_picture"),
         ];
         let bodies = vec![
             (turn, answer("c1", saved.clone())),
             // It failed, it is another tool's, and it is another turn's.
             (turn, answer("c2", "No such file".into())),
             (turn, answer("c3", saved.clone())),
-            (Uuid::new_v4(), answer("c4", saved)),
+            (Uuid::new_v4(), answer("c4", saved.clone())),
+            // A draft is Tara's own work until it is finished.
+            (turn, answer("c5", json!({"draft": "draft-1"}).to_string())),
+            (turn, answer("c6", saved)),
         ];
         let calls: Vec<&Value> = calls.iter().collect();
         assert_eq!(
             made_pictures(&bodies, &turn, &calls),
-            vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"})]
+            vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"}); 2]
         );
+    }
+
+    #[test]
+    fn a_reply_with_an_unfinished_draft_is_told_once() {
+        let call = |id: &str, name: &str| json!({"role": "assistant", "tool_calls": [{"id": id, "function": {"name": name, "arguments": "{}"}}]});
+        let answer = |id: &str, content: &str| json!({"role": "tool", "tool_call_id": id, "content": content});
+        let mut messages = vec![call("e", "edit_picture_file"), answer("e", "Invalid steps")];
+        assert_eq!(draft_left(&messages), None, "a failed edit made no draft");
+        messages.extend([call("d", "edit_picture_file"), answer("d", r#"{"draft": "draft-1"}"#)]);
+        assert_eq!(draft_left(&messages).as_deref(), Some("draft-1"));
+        let mut told = messages.clone();
+        told.push(json!({"role": "user", "content": "x", "tara_auto": DRAFT_NOTE}));
+        assert_eq!(draft_left(&told), None);
+        messages.extend([call("f", "finish_picture"), answer("f", "No such draft")]);
+        assert!(draft_left(&messages).is_some(), "finishing failed");
+        messages.extend([call("g", "finish_picture"), answer("g", r#"{"fileId": "1"}"#)]);
+        assert_eq!(draft_left(&messages), None);
     }
 
     #[test]

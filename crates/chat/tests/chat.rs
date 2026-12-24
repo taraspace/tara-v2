@@ -1123,3 +1123,31 @@ async fn genius_mode_is_opt_in_gives_helpers_a_contract_and_leaves_normal_replie
     assert!(s.model.calls.load(Ordering::SeqCst) > calls_before);
     assert_eq!(said(&value).last().copied(), Some("got did part 0; did part 1"));
 }
+
+/// A draft is drawn again from the calls in its own chat: nobody else's account finds them.
+#[tokio::test]
+async fn a_chats_tool_calls_are_read_only_by_its_person() {
+    let Some(s) = setup().await else { return };
+    let (user, token) = sign_in(&s.db).await;
+    let (other, _) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    s.worker();
+    let turn = Uuid::new_v4();
+    let sent = json!({"id": turn, "text": "hello", "model": "m"});
+    let (status, body) = request(&s.app, &token, "POST", &format!("/v1/chats/{chat}/turns"), Some(sent)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    settled(&s, &token, chat).await;
+    let call = json!({"role": "assistant", "content": "", "tool_calls": [
+        {"id": "call_1", "type": "function", "function": {"name": "edit_picture_file", "arguments": "{\"steps\":[]}"}},
+        {"id": "call_2", "type": "function", "function": {"name": "look", "arguments": "{}"}},
+    ]});
+    sqlx::query("INSERT INTO core.message (turn_id, body) VALUES ($1, $2)")
+        .bind(turn)
+        .bind(call)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    let read = |account| tara_chat::tool_calls(&s.db, account, turn, "edit_picture_file");
+    assert_eq!(read(user).await.unwrap(), [(turn, "call_1".to_owned(), "{\"steps\":[]}".to_owned())]);
+    assert!(read(other).await.unwrap().is_empty());
+}

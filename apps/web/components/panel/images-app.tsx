@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, Shapes, Sparkles, Square } from "lucide-react";
+import { ImagePlus, LoaderCircle, Shapes, Sparkles, Square } from "lucide-react";
 
 import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
@@ -14,10 +14,21 @@ import { canvasFromBase64, canvasFromBlob, canvasOf, context } from "@/lib/image
 import { designClient, type DesignFile } from "@/lib/images/design";
 import { imagesClient, SHAPES, type PenStep, type Shape, type Tool } from "@/lib/images/client";
 import { sniff, spacesClient } from "@/lib/spaces/client";
-import { usePanelStore } from "@/stores/panel-store";
+import { usePanelStore, type ChatPictureSource } from "@/stores/panel-store";
 
 const FILES = "image/png,image/jpeg,image/webp";
 const TOOLS: Tool[] = ["prompt", "inpaint", "erase", "replace", "recolor", "sketch", "outpaint", "background", "upscale"];
+
+async function chatPicture(file: ChatPictureSource): Promise<Blob> {
+  if ("blob" in file) return file.blob;
+  if ("url" in file) {
+    const answer = await fetch(file.url, { credentials: "include" });
+    if (!answer.ok) throw new Error("That picture could not be loaded. Try again.");
+    return answer.blob();
+  }
+  const body = await spacesClient.read(file.space, file.id);
+  return new Blob([body], { type: sniff(new Uint8Array(body)) });
+}
 
 /**
  * Images: make a picture from words, then edit it in a canvas editor that runs in this tab (brush, selection, crop,
@@ -48,6 +59,7 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
   /** Swaps the picture. What Tara asked of the last one goes with it: a new editor would do it again, on the person's credit. */
   const replace = useCallback((canvas: HTMLCanvasElement | null) => {
     unsaved.current = false;
+    setProblem(null);
     setRequest(null);
     setPlacing(null);
     setOpening(null);
@@ -61,24 +73,27 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
     destructive: true,
   }), []);
 
+  // A picture tapped in the chat. It is asked for until it is open, so nothing is lost if this screen is drawn again.
+  const wantedFile = ask?.file;
   useEffect(() => {
-    if (!ask) return;
-    if (ask.file) {
-      // A picture Tara edited, tapped in the chat.
-      const { space, id } = ask.file;
-      clear(null);
-      void (async () => {
-        try {
-          const body = await spacesClient.read(space, id);
-          const canvas = await canvasFromBlob(new Blob([body], { type: sniff(new Uint8Array(body)) }));
-          setProblem(null);
-          if (await mayDiscard()) replace(canvas);
-        } catch (failure) {
-          setProblem(errorText(failure));
-        }
-      })();
-      return;
-    }
+    if (!wantedFile) return;
+    let stale = false;
+    void (async () => {
+      try {
+        const canvas = await canvasFromBlob(await chatPicture(wantedFile));
+        if (stale || !(await mayDiscard()) || stale) return;
+        replace(canvas);
+      } catch (failure) {
+        if (!stale) setProblem(errorText(failure));
+      } finally {
+        if (!stale) clear(null);
+      }
+    })();
+    return () => { stale = true; };
+  }, [wantedFile, clear, mayDiscard, replace]);
+
+  useEffect(() => {
+    if (!ask || ask.file) return;
     if (ask.place) {
       // Tara asked for a picture on the design: the editor makes it and lays it above the photo.
       setPicture((now) => now ?? { canvas: canvasOf(1024, 1024), id: ++count.current });
@@ -146,9 +161,12 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
 
   const picker = <input ref={chooser} type="file" accept={FILES} hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void open(file); }} />;
 
+  const openingNote = wantedFile ? <p role="status" className="flex items-center justify-center gap-2 p-4 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />Opening the picture…</p> : null;
   if (picture) {
     return <>
       {picker}
+      {openingNote}
+      {problem ? <p role="alert" className="px-4 py-2 text-sm text-destructive">{problem}</p> : null}
       <ImageEditor
         key={picture.id}
         bar={bar}
@@ -163,6 +181,8 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
       />
     </>;
   }
+
+  if (openingNote) return <div className="flex min-h-0 flex-1 items-center justify-center"><AppBar slot={bar} crumbs={[{ label: "Images" }]} menu={[]} />{openingNote}</div>;
 
   const blank = () => {
     const [w, h] = shape.split(":").map(Number) as [number, number];
