@@ -31,7 +31,7 @@ export function SpacesApp({ bar, onText }: Props) {
   const guest = viewer !== "user";
   // Signing in or out starts over: what may be seen changes with it.
   return open
-    ? <SpaceView key={`${open}:${guest}`} slug={open} guest={guest} bar={bar} onBack={() => setSpace(null)} />
+    ? <SpaceView key={`${open}:${guest}`} slug={open} guest={guest} bar={bar} onBack={() => setSpace(null)} onText={onText} />
     : <List key={String(guest)} guest={guest} bar={bar} onOpen={setSpace} onText={onText} />;
 }
 

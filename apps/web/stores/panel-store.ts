@@ -96,6 +96,9 @@ export type PanelState = OrbitView & {
   /** Set by the Images editor while a live design is open: what Tara should see with the next message (never saved). */
   designLive: (() => Promise<{ picture: Picture | null; note: string }>) | null;
   setDesignLive: (live: (() => Promise<{ picture: Picture | null; note: string }>) | null) => void;
+  /** What Spaces has open: the note that goes with the next message, and its short name for the person (never saved). */
+  screen: { note: string; label: string } | null;
+  setScreen: (screen: { note: string; label: string } | null) => void;
   /** Tara changed something in this app: its tab appears without taking over what is shown. */
   appChanged: (app: AppId) => void;
   /** Tara's action says to open this. A narrow screen is not covered: the app is ready when Orbit is opened. */
@@ -162,6 +165,8 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       imageAsk: null,
       designLive: null,
       setDesignLive: (designLive) => set({ designLive }),
+      screen: null,
+      setScreen: (screen) => set({ screen }),
       painting: null,
       preview: null,
       setPreview: (preview) => set({ preview }),

@@ -36,6 +36,11 @@ fn missing() -> Error {
 }
 
 pub fn title(text: &str) -> String {
+    // A note the app put before the person's words (what is open on their screen) is not part of the title.
+    let text = match text.split_once("]\n\n") {
+        Some((note, words)) if note.starts_with(EDITOR_NOTE) || note.starts_with("[On my screen in Spaces:") => words,
+        _ => text,
+    };
     let clean = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean = clean.trim_end_matches(['?', '!', '.']);
     let mut short: String = clean.chars().take(60).collect();
@@ -2084,6 +2089,7 @@ mod tests {
         assert_eq!(title("  why is the sky blue??  "), "Why is the sky blue");
         assert_eq!(title("???"), "New session");
         assert!(title(&"word ".repeat(40)).chars().count() <= 61);
+        assert_eq!(title("[On my screen in Spaces: the PDF \"a.pdf\".]\n\nexplain it"), "Explain it");
     }
 
     #[tokio::test]

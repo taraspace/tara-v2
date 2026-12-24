@@ -30,6 +30,10 @@ fn var(name: &str) -> Option<String> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // A PDF is read in a process of its own (`tara_pdf::run` starts it); it needs nothing else of the server.
+    if env::args().nth(1).as_deref() == Some(tara_pdf::WORKER) {
+        return Ok(tara_pdf::worker()?);
+    }
     // Local development only; a server sets real variables and has neither file.
     let _ = dotenvy::from_filename(concat!(env!("CARGO_MANIFEST_DIR"), "/.env.local"));
     tracing_subscriber::fmt()

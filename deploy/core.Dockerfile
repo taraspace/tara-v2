@@ -26,16 +26,24 @@ RUN --mount=type=bind,from=sources,target=/new \
     rsync -rc --delete --exclude=/target /new/ /src/ \
  && cargo build --release --locked -p tara-core && cp target/release/tara-core /tara-core
 
+FROM debian:bookworm-slim AS pdfium
+# PDFium, for reading PDFs (crates/pdf). The version matches the `pdfium_8179` feature of pdfium-render.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
+    && curl -fsSL -o /pdfium.tgz https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8179/pdfium-linux-x64.tgz \
+    && echo "b4766a6bf2856efbcc6c3cc7d6ae9022bdc6bb36ddc1acdd92d1f1873f773f4b  /pdfium.tgz" | sha256sum -c - \
+    && mkdir /pdfium && tar -xzf /pdfium.tgz -C /pdfium
+
 FROM debian:bookworm-slim
 # The Noto, Lato and Open Sans fonts are for designs (crates/pentool); DejaVu is for video captions.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-color-emoji fonts-lato fonts-open-sans && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /app tara
 WORKDIR /app
 COPY --from=compile /tara-core /usr/local/bin/tara-core
+COPY --from=pdfium /pdfium/lib/libpdfium.so /usr/local/lib/libpdfium.so
 COPY config config
 RUN mkdir -p /app/.data/spaces && chown -R tara /app/.data
 USER tara
-ENV CORE_BIND=0.0.0.0:4870 CORE_HQ_BIND=0.0.0.0:4872 ROUTING_CONFIG=config/routes.json SPACES_DIR=/app/.data/spaces FFMPEG_BIN=/usr/bin/ffmpeg FFMPEG_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+ENV CORE_BIND=0.0.0.0:4870 CORE_HQ_BIND=0.0.0.0:4872 ROUTING_CONFIG=config/routes.json SPACES_DIR=/app/.data/spaces FFMPEG_BIN=/usr/bin/ffmpeg PDFIUM_LIB=/usr/local/lib/libpdfium.so FFMPEG_FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 EXPOSE 4870 4872
 # Asked every second while it starts, so a deploy does not wait 10 seconds for each container's first answer.
 HEALTHCHECK --start-period=30s --start-interval=1s --interval=10s --timeout=3s --retries=5 CMD curl -fsS http://127.0.0.1:4870/health || exit 1

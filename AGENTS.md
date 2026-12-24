@@ -104,6 +104,7 @@ everywhere. A new area gets a new file and one line below.
 - `sandboxes.md`: `crates/sandboxes`, E2B, terminal, sandbox keys
 - `attachments.md`: `crates/attachments`, big file uploads
 - `files.md`: `crates/files`, stored text files
+- `pdf.md`: `crates/pdf`, opening and reading PDFs
 - `ml.md`: `ml/` (Python)
 - `tarac.md`: `tarac/` (C training stack)
 - `tarafold.md`: `crates/tarafold`, dataset analysis

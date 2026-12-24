@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .source
+
+# PDF.js support files, copied from the package by next.config.ts
+/public/pdfjs/
