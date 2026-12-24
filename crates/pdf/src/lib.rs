@@ -4,7 +4,7 @@
 //! again as `tara-core pdf-worker` (`run`), which reads one request and one file, answers and exits. Off without
 //! `PDFIUM_LIB` (the path of the PDFium library). Nothing is logged or kept.
 use std::{
-    io::{Cursor, Read, Write},
+    io::{Read, Write},
     path::PathBuf,
     process::Stdio,
     sync::OnceLock,
@@ -34,7 +34,7 @@ pub enum Request {
     Text { from: usize, count: usize },
     /// Where the words appear, ignoring case.
     Find { words: String },
-    /// One page as a PNG.
+    /// One page as a JPEG.
     Picture { page: usize },
 }
 
@@ -54,7 +54,7 @@ pub struct Answer {
     pub next: Option<usize>,
     /// Pages in this answer with no text at all (a scan or a drawing).
     pub without_text: Vec<usize>,
-    pub png: Vec<u8>,
+    pub picture: Vec<u8>,
 }
 
 /// The configured PDFium library, if it is there.
@@ -145,13 +145,15 @@ pub fn open(library: &std::path::Path, bytes: Vec<u8>, request: &Request) -> Res
             exists(*page)?;
             let index = i32::try_from(*page - 1).map_err(|_| "No such page".to_owned())?;
             let page = all.get(index).map_err(|_| "That page could not be read".to_owned())?;
-            let shape = PdfRenderConfig::new().set_target_width(1400).set_maximum_height(2000);
+            // Large enough to read small print, small enough that many pages fit in one request.
+            let shape = PdfRenderConfig::new().set_target_width(1200).set_maximum_height(1700);
             let drawn = page
                 .render_with_config(&shape)
                 .and_then(|bitmap| bitmap.as_image())
                 .map_err(|_| "That page could not be drawn".to_owned())?;
             drawn
-                .write_to(&mut Cursor::new(&mut answer.png), image::ImageFormat::Png)
+                .to_rgb8()
+                .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut answer.picture, 82))
                 .map_err(|_| "That page could not be drawn".to_owned())?;
         }
     }

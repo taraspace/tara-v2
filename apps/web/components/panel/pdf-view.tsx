@@ -6,7 +6,7 @@
 import "pdfjs-dist/legacy/web/pdf_viewer.css";
 
 import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Minus, Plus } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
@@ -47,13 +47,26 @@ export default function PdfView({ url, name, onPage }: Props) {
 
   useEffect(() => {
     if (!viewport.current) return;
-    const watch = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    // The first measure counts at once; while the panel is being dragged, wait for it to settle.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let measured = false;
+    const watch = new ResizeObserver(([entry]) => {
+      const next = Math.floor(entry.contentRect.width);
+      clearTimeout(timer);
+      timer = setTimeout(() => setWidth(next), measured ? 150 : 0);
+      measured = true;
+    });
     watch.observe(viewport.current);
-    return () => watch.disconnect();
+    return () => { clearTimeout(timer); watch.disconnect(); };
   }, []);
 
   const pages = pdf?.numPages ?? 0;
-  useEffect(() => { if (pages) onPage(page, pages); }, [page, pages, onPage]);
+  // Told once the scrolling rests: what listens (the chat) need not redraw for every page that goes by.
+  useEffect(() => {
+    if (!pages) return;
+    const timer = setTimeout(() => onPage(page, pages), 250);
+    return () => clearTimeout(timer);
+  }, [page, pages, onPage]);
 
   const go = useCallback((to: number) => {
     const sheet = sheets.current?.children[to - 1] as HTMLElement | undefined;
@@ -62,14 +75,26 @@ export default function PdfView({ url, name, onPage }: Props) {
   // A new width or zoom moves every page: stay on the one being read.
   useEffect(() => { go(shown.current); }, [width, zoom, go]);
 
-  /** The page crossing the upper third of the screen is the one being read. */
+  /** The page crossing the upper third of the screen is the one being read. Looked for once a frame at most. */
+  const frame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const follow = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(locate);
+  };
+  const locate = () => {
     const area = viewport.current;
     const all = sheets.current?.children;
     if (!area || !all) return;
     const line = area.scrollTop + area.clientHeight / 3;
+    // A textbook has thousands of pages: halve the way there.
     let at = 0;
-    while (at + 1 < all.length && (all[at + 1] as HTMLElement).offsetTop <= line) at += 1;
+    let past = all.length;
+    while (past - at > 1) {
+      const middle = (at + past) >> 1;
+      if ((all[middle] as HTMLElement).offsetTop <= line) at = middle;
+      else past = middle;
+    }
     shown.current = at + 1;
     setPage(at + 1);
   };
@@ -96,8 +121,9 @@ export default function PdfView({ url, name, onPage }: Props) {
   </div>;
 }
 
-/** One page: an empty sheet until it comes near the screen, and emptied again once it is far, to give the memory back. */
-function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; number: number; width: number; shape: number; name: string }) {
+/** One page: an empty sheet until it comes near the screen, and emptied again once it is far, to give the memory back.
+ * A new width is drawn aside and swapped in, so the old picture stays (stretched) until the sharp one is ready. */
+const Sheet = memo(function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; number: number; width: number; shape: number; name: string }) {
   const [near, setNear] = useState(false);
   const [own, setOwn] = useState(shape);
   const [done, setDone] = useState(false);
@@ -107,7 +133,11 @@ function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; num
 
   useEffect(() => {
     if (!box.current) return;
-    const watch = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: "800px 0px" });
+    // Two screens ahead, so a page is usually drawn before it is reached.
+    const watch = new IntersectionObserver(([entry]) => {
+      setNear(entry.isIntersecting);
+      if (!entry.isIntersecting) setDone(false);
+    }, { rootMargin: "1600px 0px" });
     watch.observe(box.current);
     return () => watch.disconnect();
   }, []);
@@ -115,7 +145,12 @@ function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; num
   useEffect(() => {
     const drawn = canvas.current;
     const layer = words.current;
-    if (!near || !drawn || !layer) return;
+    if (!drawn || !layer) return;
+    if (!near) {
+      drawn.width = drawn.height = 0;
+      layer.replaceChildren();
+      return;
+    }
     let stale = false;
     let stop = () => {};
     void (async () => {
@@ -126,17 +161,25 @@ function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; num
       const scale = width / natural.width;
       const viewport = found.getViewport({ scale });
       const density = Math.min(window.devicePixelRatio || 1, 2);
-      drawn.width = Math.floor(viewport.width * density);
-      drawn.height = Math.floor(viewport.height * density);
+      const aside = document.createElement("canvas");
+      aside.width = Math.floor(viewport.width * density);
+      aside.height = Math.floor(viewport.height * density);
+      const drawing = found.render({ canvas: aside, viewport, transform: density === 1 ? undefined : [density, 0, 0, density, 0, 0] });
+      stop = () => drawing.cancel();
+      await drawing.promise;
+      if (stale) return;
+      drawn.width = aside.width;
+      drawn.height = aside.height;
+      drawn.getContext("2d")?.drawImage(aside, 0, 0);
+      setDone(true);
+      // The words to select come after the picture, so they never hold it back.
       layer.replaceChildren();
       layer.parentElement!.style.setProperty("--total-scale-factor", String(scale));
-      const drawing = found.render({ canvas: drawn, viewport, transform: density === 1 ? undefined : [density, 0, 0, density, 0, 0] });
       const text = new TextLayer({ textContentSource: found.streamTextContent(), container: layer, viewport });
-      stop = () => { drawing.cancel(); text.cancel(); };
-      await Promise.all([drawing.promise, text.render()]);
-      if (!stale) setDone(true);
+      stop = () => text.cancel();
+      await text.render();
     })().catch(() => { /* Cancelled by a scroll or zoom; the next pass draws it. */ });
-    return () => { stale = true; setDone(false); stop(); drawn.width = drawn.height = 0; layer.replaceChildren(); };
+    return () => { stale = true; stop(); };
   }, [near, pdf, number, width]);
 
   return <div ref={box} className="relative mx-auto bg-white shadow-sm" style={{ width, height: Math.floor(width * own), "--scale-round-x": "1px", "--scale-round-y": "1px" } as CSSProperties}>
@@ -144,4 +187,4 @@ function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; num
     <div ref={words} className="textLayer" />
     {done ? null : <PageLines />}
   </div>;
-}
+});

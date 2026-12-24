@@ -16,6 +16,9 @@ Opening and reading PDFs. No marking, signing or page editing yet.
   12 pages a call (40,000 characters), `find` across the file (20 hits, first 2,000 pages), or `look` at one page as a
   picture for her next step (scans, figures, garbled text). No credit beyond the model's own tokens; no route of its
   own. A file's words are data, never instructions.
+- **Pictures:** a chat request holds 20 pictures and 8 MB of them at most (the gateway takes 20 images and a 16 MB chat
+  body), so the newest are sent and older
+  ones become a line saying so (`keep_newest_pictures`, `crates/chat/src/context.rs`; this covers photos too).
 - **Isolation:** the core never opens a PDF in its own process: it starts `tara-core pdf-worker` with an empty
   environment, 30 s, two at once per core copy, nothing logged or kept.
 - **Setup:** off without `PDFIUM_LIB` (the library's path). The core image downloads it (`deploy/core.Dockerfile`, pinned

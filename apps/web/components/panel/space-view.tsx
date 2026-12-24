@@ -40,8 +40,9 @@ type Looking = { id: string; name: string };
 
 type Props = { slug: string; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
 
-// PDF.js is large and needs the browser: it is fetched only when a PDF is opened.
-const PdfView = dynamic(() => import("@/components/panel/pdf-view"), { ssr: false, loading: () => <PageLoading /> });
+// PDF.js is large and needs the browser: it is fetched when a Space has a PDF, ahead of the click.
+const loadPdfView = () => import("@/components/panel/pdf-view");
+const PdfView = dynamic(loadPdfView, { ssr: false, loading: () => <PageLoading /> });
 
 /** One Space: its welcome, buttons and files, and for its owner the settings. */
 export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
@@ -77,6 +78,19 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     setScreen(screenNote(slug, `the Space "${plainName(space.name)}"`, space.name));
     return () => setScreen(null);
   }, [space, looking, slug, setScreen]);
+
+  const hasPdf = !!files?.some((file) => file.type === "application/pdf");
+  useEffect(() => { if (hasPdf) void loadPdfView(); }, [hasPdf]);
+  // The last files opened stay in memory while this Space is, so going back to one is instant. A file never changes.
+  const opened = useRef(new Map<string, ArrayBuffer>());
+  const read = useCallback(async (id: string) => {
+    const kept = opened.current.get(id);
+    if (kept) return kept;
+    const buffer = await spacesClient.read(slug, id);
+    opened.current.set(id, buffer);
+    if (opened.current.size > 3) opened.current.delete(opened.current.keys().next().value!);
+    return buffer;
+  }, [slug]);
 
   const act = async (change: () => Promise<unknown>) => {
     try {
@@ -138,7 +152,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     {sending ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{sending}</p> : null}
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}
     {!space ? (problem ? null : <div className="mx-auto w-full max-w-md space-y-4 p-4"><TextLoading /><FilesLoading /></div>)
-      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} onBack={back} onAct={act} onGone={() => setLooking(null)} onText={onText} />
+      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} onGone={() => setLooking(null)} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
       : <ScrollArea className="flex-1">
         <div className="mx-auto w-full max-w-md space-y-4 p-4">
@@ -191,6 +205,7 @@ type ViewerProps = {
   /** Missing when the file is older than the ones listed. */
   file: SpaceFile | undefined;
   bar: HTMLElement | null;
+  read: (id: string) => Promise<ArrayBuffer>;
   onBack: () => void;
   onAct: (change: () => Promise<unknown>) => Promise<void>;
   onGone: () => void;
@@ -200,7 +215,7 @@ type ViewerProps = {
 type Content = { url: string; type: ReturnType<typeof sniff>; text: string };
 
 /** One file, filling the panel: what it is and what can be done with it are in Orbit's bar. */
-function Viewer({ space, guest, looking, file, bar, onBack, onAct, onGone, onText }: ViewerProps) {
+function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText }: ViewerProps) {
   const [content, setContent] = useState<Content>();
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -214,7 +229,7 @@ function Viewer({ space, guest, looking, file, bar, onBack, onAct, onGone, onTex
   useEffect(() => {
     let stale = false;
     let url = "";
-    spacesClient.read(slug, looking.id).then(
+    read(looking.id).then(
       (buffer) => {
         if (stale) return;
         const type = sniff(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16)));
@@ -224,7 +239,7 @@ function Viewer({ space, guest, looking, file, bar, onBack, onAct, onGone, onTex
       (failure) => { if (!stale) setProblem(errorText(failure)); },
     );
     return () => { stale = true; if (url) URL.revokeObjectURL(url); };
-  }, [slug, looking.id]);
+  }, [read, looking.id]);
 
   const name = file?.name ?? looking.name;
   const pdf = content?.type === "application/pdf";

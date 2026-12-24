@@ -52,7 +52,7 @@ fn reads_searches_and_draws() {
     assert_eq!(found.text.iter().map(|hit| hit.page).collect::<Vec<_>>(), [3]);
 
     let drawn = open(&library, file.clone(), &Request::Picture { page: 2 }).unwrap();
-    assert!(drawn.png.starts_with(b"\x89PNG"));
+    assert!(drawn.picture.starts_with(&[0xFF, 0xD8, 0xFF]));
 
     assert_eq!(open(&library, file, &Request::Text { from: 4, count: 1 }).unwrap_err(), "That PDF has 3 pages");
     assert!(open(&library, b"%PDF-1.7 broken".to_vec(), &Request::Text { from: 1, count: 1 }).is_err());
