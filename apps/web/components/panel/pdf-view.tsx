@@ -11,6 +11,7 @@ import { Minus, Plus } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
+import { PageLines, PageLoading } from "@/components/panel/space-loading";
 
 GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -76,8 +77,8 @@ export default function PdfView({ url, name, onPage }: Props) {
   const sheet = Math.floor(width * ZOOMS[zoom]);
   return <div className="relative flex min-h-0 flex-1 flex-col">
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}
-    {!pdf && !problem ? <p className="px-3 py-2 text-sm text-muted-foreground">Opening…</p> : null}
-    <ScrollArea className="flex-1" orientation="both" viewportRef={viewport} viewportProps={{ onScroll: follow, tabIndex: 0, "aria-label": name }}>
+    {!pdf && !problem ? <PageLoading /> : null}
+    <ScrollArea className={pdf ? "flex-1" : "h-0"} orientation="both" viewportRef={viewport} viewportProps={{ onScroll: follow, tabIndex: 0, "aria-label": name }}>
       <div ref={sheets} className="relative space-y-2 pb-16">
         {pdf && sheet ? Array.from({ length: pages }, (_, at) => <Sheet key={at} pdf={pdf} number={at + 1} width={sheet} shape={shape} name={name} />) : null}
       </div>
@@ -99,6 +100,7 @@ export default function PdfView({ url, name, onPage }: Props) {
 function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; number: number; width: number; shape: number; name: string }) {
   const [near, setNear] = useState(false);
   const [own, setOwn] = useState(shape);
+  const [done, setDone] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const words = useRef<HTMLDivElement>(null);
@@ -132,12 +134,14 @@ function Sheet({ pdf, number, width, shape, name }: { pdf: PDFDocumentProxy; num
       const text = new TextLayer({ textContentSource: found.streamTextContent(), container: layer, viewport });
       stop = () => { drawing.cancel(); text.cancel(); };
       await Promise.all([drawing.promise, text.render()]);
+      if (!stale) setDone(true);
     })().catch(() => { /* Cancelled by a scroll or zoom; the next pass draws it. */ });
-    return () => { stale = true; stop(); drawn.width = drawn.height = 0; layer.replaceChildren(); };
+    return () => { stale = true; setDone(false); stop(); drawn.width = drawn.height = 0; layer.replaceChildren(); };
   }, [near, pdf, number, width]);
 
   return <div ref={box} className="relative mx-auto bg-white shadow-sm" style={{ width, height: Math.floor(width * own), "--scale-round-x": "1px", "--scale-round-y": "1px" } as CSSProperties}>
     <canvas ref={canvas} role="img" aria-label={`${name}, page ${number}`} className="block size-full" />
     <div ref={words} className="textLayer" />
+    {done ? null : <PageLines />}
   </div>;
 }

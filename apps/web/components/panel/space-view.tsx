@@ -7,6 +7,7 @@ import { Download, EyeOff, FileText, Flag, MessageSquare, Settings, SquarePlus, 
 
 import { MessageResponse } from "@tara/ui/chat/message";
 import { AppBar, type AppAction } from "@/components/panel/app-bar";
+import { FilesLoading, PageLoading, TextLoading } from "@/components/panel/space-loading";
 import { SpaceSettings } from "@/components/panel/space-settings";
 import { Badge } from "@tara/ui/ui/badge";
 import { Button } from "@tara/ui/ui/button";
@@ -26,6 +27,11 @@ const screenNote = (slug: string, what: string, label: string) => ({
   label,
 });
 
+/** Someone else's writing: no raw HTML, and no pictures fetched from elsewhere. */
+function Markdown({ text }: { text: string }) {
+  return <MessageResponse skipHtml className="break-words" components={{ img: ({ alt }) => <span className="text-muted-foreground">{alt}</span> }}>{text}</MessageResponse>;
+}
+
 const STATE_NOTES = { waiting: "Waiting for approval", hidden: "Hidden", removed: "Removed", shown: null } as const;
 const noteFor = (file: SpaceFile) => (file.state ? STATE_NOTES[file.state] : null);
 
@@ -35,7 +41,7 @@ type Looking = { id: string; name: string };
 type Props = { slug: string; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
 
 // PDF.js is large and needs the browser: it is fetched only when a PDF is opened.
-const PdfView = dynamic(() => import("@/components/panel/pdf-view"), { ssr: false, loading: () => <p className="p-3 text-sm text-muted-foreground">Opening…</p> });
+const PdfView = dynamic(() => import("@/components/panel/pdf-view"), { ssr: false, loading: () => <PageLoading /> });
 
 /** One Space: its welcome, buttons and files, and for its owner the settings. */
 export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
@@ -131,7 +137,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     <input ref={chooser} type="file" multiple accept={ACCEPTED} className="hidden" onChange={add} aria-hidden="true" tabIndex={-1} />
     {sending ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{sending}</p> : null}
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}
-    {!space ? (problem ? null : <p className="p-3 text-sm text-muted-foreground">Loading…</p>)
+    {!space ? (problem ? null : <div className="mx-auto w-full max-w-md space-y-4 p-4"><TextLoading /><FilesLoading /></div>)
       : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} onBack={back} onAct={act} onGone={() => setLooking(null)} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
       : <ScrollArea className="flex-1">
@@ -141,7 +147,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
             {owner ? <Button type="button" size="xs" variant="outline" onClick={() => void act(() => spacesClient.restore(slug))}>Restore</Button> : null}
           </div> : null}
           {owner ? null : <p className="text-xs text-muted-foreground">By {space.owner}</p>}
-          {space.welcome || space.summary ? <p className="text-sm break-words whitespace-pre-wrap">{space.welcome || space.summary}</p> : null}
+          {space.welcome || space.summary ? <Markdown text={space.welcome || space.summary} /> : null}
           {space.actions.length ? <div className="flex flex-wrap gap-2">
             {space.actions.map((action) => <Button key={`${action.fileId}:${action.label}`} type="button" size="sm" variant="outline" onClick={() => setLooking({ id: action.fileId, name: action.label })}>{action.label}</Button>)}
           </div> : null}
@@ -151,7 +157,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
           {space.storage ? <p className="text-xs text-muted-foreground">
             {fileSize(space.storage.used)} of {fileSize(space.storage.free)} used across your Spaces{space.storage.waiting ? ` · ${space.storage.waiting} waiting for you` : ""}
           </p> : null}
-          {!files ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+          {!files ? <FilesLoading /> : null}
           {files?.length === 0 ? <p className="text-sm text-muted-foreground">{space.upload ? "Nothing here yet. Add a file." : "Nothing here yet."}</p> : null}
           {images.length ? <ul aria-label="Pictures" className="grid grid-cols-3 gap-2">
             {images.map((file) => <li key={file.id}>
@@ -261,8 +267,7 @@ function Viewer({ space, guest, looking, file, bar, onBack, onAct, onGone, onTex
       return <img src={content.url} alt={name} className="mx-auto max-w-full rounded-lg" />;
     }
     if (/\.(txt|csv)$/i.test(name)) return <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{content.text}</pre>;
-    // Someone else's writing: no raw HTML, and no pictures fetched from elsewhere.
-    return <MessageResponse skipHtml components={{ img: ({ alt }) => <span className="text-muted-foreground">{alt}</span> }}>{content.text}</MessageResponse>;
+    return <Markdown text={content.text} />;
   };
 
   return <div className="flex min-h-0 flex-1 flex-col">
@@ -282,7 +287,7 @@ function Viewer({ space, guest, looking, file, bar, onBack, onAct, onGone, onTex
       : <ScrollArea className="flex-1">
         <div className="p-3">
           {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
-          {!content && !problem ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+          {!content && !problem ? <TextLoading label="Opening the file" /> : null}
           {shownContent()}
         </div>
       </ScrollArea>}
