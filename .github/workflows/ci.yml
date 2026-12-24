@@ -207,7 +207,7 @@ jobs:
         with:
           fetch-depth: 0 # to compare with the commit the cache was built from
       # A key per run, restored from the newest one before it: a cache is never updated in place, so one key
-      # would keep its first, half-built contents forever. Saved from main only; pull requests read main's.
+      # would keep its first, half-built contents forever. Main's comes from rust-cache.yml.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -268,18 +268,14 @@ jobs:
           echo "partial=true" >> "$GITHUB_OUTPUT"
           echo "::error::The tests did not finish building in time. What was built is saved: run the job again."
           exit 1
-      # A build that had real work to do (a changed Cargo.lock, a cold cache) is saved right here, before the tests, so
-      # it is never lost to the time the tests take. Without this, a run whose build ended near the limit skipped the
-      # save below, the next run started from the same old cache, and the cache never caught up with Cargo.lock. A
-      # warm run (build under 40 seconds) saves at the end as before. Same-repo pull requests may save too, so a
-      # partial build from a change that rebuilds everything (a migration) can be continued by a rerun.
-      - id: early
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (steps.build.outputs.partial == 'true' || fromJSON(steps.build.outputs.secs || '0') > 40)
-        run: |
-          mkdir -p target
-          if [ "${{ steps.build.outputs.partial }}" != true ]; then git rev-parse HEAD > target/.commit; fi
-          git rev-parse HEAD > target/.built
-      - if: always() && steps.early.outcome == 'success'
+      # Only a build that ran out of time is saved here, so a rerun continues it (same-repo pull requests too). A whole
+      # build is saved by rust-cache.yml, on main and beside the deploy: saving it here made the tests wait two minutes
+      # after a new Cargo.lock, for a copy no other pull request could read.
+      - id: part
+        if: always() && steps.build.outputs.partial == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        # target/.commit stays as it was: what this build did not reach still looks changed.
+        run: mkdir -p target && git rev-parse HEAD > target/.built
+      - if: always() && steps.part.outcome == 'success'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -289,33 +285,6 @@ jobs:
             target/
           key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: cargo test --locked
-      # Saving takes about a minute (3.5 GB), so it is skipped when the build had almost nothing to do (10 seconds or
-      # less), and when a slow restore leaves no time for it. Skipping is safe: the next run starts from the older
-      # cache and rebuilds only what changed since its commit (target/.commit is written only when saving), and once
-      # that adds up to more than 10 seconds it is saved again.
-      - id: budget
-        if: always() && github.event_name != 'pull_request' && steps.early.outcome != 'success'
-        run: |
-          used=$(( $(date +%s) - STEPS_START ))
-          secs="${{ steps.build.outputs.secs }}"
-          if [ "${{ steps.build.outputs.partial }}" = true ]; then echo "save=true" >> "$GITHUB_OUTPUT"
-          elif [ "${secs:-0}" -le 10 ]; then echo "Cache not saved: the build took ${secs:-0}s, so the one it started from is still good"
-          elif [ "$used" -ge 460 ]; then echo "No time to save the cache (${used}s used)"
-          else echo "save=true" >> "$GITHUB_OUTPUT"; fi
-      # Only a whole build records its commit; a part keeps the older one, so what it did not rebuild still looks changed.
-      - if: always() && steps.budget.outputs.save == 'true' && steps.build.outputs.partial != 'true'
-        run: mkdir -p target && git rev-parse HEAD > target/.commit
-      - if: always() && steps.budget.outputs.save == 'true'
-        run: mkdir -p target && git rev-parse HEAD > target/.built
-      - if: always() && steps.budget.outputs.save == 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Migrations are hashed by every database that has run them, so they are never edited once merged, and always LF.
   migrations:

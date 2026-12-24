@@ -58,7 +58,8 @@ say-so for `--no-verify`, and for that change only; without the words, "Green be
    the PR, skips the other jobs, and the deploy starts. If `main` moved in between, it runs every check by itself.
 5. Confirm the deploy and the live site in the background, as always.
 
-A fast deploy saves no Rust build cache on `main`. If PR checks get slow, merge one change the normal way: it saves one.
+The Rust test cache is refreshed beside every deploy, fast ones too (`rust-cache.yml`). The smaller caches (clippy, Next.js)
+are saved only by a normal merge or the weekly run.
 
 ## Never wait on a deploy
 
@@ -229,7 +230,8 @@ more minutes). So:
 **CI must finish within 5 minutes**; only `core-lint` and `core-test` may take 10, for a cold or changed cache (raised on
 2026-12-24). Every job runs in parallel with `timeout-minutes` set to its limit; never raise them further without asking.
 If a job gets slow, split it, cache it or use a prebuilt tool. Never compile a tool in CI, and do not drop a
-check to save time without asking. Rust jobs build from a cache saved by `main`; a cold cache stops early on
+check to save time without asking. Rust jobs build from a cache saved by `main`
+(the tests' one is always built from nothing by `rust-cache.yml`: added to run after run, it had grown from 0.7 to 4 GB); a cold cache stops early on
 purpose and saves what it built, so the next run finishes. Engine workflows run only when their folder changes;
 until 2026-12-19 they had never passed (unformatted code, new lints from an unpinned Rust).
 

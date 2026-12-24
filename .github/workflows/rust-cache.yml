@@ -1,0 +1,46 @@
+# Saves the compiled Rust that ci.yml's core-test starts from. On its own, so neither a pull request nor a deploy waits
+# for it, and it runs after a fast deploy too, when ci.yml's jobs are skipped.
+#
+# Built from nothing every time (about 2 minutes), never on top of the last one: Cargo does not delete what it no longer
+# needs, and a cache added to run after run had grown to 4 GB, 80% of it leftovers (2026-12-24: 689 MB built fresh).
+name: Rust cache
+
+on:
+  push:
+    branches: [main]
+    paths: ["crates/**", "services/core/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/rust-cache.yml"]
+  schedule:
+    - cron: "0 4 * * 1" # GitHub drops a cache nobody read for a week
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+# The same as in ci.yml: other settings would make Cargo build everything again there.
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: rustup toolchain install
+      - run: cargo test --locked --no-run
+      # core-test dates its files by these: everything up to this commit is already built.
+      - run: git rev-parse HEAD | tee target/.commit > target/.built
+      # The paths and the key's form must stay the same as in ci.yml's core-test, or it does not find this.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
