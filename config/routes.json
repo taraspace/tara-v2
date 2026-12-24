@@ -1,6 +1,7 @@
 {
   "disabled_providers": [],
   "providers": {
+    "sarvam": { "api": "sarvam", "base_url": "https://api.sarvam.ai" },
     "polly": {
       "api": "aws"
     },
@@ -39,6 +40,15 @@
     }
   },
   "prices": {
+    "sarvam-bulbul-v4": { "input_usd_per_million": "40.00", "output_usd_per_million": "0" },
+    "sarvam-105b": { "input_usd_per_million": "1.00", "output_usd_per_million": "4.00" },
+    "sarvam-translate": { "input_usd_per_million": "30.00", "output_usd_per_million": "0" },
+    "sarvam-vision": { "request_millicredits": 10 },
+    "gemini-transcribe-35": { "request_millicredits": 3 },
+    "sarvam-bulbul-v3": { "input_usd_per_million": "40.00", "output_usd_per_million": "0" },
+    "gemini-tts": { "input_usd_per_million": "40.00", "output_usd_per_million": "0" },
+    "gemini-4-hydrogen": { "input_usd_per_million": "2.0000", "output_usd_per_million": "8.0000" },
+    "sarvam-saaras-v4": { "request_millicredits": 5 },
     "sam-3.1": {
       "input_usd_per_million": null,
       "output_usd_per_million": null,
@@ -222,6 +232,86 @@
     }
   },
   "routes": [
+    {
+      "alias": "sarvam-bulbul-v4",
+      "provider": "sarvam",
+      "upstream_model": "bulbul:v4-flash",
+      "kind": "speech",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Sarvam Bulbul v4 Flash; PLACEHOLDER price, not checked" }]
+    },
+    {
+      "alias": "sarvam-105b",
+      "provider": "sarvam",
+      "upstream_model": "sarvam-105b",
+      "kind": "chat",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Sarvam 105B; PLACEHOLDER price, not checked" }]
+    },
+    {
+      "alias": "sarvam-translate",
+      "provider": "sarvam",
+      "upstream_model": "sarvam-translate:v1",
+      "kind": "translate",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Sarvam Translate; PLACEHOLDER price, not checked" }]
+    },
+    {
+      "alias": "sarvam-vision",
+      "provider": "sarvam",
+      "upstream_model": "parse",
+      "kind": "document",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Sarvam Document AI, per page; PLACEHOLDER price, not checked" }]
+    },
+    {
+      "alias": "gemini-transcribe-35",
+      "provider": "gemini",
+      "upstream_model": "gemini-3.5-transcribe",
+      "kind": "transcribe",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Gemini 3.5 Transcribe; PLACEHOLDER price per clip, not measured" }]
+    },
+    {
+      "alias": "sarvam-bulbul-v3",
+      "provider": "sarvam",
+      "upstream_model": "bulbul:v3",
+      "kind": "speech",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Sarvam Bulbul v3, listed at Rs 3 per 1,000 characters; our price is a PLACEHOLDER" }]
+    },
+    {
+      "alias": "gemini-tts",
+      "provider": "gemini",
+      "upstream_model": "gemini-3.8-flash-tts",
+      "kind": "speech",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Gemini 3.8 Flash TTS; PLACEHOLDER price, not measured" }]
+    },
+    {
+      "alias": "gemini-4-hydrogen",
+      "provider": "gemini",
+      "upstream_model": "gemini-4-hydrogen",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Google Gemini (OpenAI-compatible endpoint, GEMINI_API_KEY); PLACEHOLDER price, not yet measured. The Interpreter's model; takes audio as input_audio parts" }]
+    },
+    {
+      "alias": "sarvam-saaras-v4",
+      "provider": "sarvam",
+      "upstream_model": "saaras:v4",
+      "kind": "transcribe",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Sarvam Saaras v4, listed at Rs 0.49 a minute; clips of 30 s at most. Our price per clip is a PLACEHOLDER" }]
+    },
     {
       "alias": "gemini-2.5-flash",
       "provider": "gemini",

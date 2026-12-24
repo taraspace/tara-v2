@@ -22,7 +22,10 @@ pub use tools::Spec;
 
 const STAMP: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
 /// The gateway name of the model that hears and translates (`config/routes.json`).
-const DEFAULT_MODEL: &str = "gemini-2.5-flash";
+const DEFAULT_MODEL: &str = "gemini-4-hydrogen";
+/// For a pair with an Indian language: who writes down the sound, and who translates the words.
+const INDIAN_HEARING: &str = "sarvam-saaras-v4";
+const INDIAN_TRANSLATING: &str = "sarvam-translate";
 
 #[derive(Clone)]
 pub struct Interpreter {
@@ -53,6 +56,18 @@ pub struct Piece {
     pub translation: String,
     pub turns: Value,
     pub created_at: String,
+}
+
+/// The member as the gateway knows them, so their credit pays.
+fn member(account: Uuid) -> tara_auth::User {
+    tara_auth::User {
+        id: account,
+        role: "user".into(),
+        via: tara_auth::Via::Session,
+        key_kind: None,
+        key_id: None,
+        scopes: Vec::new(),
+    }
 }
 
 fn missing_piece() -> Error {
@@ -208,11 +223,16 @@ impl Interpreter {
             return Ok(done);
         }
         self.within_limit(account).await?;
-        let content = json!([
-            {"type": "text", "text": rules::prompt(&pair, None)},
-            {"type": "input_audio", "input_audio": {"data": audio, "format": format}},
-        ]);
-        let heard = self.hear(account, content).await?;
+        let heard = if let Some(language) = rules::indian(&pair) {
+            let words = self.write_down(account, &audio).await?;
+            self.translated(account, language, &words).await?
+        } else {
+            let content = json!([
+                {"type": "text", "text": rules::prompt(&pair, None)},
+                {"type": "input_audio", "input_audio": {"data": audio, "format": format}},
+            ]);
+            self.hear(account, content).await?
+        };
         self.save(account, project, "audio", heard, once).await
     }
 
@@ -227,9 +247,13 @@ impl Interpreter {
             return Ok(done);
         }
         self.within_limit(account).await?;
-        // The words are the material, fenced off from the instructions.
-        let content = json!([{"type": "text", "text": format!("{}\n\nThe text to interpret:\n<<<\n{text}\n>>>", rules::prompt(&pair, Some(text)))}]);
-        let heard = self.hear(account, content).await?;
+        let heard = if let Some(language) = rules::indian(&pair) {
+            self.translated(account, language, text).await?
+        } else {
+            // The words are the material, fenced off from the instructions.
+            let content = json!([{"type": "text", "text": format!("{}\n\nThe text to interpret:\n<<<\n{text}\n>>>", rules::prompt(&pair, Some(text)))}]);
+            self.hear(account, content).await?
+        };
         self.save(account, project, "text", heard, once).await
     }
 
@@ -260,15 +284,7 @@ impl Interpreter {
             "max_completion_tokens": most,
             "messages": [{"role": "user", "content": content}],
         });
-        let user = tara_auth::User {
-            id: account,
-            role: "user".into(),
-            via: tara_auth::Via::Session,
-            key_kind: None,
-            key_id: None,
-            scopes: Vec::new(),
-        };
-        let response = tara_gateway::chat(self.gateway.clone(), user, body).await?;
+        let response = tara_gateway::chat(self.gateway.clone(), member(account), body).await?;
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
             .await
@@ -281,6 +297,36 @@ impl Interpreter {
         }
         let answer: Value = serde_json::from_slice(&bytes).map_err(|_| Error(StatusCode::BAD_GATEWAY, "The model's answer was not readable".into()))?;
         Ok(answer["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// The words of a piece of sound in an Indian language or English, on the member's credit.
+    async fn write_down(&self, account: Uuid, audio: &str) -> Result<String> {
+        let body = json!({"model": INDIAN_HEARING, "audio": audio, "diarize": false});
+        let response = tara_gateway::hear(self.gateway.clone(), member(account), body).await?;
+        let bytes = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+            .await
+            .map_err(|_| Error(StatusCode::BAD_GATEWAY, "The words were too long".into()))?;
+        let answer: Value = serde_json::from_slice(&bytes).map_err(|_| Error(StatusCode::BAD_GATEWAY, "The words were not readable".into()))?;
+        Ok(answer["text"].as_str().unwrap_or_default().trim().to_string())
+    }
+
+    /// Sarvam's translation of words in an English and Indian language pair. No speakers are told apart.
+    async fn translated(&self, account: Uuid, language: &'static str, words: &str) -> Result<rules::Heard> {
+        if words.is_empty() {
+            return Ok(rules::Heard {
+                language: "none".into(),
+                ..Default::default()
+            });
+        }
+        let (from, into) = rules::direction(language, words);
+        let tag = |code: &str| format!("{code}-IN");
+        let translation = tara_gateway::translate(self.gateway.clone(), member(account), INDIAN_TRANSLATING, words, &tag(from), &tag(into)).await?;
+        Ok(rules::Heard {
+            language: from.into(),
+            transcript: words.into(),
+            translation,
+            turns: Vec::new(),
+        })
     }
 
     async fn hear(&self, account: Uuid, content: Value) -> Result<rules::Heard> {

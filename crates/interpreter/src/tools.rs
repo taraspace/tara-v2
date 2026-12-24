@@ -1,4 +1,5 @@
 //! The interpreter's actions, for Tara as tools and for screens at `/v1/apps/interpreter`.
+use crate::rules;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode, bad};
@@ -27,7 +28,7 @@ fn spec(name: &'static str, action: &'static str, description: &'static str, pro
 impl Interpreter {
     pub fn specs(&self) -> Vec<Spec> {
         let id = json!({"type": "string", "format": "uuid"});
-        let pair = json!({"type": "string", "enum": ["th-en", "th-my", "en-my", "my"], "description": "th-en Thai/English, th-my Thai/Burmese, en-my English/Burmese, my Burmese only (write down, no translation)"});
+        let pair = json!({"type": "string", "enum": rules::PAIRS, "description": "th-en Thai/English, th-my Thai/Burmese, en-my English/Burmese, my Burmese only (write down, no translation), en-hi and the other en- pairs English with an Indian language"});
         vec![
             spec(
                 "interpreter_projects",
@@ -64,12 +65,57 @@ impl Interpreter {
             spec(
                 "interpreter_translate_text",
                 "translate_text",
-                "Translate a line of text (at most 4,000 characters) for the project's language pair and keep it as a piece. Costs the person credit.",
-                json!({"projectId": id, "text": {"type": "string"}}),
-                &["projectId", "text"],
+                "Translate text (at most 4,000 characters) and keep it as a piece. Give `pair` to translate straight away (it is kept in a project for that pair), or `projectId` to add it to one of the person's projects. The direction follows the language of the text. Returns the translation. Costs the person credit.",
+                json!({"text": {"type": "string"}, "pair": pair, "projectId": id}),
+                &["text"],
+                false,
+            ),
+            spec(
+                "interpreter_correct_piece",
+                "correct_piece",
+                "Correct the words or the translation of one piece. The version before is kept once.",
+                json!({"pieceId": id, "transcript": {"type": "string"}, "translation": {"type": "string"}}),
+                &["pieceId"],
+                true,
+            ),
+            spec(
+                "interpreter_remove_piece",
+                "remove_piece",
+                "Remove one piece from view. Nothing is deleted.",
+                json!({"pieceId": id}),
+                &["pieceId"],
+                true,
+            ),
+            spec(
+                "interpreter_undo_piece",
+                "undo_piece",
+                "Put back what a piece said before its last correction or removal.",
+                json!({"pieceId": id}),
+                &["pieceId"],
+                true,
+            ),
+            spec(
+                "interpreter_name_project",
+                "name_project",
+                "Give a project still called Untitled a short name from what is in it. Costs the person a little credit.",
+                json!({"projectId": id}),
+                &["projectId"],
                 false,
             ),
         ]
+    }
+
+    /// The project named, or else the one Tara keeps for this pair, made the first time.
+    pub async fn project_for(&self, account: Uuid, project: Option<Uuid>, pair: Option<&str>) -> Result<Uuid> {
+        match (project, pair) {
+            (Some(project), _) => Ok(project),
+            (None, Some(pair)) => {
+                let pair = rules::pair(pair)?;
+                self.create(account, &format!("Translated with Tara ({pair})"), pair, &format!("tara-quick:{pair}"))
+                    .await
+            }
+            (None, None) => Err(bad("Give `pair` or `projectId`")),
+        }
     }
 
     /// Runs one of `specs`. `once` names the request, so sending it again keeps one piece, not two.
@@ -93,7 +139,8 @@ impl Interpreter {
             }
             "interpreter_translate_text" => {
                 let input: Text = parse(arguments)?;
-                self.add_text(account, input.project_id, &input.text, once).await?
+                let project = self.project_for(account, input.project_id, input.pair.as_deref()).await?;
+                self.add_text(account, project, &input.text, once).await?
             }
             "interpreter_correct_piece" => {
                 let input: Correct = parse(arguments)?;
@@ -152,7 +199,8 @@ struct Change {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Text {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
+    pair: Option<String>,
     text: String,
 }
 

@@ -8,10 +8,14 @@ const apps = createTaraApps({
   token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
 });
 
-export type Pair = "th-en" | "th-my" | "en-my" | "my";
-export const PAIRS: [Pair, string][] = [["th-en", "Thai ⇄ English"], ["th-my", "Thai ⇄ Burmese"], ["en-my", "English ⇄ Burmese"], ["my", "Burmese only"]];
+/** English with an Indian language, heard and translated by Sarvam. */
+const INDIAN = [["hi", "Hindi"], ["bn", "Bengali"], ["ta", "Tamil"], ["te", "Telugu"], ["mr", "Marathi"], ["gu", "Gujarati"], ["kn", "Kannada"], ["ml", "Malayalam"], ["pa", "Punjabi"], ["od", "Odia"]] as const;
+export type Indian = (typeof INDIAN)[number][0];
+export type Pair = "th-en" | "th-my" | "en-my" | "my" | `en-${Indian}`;
+export const PAIRS: [Pair, string][] = [["th-en", "Thai ⇄ English"], ["th-my", "Thai ⇄ Burmese"], ["en-my", "English ⇄ Burmese"], ["my", "Burmese only"],
+  ...INDIAN.map(([code, name]): [Pair, string] => [`en-${code}`, `English ⇄ ${name}`])];
 export type Turn = { speaker: string; transcript: string; translation: string; start?: number | null; end?: number | null };
-export type Piece = { id: string; source: "audio" | "text"; language: "th" | "en" | "my" | "none"; transcript: string; translation: string; turns: Turn[]; createdAt: string };
+export type Piece = { id: string; source: "audio" | "text"; language: "th" | "en" | "my" | Indian | "none"; transcript: string; translation: string; turns: Turn[]; createdAt: string };
 export type ProjectSummary = { id: string; title: string; pair: Pair; archived: boolean; pieces: number; updatedAt: string };
 export type Project = Omit<ProjectSummary, "pieces"> & { pieces: Piece[] };
 

@@ -3,10 +3,10 @@
  * Reading translations aloud with the voices the browser already has (no server, no credit). Gemini speech for languages
  * the device has no voice for (Burmese often) is not built: `hasVoice` says so and the screen shows it.
  */
-import type { Pair, Piece } from "./client";
+import type { Indian, Pair, Piece } from "./client";
 
-type Lang = "th" | "en" | "my";
-const TAG: Record<Lang, string> = { th: "th-TH", en: "en-US", my: "my-MM" };
+type Lang = "th" | "en" | "my" | Indian;
+const TAG: Record<Lang, string> = { th: "th-TH", en: "en-US", my: "my-MM", hi: "hi-IN", bn: "bn-IN", ta: "ta-IN", te: "te-IN", mr: "mr-IN", gu: "gu-IN", kn: "kn-IN", ml: "ml-IN", pa: "pa-IN", od: "or-IN" };
 
 /** The language a piece was translated into, from the project's pair and the language heard. */
 export function target(pair: Pair, heard: Piece["language"]): Lang | null {
@@ -20,7 +20,7 @@ const synth = () => (typeof window !== "undefined" && "speechSynthesis" in windo
 function voiceFor(lang: Lang) {
   const voices = synth()?.getVoices() ?? [];
   return voices.find((voice) => voice.lang.toLowerCase() === TAG[lang].toLowerCase())
-    ?? voices.find((voice) => voice.lang.toLowerCase().startsWith(lang));
+    ?? voices.find((voice) => voice.lang.toLowerCase().startsWith(TAG[lang].slice(0, 2)));
 }
 
 /** Whether this device can say that language (voices may load a moment after the page does). */

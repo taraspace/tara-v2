@@ -2,7 +2,38 @@
 use serde::{Deserialize, Serialize};
 use tara_db::{Result, bad};
 
-pub const PAIRS: [&str; 4] = ["th-en", "th-my", "en-my", "my"];
+pub const PAIRS: [&str; 14] = [
+    "th-en", "th-my", "en-my", "my", "en-hi", "en-bn", "en-ta", "en-te", "en-mr", "en-gu", "en-kn", "en-ml", "en-pa", "en-od",
+];
+/// The Indian languages paired with English, each with the first letter of its script. Sarvam hears and translates
+/// these; the model that does the rest is not asked.
+const INDIAN: [(&str, char); 10] = [
+    ("hi", '\u{900}'),
+    ("bn", '\u{980}'),
+    ("ta", '\u{b80}'),
+    ("te", '\u{c00}'),
+    ("mr", '\u{900}'),
+    ("gu", '\u{a80}'),
+    ("kn", '\u{c80}'),
+    ("ml", '\u{d00}'),
+    ("pa", '\u{a00}'),
+    ("od", '\u{b00}'),
+];
+
+/// The Indian language of an English pair.
+pub fn indian(pair: &str) -> Option<&'static str> {
+    let other = pair.strip_prefix("en-")?;
+    INDIAN.iter().map(|(language, _)| *language).find(|language| *language == other)
+}
+
+/// Which way to translate, as (heard, into): by whether any letter is of the Indian language's script.
+pub fn direction(language: &'static str, words: &str) -> (&'static str, &'static str) {
+    let theirs = INDIAN.iter().find(|(code, _)| *code == language).is_some_and(|(_, first)| {
+        let first = u32::from(*first);
+        words.chars().any(|c| (first..first + 0x80).contains(&u32::from(c)))
+    });
+    if theirs { (language, "en") } else { ("en", language) }
+}
 pub const MAX_TITLE: usize = 120;
 /// About two minutes of 16 kHz mono 16-bit sound is 3.8 MB; a piece is a few seconds to a minute.
 pub const MAX_AUDIO: usize = 3 * 1024 * 1024;
@@ -16,7 +47,7 @@ pub fn pair(text: &str) -> Result<&'static str> {
         .iter()
         .copied()
         .find(|p| *p == text)
-        .ok_or_else(|| bad("The pair is th-en, th-my, en-my or my"))
+        .ok_or_else(|| bad("The pair is th-en, th-my, en-my, my, or en- with an Indian language such as en-hi"))
 }
 
 pub fn title(text: &str) -> Result<String> {
@@ -175,6 +206,16 @@ mod tests {
     fn pairs_are_checked() {
         assert!(pair("th-en").is_ok());
         assert!(pair("th-th").is_err());
+    }
+
+    #[test]
+    fn an_indian_pair_goes_the_way_the_script_says() {
+        assert_eq!(indian("en-ta"), Some("ta"));
+        assert_eq!((indian("en-my"), indian("th-en")), (None, None));
+        assert!(PAIRS.iter().filter_map(|p| indian(p)).count() == INDIAN.len());
+        assert_eq!(direction("hi", "नमस्ते Tara"), ("hi", "en"));
+        assert_eq!(direction("hi", "hello Tara"), ("en", "hi"));
+        assert_eq!(direction("ta", "வணக்கம்"), ("ta", "en"));
     }
 
     #[test]

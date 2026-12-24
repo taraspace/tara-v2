@@ -22,7 +22,7 @@ export function cacheModels(models: readonly Model[], storage: Storage | undefin
 }
 
 /** Models an Orbit app calls for itself (the Interpreter hears and translates with this one); they are not for talking to Tara, so the picker leaves them out. */
-const APP_ONLY = new Set(["gemini-2.5-flash"]);
+const APP_ONLY = new Set(["gemini-2.5-flash", "gemini-4-hydrogen"]);
 
 /** The models a chat can name right now. */
 export async function listModels(fetcher: Fetch = browserFetch, signal?: AbortSignal): Promise<Model[]> {

@@ -234,7 +234,7 @@ const APPS: &[Manifest] = &[
     Manifest {
         app: "interpreter",
         name: "Interpreter",
-        description: "Interpret Thai, English and Burmese: record or type, and a model writes down the exact words, translates them and labels who spoke, kept as projects on your credit",
+        description: "Interpret Thai, English and Burmese, or English with an Indian language: record or type, and a model writes down the exact words, translates them and labels who spoke, kept as projects on your credit",
         keywords: &[
             "interpret",
             "translate",
@@ -242,6 +242,9 @@ const APPS: &[Manifest] = &[
             "thai",
             "burmese",
             "english",
+            "hindi",
+            "tamil",
+            "bengali",
             "speech",
             "voice",
             "language",

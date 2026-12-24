@@ -8,6 +8,7 @@ mod config;
 pub mod embed;
 mod health;
 mod image;
+mod indic;
 mod nexus;
 mod nvidia;
 mod record;
@@ -41,6 +42,9 @@ pub use chat::REQUEST_ID;
 pub use config::{Api, KINDS, Provider, RoutingConfig, build_providers, parse_routing};
 pub use image::images as generate_image;
 pub use search::search;
+
+pub use indic::{MAX_DOCUMENT_PAGES, read_document, translate};
+pub use segment::transcribe as hear;
 
 /// A billed chat request from inside the core: the same holds, charges and logs as `/v1/chat/completions`. The
 /// caller limits how many it runs for one account.
@@ -280,9 +284,9 @@ impl Gateway {
 /// How a model of this kind is priced, or `None` when its price does not fit: it is then not offered.
 fn pricing(kind: &str, price: &config::Price) -> Option<Value> {
     match kind {
-        "chat" | "embedding" | "speech" => {
+        "chat" | "embedding" | "speech" | "translate" => {
             price.rates()?;
-            let unit = if kind == "speech" { "characters" } else { "tokens" };
+            let unit = if matches!(kind, "speech" | "translate") { "characters" } else { "tokens" };
             Some(json!({"per": "million", "unit": unit,
                 "input_usd": price.input_usd_per_million, "output_usd": price.output_usd_per_million}))
         }
@@ -292,6 +296,7 @@ fn pricing(kind: &str, price: &config::Price) -> Option<Value> {
                 "image" => "image",
                 "segment" => "picture and one thing to find",
                 "transcribe" => "recording",
+                "document" => "page",
                 "rerank" => "search of up to 100 documents",
                 _ => "search",
             };

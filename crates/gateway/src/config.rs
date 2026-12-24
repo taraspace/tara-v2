@@ -20,7 +20,18 @@ pub struct Route {
     pub kind: String,
 }
 
-pub const KINDS: [&str; 8] = ["chat", "embedding", "rerank", "image", "speech", "search", "segment", "transcribe"];
+pub const KINDS: [&str; 10] = [
+    "chat",
+    "embedding",
+    "rerank",
+    "image",
+    "speech",
+    "search",
+    "segment",
+    "transcribe",
+    "translate",
+    "document",
+];
 
 fn enabled() -> bool {
     true
@@ -54,7 +65,7 @@ impl Price {
 pub struct ProviderSpec {
     #[serde(default)]
     base_url: String,
-    /// `openai` (default), `bedrock`, `google` (Gemini's own image API), `aws` (signed with a key pair), `searxng` or `exa`.
+    /// `openai` (default), `bedrock`, `google` (Gemini's own image API), `aws` (signed with a key pair), `searxng`, `exa`, `meta` or `sarvam`.
     #[serde(default)]
     api: String,
     /// A provider that cold-starts gets longer to send its first byte.
@@ -120,18 +131,22 @@ pub enum Api {
     Exa,
     /// Meta's hosted models (api.meta.ai): chat (Muse Spark), images, segmentation (SAM) and transcription.
     Meta,
+    /// Sarvam, for India's languages: chat, speech, translation and document reading.
+    Sarvam,
 }
 
 impl Api {
     pub fn serves(self, kind: &str) -> bool {
         match self {
-            Api::OpenAi => kind == "chat",
+            // An OpenAI-compatible provider whose models hear sound (Gemini) writes down speech through chat.
+            Api::OpenAi => matches!(kind, "chat" | "transcribe" | "speech"),
             Api::Bedrock => matches!(kind, "chat" | "embedding" | "rerank" | "image"),
             Api::Google => kind == "image",
             Api::Aws => kind == "speech",
             Api::Searxng | Api::Exa => kind == "search",
             // Chat (Muse Spark) is OpenAI-compatible, so it goes the same way as any other chat provider.
             Api::Meta => matches!(kind, "chat" | "image" | "segment" | "transcribe"),
+            Api::Sarvam => matches!(kind, "chat" | "transcribe" | "speech" | "translate" | "document"),
         }
     }
 
@@ -165,6 +180,7 @@ fn api(id: &str, said: &str) -> Result<Api, String> {
         "searxng" => Api::Searxng,
         "exa" => Api::Exa,
         "meta" => Api::Meta,
+        "sarvam" => Api::Sarvam,
         other => return Err(format!("Unknown api `{other}` for provider `{id}`")),
     })
 }

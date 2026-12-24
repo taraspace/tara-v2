@@ -493,3 +493,6 @@ html[data-chat-backdrop="mesh"][data-chat-surface="glass"] [data-slot="sidebar-w
 /* Hidden Orbit (the narrow rail): one card, not a card with a second outlined bar inside it, and the same glass as the rest. */
 html[data-chat-layout="floating"] aside[aria-label="Orbit rail"] [data-slot="orbit-bar"] { border: 0 !important; background: transparent !important; margin: 0 !important; border-radius: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 html[data-chat-surface="glass"] aside[aria-label="Orbit rail"], html[data-chat-surface="clear"] aside[aria-label="Orbit rail"] { background-color: transparent !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* The ring around the voice send button filling while auto send waits for a longer pause. */
+@keyframes voice-countdown { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }

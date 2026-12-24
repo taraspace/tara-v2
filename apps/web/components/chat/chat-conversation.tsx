@@ -18,6 +18,9 @@ import { ContextPopover } from "@/components/chat/context-popover";
 import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
 import { EditedPicture } from "@/components/chat/edited-picture";
+import { VoiceButton } from "@/components/chat/voice-button";
+import { useVoicePrefs } from "@/lib/voice/client";
+import { read, stopReading } from "@/lib/voice/speak";
 import { FellowUpdateCard } from "@/components/chat/fellow-update";
 import { ScheduledRunCard } from "@/components/chat/scheduled-run";
 import { ModelPicker } from "@/components/chat/model-picker";
@@ -38,7 +41,13 @@ import { isWide, SEEN_KEY, usePanelStore } from "@/stores/panel-store";
 import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
 
 // The note the editor puts before a message (see `submit`) is for Tara; the thread shows only the person's words.
-const stripEditorNote = (text: string) => text.replace(/^\[(?:My Images editor has the design|On my screen in )[^\]]*\]\n\n/, "");
+/** A reply to a spoken message is expected: the last message when it was sent. Outside the component, because the
+ * first message of a new chat rebuilds it. */
+let awaitingReply: { after: string | number | undefined } | null = null;
+const stripEditorNote = (text: string) => text.replace(/^(?:\[(?:My Images editor has the design|On my screen in |Spoken: )[^\]]*\]\n\n)+/, "");
+/** Goes right before words that were said aloud, after any other note (the core looks for those at the very start). */
+const SPOKEN_NOTE = "[Spoken: we are talking out loud, and your reply will be read to me by a voice. Talk back as a person would in conversation: one to three short sentences, plain words, no headings, lists, tables, code or links, and a short question back when it helps. Answer in the language I spoke. Speech to text wrote my words down, so one may be misheard. If I ask for something long or written, do it, and only say the short version.]\n\n";
+const wasSpoken = (text: string) => /^(?:\[[^\]]*\]\n\n)*\[Spoken: /.test(text);
 
 // A little narrower than the thread, so the box lines up with the words above it.
 const COMPOSER_WIDTH = { normal: "max-w-2xl", wide: "max-w-4xl" } as const;
@@ -85,6 +94,7 @@ export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = f
   const id = sessionId ?? createdId;
   const chat = useWorkspaceStore((state) => (id ? state.chats[id] : undefined));
   const working = isBusy(chat);
+  const readAloud = useVoicePrefs().readAloud !== false;
   const signedIn = viewer.status === "user";
   const guest = viewer.status === "guest";
   useEffect(() => {
@@ -175,7 +185,14 @@ ${said.text}` : said.text));
     field.style.height = `${field.scrollHeight + 1}px`;
   }, [input, centered]);
 
-  const submit = () => {
+  // While the microphone is on the box is for reading: the words arrive by themselves, and nothing is sent by accident.
+  const [recording, setRecording] = useState(false);
+  // Send from the recording bar: done after the render that has the last words and the box unlocked.
+  const [sendSaid, setSendSaid] = useState(0);
+  const sent = useRef(0);
+  // `spoken`: sent from the recording bar, while the microphone stays on.
+  const submit = (spoken = false) => {
+    if (recording && !spoken) return;
     const typed = input.trim();
     const text = withUploads(withFiles(withMentions(typed, mentions), files), uploads);
     if (uploads.some((u) => u.state === "sending")) return;
@@ -221,13 +238,32 @@ ${said.text}` : said.text));
     };
     // A design open in the Images editor goes with the message: Tara sees the picture as it is now, with no extra step.
     const live = usePanelStore.getState().designLive;
-    if (text && screen && skippedScreen !== screen.label && (!live || skipEditor)) { dispatch(`${screen.note}\n\n${text}`, attached); return; }
-    if (!live || !text || skipEditor) { dispatch(text, attached); return; }
+    const said = spoken && text ? `${SPOKEN_NOTE}${text}` : text;
+    if (text && screen && skippedScreen !== screen.label && (!live || skipEditor)) { dispatch(`${screen.note}\n\n${said}`, attached); return; }
+    if (!live || !text || skipEditor) { dispatch(said, attached); return; }
     void live().then(
-      ({ picture, note }) => dispatch(`${note}\n\n${text}`, picture && attached.length < MAX_PICTURES ? [...attached, picture] : attached),
-      () => dispatch(text, attached),
+      ({ picture, note }) => dispatch(`${note}\n\n${said}`, picture && attached.length < MAX_PICTURES ? [...attached, picture] : attached),
+      () => dispatch(said, attached),
     );
   };
+
+  useEffect(() => {
+    if (sendSaid === sent.current) return;
+    sent.current = sendSaid;
+    submit(true);
+    // Only a new press starts it: `submit` is new on every render and reads the box as it is now.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sendSaid]);
+
+  // A spoken message gets its reply read aloud, if the microphone is still open when it is ready.
+  useEffect(() => {
+    const last = chat?.messages.at(-1);
+    if (!awaitingReply || working || !chat || !last || last.role !== "assistant" || last.id === awaitingReply.after) return;
+    awaitingReply = null;
+    if (!recording || !readAloud) return;
+    const reply = chat.messages.filter((message) => message.role === "assistant" && message.turn === last.turn).map((message) => message.text).join("\n");
+    if (reply.trim()) read(reply, undefined, (problem) => queueMicrotask(() => setPictureProblem(problem)));
+  }, [chat, working, recording, readAloud]);
 
   const header = <header className="@container relative flex h-12 shrink-0 items-center gap-1.5 px-3 sm:px-4">
     {guest ? <TaraLogo markClassName="size-6" className="shrink-0 [&>span]:hidden @md:[&>span]:inline" /> : <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 [&_svg]:size-3.5 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
@@ -253,7 +289,7 @@ ${said.text}` : said.text));
   const noticeBox = notice ? <p role="status" className="animate-in rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground duration-200 fade-in slide-in-from-bottom-1">{notice}</p> : null;
   // Signing in brings them back with what they had typed.
   const next = input.trim() ? `/chat?prompt=${encodeURIComponent(input.trim())}` : "/chat";
-  const disclaimer = <p className="mt-2 text-center text-xs leading-4 text-muted-foreground">{guest ? null : "Replies use credit and run in background. "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
+  const disclaimer = <p className="mt-1 truncate text-center text-[11px] leading-4 text-muted-foreground" title={guest ? undefined : "Replies use your credit and keep running in the background."}>{guest ? null : "Uses credit · "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
   const composerInput = <>
     {query !== undefined ? <MentionMenu found={found} loading={!projects} onPick={pick} /> : null}
     <PromptInput data-composer className={`rounded-2xl border-border/70 bg-card/85 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60 ${centered ? "p-1.5" : "p-2"}`} onSubmit={(event) => { event.preventDefault(); submit(); }}
@@ -303,6 +339,7 @@ ${said.text}` : said.text));
       <PromptInputTextarea
         ref={composer}
         value={input}
+        readOnly={recording}
         onChange={(event) => { setMenuOff(false); setInput(event.target.value); }}
         onPaste={(event) => {
           if (!event.clipboardData.files.length) return;
@@ -321,20 +358,29 @@ ${said.text}` : said.text));
           submit();
         }}
         aria-label="Message"
-        placeholder={placeholder ?? "What are you exploring?"}
+        placeholder={recording ? "Listening… your words appear here" : placeholder ?? "What are you exploring?"}
         enterKeyHint="enter"
         autoComplete="off"
         rows={1}
-        className="max-h-[40dvh] min-h-14 overflow-y-auto px-3 pt-2 text-base leading-normal sm:max-h-64 sm:text-sm"
+        className={`max-h-[40dvh] min-h-14 overflow-y-auto px-3 pt-2 text-base leading-normal sm:max-h-64 sm:text-sm ${recording ? "cursor-default text-muted-foreground" : ""}`}
       />
-      <PromptInputActions className="items-center justify-end px-1">
-        <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user"} />
-        <ModelPicker disabled={working} />
+      <PromptInputActions className="flex-wrap items-center justify-end px-1">
+        {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user"} />}
+        {viewer.status === "user" ? <VoiceButton onProblem={setPictureProblem} onRecording={setRecording} onSend={() => {
+          // Speaking again cuts off: a reply still being written stops, so this one is answered now.
+          stopReading();
+          void (working && id ? stop(id) : Promise.resolve()).then(() => {
+            awaitingReply = { after: useWorkspaceStore.getState().chats[id ?? ""]?.messages.at(-1)?.id };
+            setSendSaid((now) => now + 1);
+          });
+        }}
+          onWords={(words) => setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))} /> : null}
+        {recording ? null : <ModelPicker disabled={working} />}
         {working && id
           ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 animate-in rounded-full duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
           : null}
         {/* Stop stays while a reply runs; the send button joins it only when there is something to queue. */}
-        {working && id && !input.trim() && !attached.length && !files.length && !uploads.length
+        {recording || (working && id && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
           : <PromptInputSubmit key="send" size="icon" className="size-9 animate-in rounded-full p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 [&_svg]:size-3.5" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
@@ -383,7 +429,9 @@ ${said.text}` : said.text));
           <ConversationContent className={`mx-auto w-full px-4 py-6 sm:px-8 ${THREAD_WIDTH[look.width]} ${THREAD_SPACING[look.spacing]}`}>
             {chat?.messages.map((message, at) => {
               const turn = chat.turns.find((other) => other.id === message.turn);
-              const parts = replyParts(chat, at, look);
+              // The speaker button is under every reply, whatever the chat style says about it.
+              const parts = replyParts(chat, at, { ...look, speak: true });
+              if (message.role === "user" && wasSpoken(message.text)) parts.meta.unshift("Spoken");
               // A question or approval stays at the step that asked it, not at the end of the turn.
               const asks = asksForMessage(message, chat.messages, turn);
               const scheduled = message.role === "user" ? parseScheduledRun(message.text) : null;

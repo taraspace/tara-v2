@@ -28,3 +28,7 @@ Opening and reading PDFs. No marking, signing or page editing yet.
   attached to a chat (the large uploads) are not read this way, nor are other people's Spaces. Page text comes from the
   file: Thai and Burmese may come out garbled, and this has not been tried on real student files. The image was not built
   and the viewer not tried in a window. The worker has a time limit but no memory limit. No CLI or desktop screen.
+
+**Sarvam's reader:** `read_scan` (asks first, charged per page) sends a whole PDF of up to 30 pages to Sarvam Document AI
+(`crates/gateway/src/indic.rs`) for scans and handwriting in India's languages or English. Offered only when
+`sarvam-vision` is set up and PDFium is. Not Thai or Burmese.
