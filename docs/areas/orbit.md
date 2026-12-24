@@ -35,3 +35,6 @@ icons and flags, animated press moves and sounds; the prebuilt bundle and its li
   `components/panel/orbit-app-view.tsx` with `lazyApp`, never as a plain import in `right-panel.tsx`. An app whose code
   cannot be fetched (offline, or a tab older than the last deploy) offers to reload the page. `OrbitAppView` is memoised,
   so moving the panel's edge does not redraw open apps: what the panel passes it must stay the same between draws.
+- **Orbit's tabs by keyboard**: one Tab stop, left and right arrows show the next app, Delete closes the one the keyboard is
+  on. A tab list may hold only tabs, so the × is for the pointer alone; anything new in that row goes outside the list.
+  Each panel starts with a hidden `h2` naming the app, so an app's own headings start at `h3`.

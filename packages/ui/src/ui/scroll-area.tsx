@@ -23,7 +23,7 @@ export function ScrollArea({ children, className, viewportProps, viewportRef, or
     <Primitive.Viewport
       {...viewportProps}
       ref={viewportRef}
-      className={cn("min-h-0 w-full flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset", orientation === "vertical" && "tara-fade-y", orientation === "horizontal" && "tara-fade-x", viewportProps?.className)}
+      className={cn("min-h-0 w-full flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", orientation === "vertical" && "tara-fade-y", orientation === "horizontal" && "tara-fade-x", viewportProps?.className)}
     >
       {/* Base UI keeps content at least as wide as it likes; a vertical list must be able to truncate instead. */}
       <Primitive.Content style={horizontal ? undefined : { minWidth: 0 }}>{children}</Primitive.Content>

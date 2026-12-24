@@ -9,6 +9,12 @@ import { BACKDROP_OPTIONS, getAppearanceSnapshot, setStoredAppearance } from "@/
 import { useViewer } from "@/hooks/use-viewer";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
+function skipToContent() {
+  const box = document.querySelector<HTMLElement>("[data-composer] textarea");
+  // The chat can be hidden behind Orbit, and some pages have no message box.
+  (box?.offsetParent ? box : document.getElementById("content"))?.focus();
+}
+
 /** Rendered once by the workspace layout, so moving between pages never remounts or closes the sidebar. */
 export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebarOpen: boolean; children: ReactNode }) {
   const router = useRouter();
@@ -72,6 +78,8 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
   }, [guest, router, startNewChat]);
 
   return <SidebarProvider open={!guest && sidebarOpen} onOpenChange={setSidebarOpen} className="h-dvh min-h-0 overflow-hidden bg-background text-foreground">
+    {/* The first Tab stop, seen only while the keyboard is on it: past the sidebar, to the message box or else the page. */}
+    <a href="#content" onClick={(event) => { event.preventDefault(); skipToContent(); }} className="fixed top-2 left-2 z-[70] -translate-y-20 rounded-lg bg-foreground px-4 py-2.5 text-sm font-medium text-background outline-none focus:translate-y-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">Skip to message</a>
     {/* A column of its own, like shadcn: opening it moves the chat and Orbit over, nothing is covered. */}
     {guest ? null : <Sidebar variant="sidebar" collapsible="offcanvas" className="border-sidebar-border">
       <WorkspaceSidebar
@@ -80,7 +88,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
         onDeleted={(id) => { if (id === activeId) { startNewChat(); router.push("/chat"); } }}
       />
     </Sidebar>}
-    <SidebarInset className="min-h-0 min-w-0">
+    <SidebarInset id="content" tabIndex={-1} className="min-h-0 min-w-0 outline-none">
       {allowed ? children : null}
     </SidebarInset>
   </SidebarProvider>;

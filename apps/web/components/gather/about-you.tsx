@@ -22,7 +22,7 @@ const GROUPS = [["any", "one-to-one or in a small group"], ["pair", "one-to-one"
 const TIMES = ["once", "twice", "three times"];
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const blank = "mx-1 inline-block min-w-0 max-w-full border-b-2 border-dashed border-accent/60 bg-transparent px-0.5 font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground/70 focus:border-solid focus:border-accent aria-invalid:border-destructive";
+const blank = "mx-1 inline-block min-w-0 max-w-full border-b-2 border-dashed border-accent/60 bg-transparent px-0.5 font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground focus:border-solid focus:border-accent aria-invalid:border-destructive";
 const token = "mx-1 inline rounded-md px-1 font-medium text-foreground underline decoration-accent decoration-2 underline-offset-[6px] hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
 
 const noopSubscribe = () => () => {};

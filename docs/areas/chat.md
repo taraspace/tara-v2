@@ -68,3 +68,8 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   read from the server through it. Sidebar rows are memoised and share one menu; pass them functions that stay the same.
 - **One sign-in token for every call** (`authorization` in `apps/web/lib/core.ts`): kept until a minute before it ends,
   asked for once at a time and never through the browser's cache, dropped on sign-out and on coming back to the tab.
+- **Keyboard and screen readers**: the first Tab stop is "Skip to message" (`workspace-shell.tsx`). The chat list is one Tab
+  stop (`lib/roving.ts`): arrows, Home and End move through it, and Tab goes on to that chat's options. A closed sidebar is
+  `inert`. The focus outline is `ring-ring` / `outline-ring` at full strength: `tokens.css` keeps its lightness within
+  what can be seen on light and dark pages for any accent, so never fade it (`/50`). Text is never fainter than
+  `text-muted-foreground`. Gaps: not tried with a real screen reader or on phones; the Fellows list is still two stops a row.

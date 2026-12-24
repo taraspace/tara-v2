@@ -19,7 +19,9 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
-  --color-ring: var(--ring);
+  /* The outline that shows where the keyboard is. A pale accent is deepened on light pages, a dark one lifted on dark
+     pages, so it can always be seen whatever accent is chosen. */
+  --color-ring: oklch(from var(--ring) clamp(var(--ring-l-min, 0.65), l, var(--ring-l-max, 1)) c h);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -96,6 +98,8 @@ body {
 }
 
 .light {
+  --ring-l-min: 0;
+  --ring-l-max: 0.55;
   --background: #FFFFFF;
   --foreground: #141414;
   --card: #F7F7F7;
@@ -865,7 +869,7 @@ html[data-palette="newsprint"].light {
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;

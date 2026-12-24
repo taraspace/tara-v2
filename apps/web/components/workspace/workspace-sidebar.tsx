@@ -29,7 +29,7 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
   const { setOpenMobile } = sidebar;
   const navigate = useCallback(() => setOpenMobile(false), [setOpenMobile]);
 
-  return <>
+  return <section aria-label="Sidebar" className="contents">
     <SidebarHeader className="h-12 shrink-0 flex-row items-center justify-start gap-2 px-4 py-0">
       <Button type="button" variant="ghost" size="icon-sm" className="group/mark h-8 w-auto min-w-8 rounded-lg px-1.5" aria-label="Close sidebar" title="Close sidebar" onClick={() => { sidebar.setOpen(false); sidebar.setOpenMobile(false); }}>
         <SidebarMark />
@@ -62,5 +62,5 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
         </SidebarMenuButton></SidebarMenuItem>
       </SidebarMenu>
     </SidebarFooter> : null}
-  </>;
+  </section>;
 }

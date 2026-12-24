@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeftRight, ChevronDown, Ellipsis, House, MessageSquare, Orbit, PanelLeftClose, PanelRightClose, Plus, X } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { useOrbitPrefs } from "@/lib/orbit/prefs";
+import { stepTo } from "@/lib/roving";
 import { ORBIT_APPS, type AppId } from "@/lib/orbit/apps";
 
 type DockProps = {
@@ -149,25 +150,48 @@ export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onC
   const quiet = "grid size-8 shrink-0 place-items-center rounded-lg bg-transparent text-foreground/75 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
   const shownTab = useRef<HTMLDivElement>(null);
   useEffect(() => { shownTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, tabs.length]);
+  const home = useRef<HTMLButtonElement>(null);
+  // Tab stops at one tab; the arrows show the next one, and Delete closes the one the keyboard is on.
+  const onKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const all = [...event.currentTarget.querySelectorAll<HTMLElement>("[role=tab]")];
+    const at = all.indexOf(event.target as HTMLElement);
+    if (at < 0) return;
+    if (event.key === "Delete") {
+      event.preventDefault();
+      // The panel shows the last tab when the shown one closes, so the keyboard goes there too.
+      const left = tabs.filter((app) => app !== tabs[at]);
+      const next = active === tabs[at] ? left.at(-1) : left[Math.min(at, left.length - 1)];
+      (next ? all[tabs.indexOf(next)] : home.current)?.focus();
+      onClose(tabs[at]);
+      return;
+    }
+    const next = stepTo(event.key, at, all.length, "horizontal");
+    if (next === null) return;
+    event.preventDefault();
+    all[next].focus();
+    onLaunch(tabs[next]);
+  };
   return <div className={`@container hidden shrink-0 lg:block ${bar.floating ? "m-1.5" : ""}`}>
   <nav data-slot="orbit-bar" aria-label="Orbit tabs" style={bar.style} className={`flex h-10 w-full items-center gap-1 ${bar.glass ? "bg-background/40 backdrop-blur-md" : "bg-background"} px-1.5 ${bar.floating ? "border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
     {chat ? <ChatButton chat={chat} className={`${quiet} bg-transparent`} icon="size-4" /> : null}
-    <button type="button" aria-label="Orbit home" title="Orbit home" aria-current={!active ? "page" : undefined} onClick={onHome} className={`${quiet} ${!active ? "text-foreground" : ""}`}>
+    <button ref={home} type="button" aria-label="Orbit home" title="Orbit home" aria-current={!active ? "page" : undefined} onClick={onHome} className={`${quiet} ${!active ? "text-foreground" : ""}`}>
       <House className="size-4" aria-hidden="true" />
     </button>
-    <div role="tablist" aria-label="Open apps" className="orbit-tabs-list flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+    <div role={tabs.length ? "tablist" : undefined} aria-label={tabs.length ? "Open apps" : undefined} onKeyDown={onKeys} className="orbit-tabs-list flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
       {tabs.map((app) => {
         const { name, icon: Icon } = ORBIT_APPS[app];
         const fresh = app === "artifacts" && unseen;
         const shown = active === app;
-        return <div key={app} ref={shown ? shownTab : undefined} role="presentation" className={`group flex h-8 [@media(hover:none)]:h-10 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground/60 hover:bg-muted/50 hover:text-foreground/80"}`}>
-          <button type="button" role="tab" aria-selected={shown} aria-label={fresh ? `${name}, something new` : name} title={name} onClick={() => onLaunch(app)} className="flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        return <div key={app} ref={shown ? shownTab : undefined} role="presentation" className={`group flex h-8 [@media(hover:none)]:h-10 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"}`}>
+          <button type="button" role="tab" aria-selected={shown} aria-controls={`orbit-app-${app}`} aria-keyshortcuts="Delete" tabIndex={shown || (!active && app === tabs[0]) ? 0 : -1} aria-label={fresh ? `${name}, something new` : name} title={name} onClick={() => onLaunch(app)} className="flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={`orbit-icon orbit-icon-${app} grid size-4 shrink-0 place-items-center transition-opacity ${shown ? "" : "opacity-65 group-hover:opacity-100"}`}><Icon className="size-3.5" strokeWidth={1.75} aria-hidden="true" /></span>
             <span className="orbit-tab-label truncate text-xs">{name}</span>
             {fresh ? <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" /> : null}
           </button>
-          {/* The icon stays 20px; on touch the tab is 40px tall and the hit area is 40px square (the ::before). */}
-          <button type="button" aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(app)} className={`relative grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none before:absolute before:-inset-2.5 before:content-[''] hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:visible ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
+          {/* The icon stays 20px; on touch the tab is 40px tall and the hit area is 40px square (the ::before).
+              For the pointer only, since a tab list may hold nothing but tabs: Delete and the ⋯ menu close a tab too. */}
+          <button type="button" aria-hidden="true" tabIndex={-1} title={`Close ${name}`} onClick={() => onClose(app)} className={`relative grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none before:absolute before:-inset-2.5 before:content-[''] hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:visible ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
             <X className="size-3" aria-hidden="true" />
           </button>
         </div>;
@@ -183,6 +207,7 @@ export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onC
       </DropdownMenuTrigger>
       <DropdownMenuContent side={side === "right" ? "left" : "right"} align="end">
         <DropdownMenuItem onClick={onSwap}><ArrowLeftRight aria-hidden="true" />{side === "right" ? "Move to the left" : "Move to the right"}</DropdownMenuItem>
+        {active ? <DropdownMenuItem onClick={() => onClose(active)}><X aria-hidden="true" />Close {ORBIT_APPS[active].name}</DropdownMenuItem> : null}
         <DropdownMenuItem onClick={onHide}><Hide aria-hidden="true" />Hide Orbit</DropdownMenuItem>
         {tabs.length ? <>
           <DropdownMenuSeparator />

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { memo, useCallback, useRef, useState, type FormEvent } from "react";
+import { memo, useCallback, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { ChatSummary } from "@tara/sdk";
 import { EllipsisVertical, LoaderCircle } from "lucide-react";
 
@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
+import { stepTo } from "@/lib/roving";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 type RowProps = {
@@ -17,19 +18,23 @@ type RowProps = {
   active: boolean;
   /** Its menu is open. */
   menuOpen: boolean;
+  /** The one row Tab stops at; the arrow keys reach the others. */
+  tabStop: boolean;
+  onReach: (id: string) => void;
   onNavigate: () => void;
   onMenu: (session: ChatSummary, button: HTMLButtonElement) => void;
 };
 
 /** One session. Drawn again only when it changes: the list is read every few seconds while Tara works. */
-const SessionRow = memo(function SessionRow({ session, active, menuOpen, onNavigate, onMenu }: RowProps) {
+const SessionRow = memo(function SessionRow({ session, active, menuOpen, tabStop, onReach, onNavigate, onMenu }: RowProps) {
   const prefetch = useWorkspaceStore((state) => state.prefetch);
-  return <SidebarMenuItem data-active={active} className="group/row flex flex-wrap items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
-    <SidebarMenuButton className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent text-sm sm:h-7 sm:text-[13px]" render={<Link href={`/chat/${session.id}`} onClick={onNavigate} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
+  const tabIndex = tabStop ? 0 : -1;
+  return <SidebarMenuItem data-active={active} onFocus={() => onReach(session.id)} className="group/row flex flex-wrap items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
+    <SidebarMenuButton className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent text-sm sm:h-7 sm:text-[13px]" render={<Link data-session-link tabIndex={tabIndex} href={`/chat/${session.id}`} onClick={onNavigate} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
       <span className="min-w-0 flex-1 truncate" title={session.title}>{session.title}</span>
       {session.asking ? <span className="size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="Needs your answer" title="Needs your answer" /> : session.working ? <LoaderCircle className="ml-auto size-3.5 shrink-0 animate-spin text-accent" aria-label="Tara is working" /> : null}
     </SidebarMenuButton>
-    <button type="button" aria-label={`More options for ${session.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={(event) => onMenu(session, event.currentTarget)} className={`mr-0.5 grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-6 ${active || menuOpen ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`}>
+    <button type="button" tabIndex={tabIndex} aria-label={`More options for ${session.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={(event) => onMenu(session, event.currentTarget)} className={`mr-0.5 grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-6 ${active || menuOpen ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`}>
       <EllipsisVertical className="size-3.5" aria-hidden="true" />
     </button>
   </SidebarMenuItem>;
@@ -51,6 +56,18 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
     setMenu({ session, button });
     setMenuOpen(true);
   }, []);
+  // Tab stops at one session (the last one reached, else the open one, else the newest) and the arrows move through the rest.
+  const [reached, setReached] = useState<string | null>(null);
+  const stop = [reached, activeId].find((id) => id && sessions.some((session) => session.id === id)) ?? sessions[0]?.id;
+  const onArrows = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const links = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-session-link]")];
+    const row = (event.target as HTMLElement).closest("li");
+    const next = stepTo(event.key, links.findIndex((link) => row?.contains(link)), links.length, "vertical");
+    if (next === null) return;
+    event.preventDefault();
+    links[next].focus();
+  };
   const [renaming, setRenaming] = useState<ChatSummary | null>(null);
   const [deleting, setDeleting] = useState<ChatSummary | null>(null);
   const [name, setName] = useState("");
@@ -63,7 +80,7 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
   };
 
   return <>
-    <SidebarMenu>{sessions.map((session) => <SessionRow key={session.id} session={session} active={activeId === session.id} menuOpen={menuOpen && menu?.session.id === session.id} onNavigate={onNavigate} onMenu={openMenu} />)}</SidebarMenu>
+    <SidebarMenu onKeyDown={onArrows}>{sessions.map((session) => <SessionRow key={session.id} session={session} active={activeId === session.id} menuOpen={menuOpen && menu?.session.id === session.id} tabStop={session.id === stop} onReach={setReached} onNavigate={onNavigate} onMenu={openMenu} />)}</SidebarMenu>
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuContent align="end" anchor={menu?.button} finalFocus={() => backTo.current ?? false}>
         <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => { if (!menu) return; backTo.current = null; setName(menu.session.title); setRenaming(menu.session); }}>Rename</DropdownMenuItem>
