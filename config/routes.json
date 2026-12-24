@@ -75,14 +75,9 @@
     "exa-search": {
       "request_millicredits": 16
     },
-    "kimi-k3": {
-      "input_usd_per_million": "6.9000",
-      "output_usd_per_million": "34.5000",
-      "request_millicredits": null
-    },
-    "kimi-k2.5": {
-      "input_usd_per_million": "1.3800",
-      "output_usd_per_million": "6.9000",
+    "kimi-k3.1": {
+      "input_usd_per_million": "9.2000",
+      "output_usd_per_million": "46.0000",
       "request_millicredits": null
     },
     "nova-micro": {
@@ -351,30 +346,16 @@
       ]
     },
     {
-      "alias": "kimi-k3",
+      "alias": "kimi-k3.1",
       "provider": "bedrock",
-      "upstream_model": "global.moonshotai.kimi-k3",
+      "upstream_model": "global.moonshotai.kimi-k3.1",
       "priority": 0,
       "enabled": true,
       "provider_costs": [
         {
-          "label": "AWS Bedrock on-demand, global inference, us-east-1 (AWS Price List API, checked 2026-12-01)",
-          "input": "3.00",
-          "output": "15.00"
-        }
-      ]
-    },
-    {
-      "alias": "kimi-k2.5",
-      "provider": "bedrock",
-      "upstream_model": "moonshotai.kimi-k2.5",
-      "priority": 0,
-      "enabled": true,
-      "provider_costs": [
-        {
-          "label": "AWS Bedrock on-demand, us-east-1 (AWS Price List API, checked 2026-12-01)",
-          "input": "0.60",
-          "output": "3.00"
+          "label": "AWS Bedrock on-demand, global inference, us-east-1 (AWS model card for Kimi K3.1 Pro - Highspeed, checked 2026-12-24)",
+          "input": "4.00",
+          "output": "20.00"
         }
       ]
     },

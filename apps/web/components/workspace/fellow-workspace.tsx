@@ -350,7 +350,7 @@ function SettingsPanel({ fellow, busy, setBusy, setError, onSaved }: {
       </label>
       <div className="space-y-1.5">
         <span className="text-xs font-medium text-muted-foreground">Model</span>
-        <div className="flex h-9 items-center rounded-lg border border-border bg-muted/40 px-3 text-sm text-muted-foreground">{fellow.model || "nexus-auto"}</div>
+        <div className="flex h-9 items-center rounded-lg border border-border bg-muted/40 px-3 text-sm text-muted-foreground">{fellow.model}</div>
       </div>
     </div>
     <Button type="submit" variant="accent" disabled={busy || !name.trim() || !brief.trim()}>Save changes</Button>

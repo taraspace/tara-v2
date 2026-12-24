@@ -9,6 +9,8 @@ mod tasks;
 mod tools;
 mod watch;
 
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::json;
@@ -19,12 +21,13 @@ use uuid::Uuid;
 
 pub use tasks::{MAX_TASKS, NewTask, SessionMode, Task, TaskSession};
 pub use tools::Spec;
-pub use watch::watch;
 
 pub const MAX_NAME: usize = 60;
 pub const MAX_BRIEF: usize = 4000;
 pub const MAX_ICON: usize = 40;
 pub const DEFAULT_ICON: &str = "sparkles";
+/// The model fellows run on unless `FELLOWS_MODEL` names another. It must be on in `config/routes.json` (tested).
+pub const DEFAULT_MODEL: &str = "nexus-auto";
 pub const MAX_FELLOWS: i64 = 10;
 pub const DEFAULT_PER_DAY: i32 = 24;
 pub const MAX_PER_DAY: i32 = 500;
@@ -34,8 +37,9 @@ pub const MAX_FAILURES: i32 = 3;
 #[derive(Clone)]
 pub struct Fellows {
     db: PgPool,
-    /// The model a fellow uses when none is named.
-    model: String,
+    /// Names the model fellows run on now. Asked at each run and never saved with a fellow, so retiring a model
+    /// cannot leave one behind on it.
+    model: Arc<dyn Fn() -> String + Send + Sync>,
     live: Realtime,
 }
 
@@ -48,6 +52,7 @@ pub struct Fellow {
     pub brief: String,
     /// Which icon the screen draws for it; a short key such as `sparkles` or `search`.
     pub icon: String,
+    /// What its next run uses: the same for every fellow (`DEFAULT_MODEL`).
     pub model: String,
     pub enabled: bool,
     pub paused_reason: Option<String>,
@@ -63,7 +68,6 @@ pub struct New<'a> {
     pub name: &'a str,
     pub brief: &'a str,
     pub icon: Option<&'a str>,
-    pub model: Option<&'a str>,
     pub tasks: Vec<NewTask<'a>>,
     pub max_per_day: Option<i32>,
 }
@@ -74,6 +78,15 @@ pub struct Changes<'a> {
     pub brief: Option<&'a str>,
     pub icon: Option<&'a str>,
     pub max_per_day: Option<i32>,
+}
+
+/// The chosen model while it is served, else the default; the chosen one again when neither is, so the error names it.
+fn pick(chosen: String, served: impl Fn(&str) -> bool) -> String {
+    if !served(&chosen) && served(DEFAULT_MODEL) {
+        DEFAULT_MODEL.into()
+    } else {
+        chosen
+    }
 }
 
 fn clean_icon(value: &str) -> Result<String> {
@@ -90,10 +103,20 @@ pub(crate) fn missing() -> Error {
 
 impl Fellows {
     pub fn new(db: PgPool, model: impl Into<String>) -> Self {
+        let model = model.into();
         Self {
             db,
-            model: model.into(),
+            model: Arc::new(move || model.clone()),
             live: Realtime::off(),
+        }
+    }
+
+    /// Falls back to `DEFAULT_MODEL` whenever the chosen model is not served, instead of failing every run.
+    pub fn with_served(self, served: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+        let chosen = self.model.clone();
+        Self {
+            model: Arc::new(move || pick(chosen(), &served)),
+            ..self
         }
     }
 
@@ -123,7 +146,6 @@ impl Fellows {
         }
         let checked = new.tasks.iter().map(|task| tasks::check(task, now)).collect::<Result<Vec<_>>>()?;
         let icon = clean_icon(new.icon.unwrap_or(DEFAULT_ICON))?;
-        let model = new.model.unwrap_or(&self.model);
         let mut tx = self.db.begin().await?;
         sqlx::query("SELECT 1 FROM core.account WHERE id = $1 FOR UPDATE")
             .bind(account)
@@ -139,14 +161,13 @@ impl Fellows {
         let id = Uuid::new_v4();
         // `schedule` is the old per-fellow clock: no longer read, kept (as JSON null) until a later release drops it.
         sqlx::query(
-            "INSERT INTO core.fellow (id, account_id, name, brief, model, icon, schedule, anchor, max_per_day)
-             VALUES ($1, $2, $3, $4, $5, $6, 'null'::jsonb, $7, $8)",
+            "INSERT INTO core.fellow (id, account_id, name, brief, icon, schedule, anchor, max_per_day)
+             VALUES ($1, $2, $3, $4, $5, 'null'::jsonb, $6, $7)",
         )
         .bind(id)
         .bind(account)
         .bind(name)
         .bind(brief)
-        .bind(model)
         .bind(&icon)
         .bind(now)
         .bind(per_day)
@@ -197,7 +218,7 @@ impl Fellows {
                 let id: Uuid = r.get("id");
                 let (mine, rest): (Vec<_>, Vec<_>) = all.drain(..).partition(|t| t.fellow_id == id);
                 all = rest;
-                row(r, mine)
+                row(r, (self.model)(), mine)
             })
             .collect())
     }
@@ -215,7 +236,7 @@ impl Fellows {
             .await?;
         let mut mine: Vec<Task> = task_rows.iter().map(tasks::row).collect();
         tasks::hydrate(&self.db, account, &mut mine).await?;
-        Ok(row(&found, mine))
+        Ok(row(&found, (self.model)(), mine))
     }
 
     /// Changes the fellow's name, brief, or daily cap. Omitted values stay as they are.
@@ -391,9 +412,9 @@ impl Fellows {
     }
 }
 
-const SELECT: &str = "SELECT id, name, brief, icon, model, enabled, paused_reason, runs, max_per_day, last_run_at FROM core.fellow";
+const SELECT: &str = "SELECT id, name, brief, icon, enabled, paused_reason, runs, max_per_day, last_run_at FROM core.fellow";
 
-fn row(r: &sqlx::postgres::PgRow, tasks: Vec<Task>) -> Fellow {
+fn row(r: &sqlx::postgres::PgRow, model: String, tasks: Vec<Task>) -> Fellow {
     let enabled: bool = r.get("enabled");
     let next_run_at = enabled
         .then(|| tasks.iter().filter(|t| t.enabled).filter_map(|t| t.next_run_at).min())
@@ -403,7 +424,7 @@ fn row(r: &sqlx::postgres::PgRow, tasks: Vec<Task>) -> Fellow {
         name: r.get("name"),
         brief: r.get("brief"),
         icon: r.get("icon"),
-        model: r.get("model"),
+        model,
         enabled,
         paused_reason: r.get("paused_reason"),
         next_run_at,
@@ -411,5 +432,29 @@ fn row(r: &sqlx::postgres::PgRow, tasks: Vec<Task>) -> Fellow {
         max_per_day: r.get("max_per_day"),
         last_run_at: r.get("last_run_at"),
         tasks,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retired_model_gives_way_to_the_default() {
+        assert_eq!(pick("kimi-k3.1".into(), |_| true), "kimi-k3.1");
+        assert_eq!(pick("kimi-k3".into(), |model| model == DEFAULT_MODEL), DEFAULT_MODEL);
+        assert_eq!(pick("kimi-k3".into(), |_| false), "kimi-k3");
+    }
+
+    /// Retiring the model fellows run on must come with choosing the next one.
+    #[test]
+    fn the_default_model_is_on_in_the_routes() {
+        let routes: serde_json::Value = serde_json::from_str(include_str!("../../../config/routes.json")).unwrap();
+        let on =
+            |route: &serde_json::Value| route["alias"] == DEFAULT_MODEL && route["enabled"] == true && route["kind"].as_str().is_none_or(|kind| kind == "chat");
+        assert!(
+            routes["routes"].as_array().unwrap().iter().any(on),
+            "{DEFAULT_MODEL} is off or gone: set DEFAULT_MODEL to a model that is on"
+        );
     }
 }

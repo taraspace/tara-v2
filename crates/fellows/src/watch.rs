@@ -11,7 +11,7 @@ use tara_chat::{Sent, send_message};
 use tara_realtime::Realtime;
 use uuid::Uuid;
 
-use crate::{MAX_FAILURES, schedule::Schedule};
+use crate::{Fellows, MAX_FAILURES, schedule::Schedule};
 
 const EVERY: Duration = Duration::from_secs(5);
 const BATCH: i64 = 25;
@@ -22,12 +22,14 @@ fn run_id(task: Uuid, planned: DateTime<Utc>, what: &str) -> Uuid {
     Uuid::new_v5(&task, format!("{what}:{}", planned.timestamp_micros()).as_bytes())
 }
 
-pub async fn watch(db: PgPool, live: Realtime) {
-    loop {
-        if let Err(error) = tick_inner(&db, Utc::now(), Some(&live)).await {
-            tracing::warn!(error = %error.1, "fellow watch failed");
+impl Fellows {
+    pub async fn watch(self) {
+        loop {
+            if let Err(error) = tick_inner(&self.db, Utc::now(), &(self.model)(), Some(&self.live)).await {
+                tracing::warn!(error = %error.1, "fellow watch failed");
+            }
+            tokio::time::sleep(EVERY).await;
         }
-        tokio::time::sleep(EVERY).await;
     }
 }
 
@@ -54,8 +56,8 @@ async fn ensure_task_chats(db: &PgPool) -> tara_db::Result<()> {
     Ok(())
 }
 
-/// Handles every task due at `now`; returns how many runs were started.
-async fn tick_inner(db: &PgPool, now: DateTime<Utc>, live: Option<&Realtime>) -> tara_db::Result<usize> {
+/// Handles every task due at `now`, running them on `model`; returns how many runs were started.
+async fn tick_inner(db: &PgPool, now: DateTime<Utc>, model: &str, live: Option<&Realtime>) -> tara_db::Result<usize> {
     ensure_task_chats(db).await?;
     let mut started = 0;
     let mut changed: Vec<Uuid> = Vec::new();
@@ -80,7 +82,7 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, live: Option<&Realtime>) ->
             continue;
         };
         // The fellow's own state is read again for each task: an earlier task in this batch may have run.
-        let f = sqlx::query("SELECT account_id, name, model, max_per_day, day, day_runs, failures, last_turn, enabled FROM core.fellow WHERE id = $1")
+        let f = sqlx::query("SELECT account_id, name, max_per_day, day, day_runs, failures, last_turn, enabled FROM core.fellow WHERE id = $1")
             .bind(id)
             .fetch_one(&mut *tx)
             .await?;
@@ -175,9 +177,8 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, live: Option<&Realtime>) ->
                 "[Scheduled run of your fellow \"{name}\", started by the clock, not by a person. Anything you post is from an AI. Nobody can answer questions in this run. Task run number {}.]\n\n{brief}",
                 runs + 1
             );
-            let model: String = f.get("model");
             let sent = Sent {
-                model: &model,
+                model,
                 effort: None,
                 text: &text,
                 can_ask: false,
@@ -277,7 +278,7 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 1);
+        assert_eq!(tick_inner(&db, Utc::now(), "current", None).await.unwrap(), 1);
         let first_chat: Uuid = sqlx::query_scalar("SELECT chat_id FROM core.fellow_task WHERE id = $1")
             .bind(task)
             .fetch_one(&db)
@@ -289,6 +290,12 @@ mod tests {
             .await
             .unwrap();
         assert!(first_title.ends_with(" · run 1"), "{first_title}");
+        let model: String = sqlx::query_scalar("SELECT model FROM core.turn WHERE chat_id = $1")
+            .bind(first_chat)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(model, "current", "a run uses the model of now, not the one in the fellow's row");
         let first_turn: Uuid = sqlx::query_scalar("SELECT id FROM core.turn WHERE chat_id = $1")
             .bind(first_chat)
             .fetch_one(&db)
@@ -305,7 +312,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 1);
+        assert_eq!(tick_inner(&db, Utc::now(), "current", None).await.unwrap(), 1);
         let second_chat: Uuid = sqlx::query_scalar("SELECT chat_id FROM core.fellow_task WHERE id = $1")
             .bind(task)
             .fetch_one(&db)
@@ -360,7 +367,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 1);
+        assert_eq!(tick_inner(&db, Utc::now(), "current", None).await.unwrap(), 1);
         // What a rollback leaves behind: the run is saved, the clock's own bookkeeping is not.
         sqlx::query("UPDATE core.fellow_task SET next_run_at = $2, runs = 0, chat_id = NULL WHERE id = $1")
             .bind(task)
@@ -374,7 +381,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 0, "nothing new is started");
+        assert_eq!(tick_inner(&db, Utc::now(), "current", None).await.unwrap(), 0, "nothing new is started");
         let turns: i64 = sqlx::query_scalar("SELECT count(*) FROM core.turn WHERE account_id = $1")
             .bind(account)
             .fetch_one(&db)
@@ -420,7 +427,7 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 1);
+        assert_eq!(tick_inner(&db, Utc::now(), "current", None).await.unwrap(), 1);
         let first_chat: Uuid = sqlx::query_scalar("SELECT chat_id FROM core.fellow_task WHERE id = $1")
             .bind(task)
             .fetch_one(&db)
@@ -442,7 +449,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(tick_inner(&db, Utc::now(), None).await.unwrap(), 1);
+        assert_eq!(tick_inner(&db, Utc::now(), "current", None).await.unwrap(), 1);
         let second_chat: Uuid = sqlx::query_scalar("SELECT chat_id FROM core.fellow_task WHERE id = $1")
             .bind(task)
             .fetch_one(&db)

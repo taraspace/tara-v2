@@ -48,6 +48,9 @@ pub async fn chat(gateway: Arc<Gateway>, user: tara_auth::User, body: Value) -> 
     chat::complete(gateway, user, body, false).await
 }
 
+/// The chat model a person starts on until they choose another.
+const DEFAULT_CHAT_MODEL: &str = "nexus-auto";
+
 /// What a whole (not streamed) answer of `chat` was charged, from its `usage`: the sum the bill used. For work sold at one
 /// price with the model inside it.
 pub fn chat_cost(gateway: &Gateway, model: &str, answer: &Value) -> Option<i64> {
@@ -245,6 +248,7 @@ impl Gateway {
                 model["efforts"] = json!(self.efforts(&id));
             }
         }
+        default_first(&mut models);
         models
     }
 
@@ -275,6 +279,11 @@ impl Gateway {
     pub fn models(&self) -> Vec<Value> {
         self.catalog().into_iter().filter(|model| model["kind"] == "chat").collect()
     }
+}
+
+/// Every app starts a new chat on the first chat model of the list, so the default leads it; the rest stay by name.
+fn default_first(models: &mut [Value]) {
+    models.sort_by_key(|model| model["id"] != DEFAULT_CHAT_MODEL);
 }
 
 /// How a model of this kind is priced, or `None` when its price does not fit: it is then not offered.
@@ -396,7 +405,30 @@ fn shared_levels(routes: &[&'static [&'static str]]) -> Vec<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::shared_levels;
+    use serde_json::{Value, json};
+
+    use super::{DEFAULT_CHAT_MODEL, default_first, shared_levels};
+
+    #[test]
+    fn the_default_chat_model_leads_the_list_and_the_rest_keep_their_order() {
+        let mut models = vec![
+            json!({"id": "kimi-k3.1"}),
+            json!({"id": "muse"}),
+            json!({"id": DEFAULT_CHAT_MODEL}),
+            json!({"id": "titan"}),
+        ];
+        default_first(&mut models);
+        let ids: Vec<_> = models.iter().map(|model| model["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, [DEFAULT_CHAT_MODEL, "kimi-k3.1", "muse", "titan"]);
+    }
+
+    /// Retiring the default must come with choosing the next one, or new chats start on whichever name sorts first.
+    #[test]
+    fn the_default_chat_model_is_on_in_the_routes() {
+        let file: Value = serde_json::from_str(include_str!("../../../config/routes.json")).unwrap();
+        let on = |route: &Value| route["alias"] == DEFAULT_CHAT_MODEL && route["enabled"] == true;
+        assert!(file["routes"].as_array().unwrap().iter().any(on), "{DEFAULT_CHAT_MODEL} is off or gone");
+    }
 
     #[test]
     fn a_level_is_offered_only_when_every_route_takes_it() {

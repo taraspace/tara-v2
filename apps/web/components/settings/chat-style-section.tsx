@@ -20,22 +20,22 @@ const STATUS = { idle: "Saved to your account.", saving: "Saving…", saved: "Sa
 
 /** A made-up chat with one of everything a style can show or hide. */
 const at = "2026-01-15T09:30:00Z";
-const agent: ChatAgent = { id: "a", call: "c2", status: "done", task: "Check opening hours", model: "kimi-k3", created_at: at, finished_at: at };
+const agent: ChatAgent = { id: "a", call: "c2", status: "done", task: "Check opening hours", model: "kimi-k3.1", created_at: at, finished_at: at };
 const SAMPLE: Pick<ChatView, "messages" | "turns"> = {
   messages: [
     { id: "1", turn: "t", role: "user", text: "Plan a morning in Bagan.", tools: [], at },
     {
-      id: "2", turn: "t", role: "assistant", text: "", tools: ["web_search", "spawn_agent"], at, model: "kimi-k3", ms: 2100, reasoning_ms: 900,
+      id: "2", turn: "t", role: "assistant", text: "", tools: ["web_search", "spawn_agent"], at, model: "kimi-k3.1", ms: 2100, reasoning_ms: 900,
       reasoning: "A sunrise view first, then breakfast nearby. I should check what opens early.",
       calls: [{ id: "c1", name: "web_search", arguments: '{"q":"Bagan sunrise viewpoints"}', result: "3 results", ok: true, started_at: "2026-01-15T09:30:00.000Z", finished_at: "2026-01-15T09:30:00.800Z" }],
       usage: { total_tokens: 640 },
     },
     {
-      id: "3", turn: "t", role: "assistant", tools: [], at, model: "kimi-k3", ms: 1800, usage: { total_tokens: 580 },
+      id: "3", turn: "t", role: "assistant", tools: [], at, model: "kimi-k3.1", ms: 1800, usage: { total_tokens: 580 },
       text: "Start at a **sunrise viewpoint** around 6:00, then have breakfast in Old Bagan and visit Ananda temple before it gets hot.",
     },
   ],
-  turns: [{ id: "t", status: "done", error: null, agents: [agent], asks: [], model: "kimi-k3", effort: null, created_at: at, finished_at: at }],
+  turns: [{ id: "t", status: "done", error: null, agents: [agent], asks: [], model: "kimi-k3.1", effort: null, created_at: at, finished_at: at }],
 };
 
 function Preview({ look }: { look: ThreadStyle }) {

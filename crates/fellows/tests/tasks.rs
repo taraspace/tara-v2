@@ -39,7 +39,6 @@ async fn a_fellow_keeps_many_tasks_and_only_its_owner_changes_them() {
                 name: "Ploy",
                 brief: "Calm and brief",
                 icon: Some("search"),
-                model: None,
                 tasks: first.into(),
                 max_per_day: None,
             },
