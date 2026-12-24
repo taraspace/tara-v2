@@ -142,25 +142,25 @@ export function CodeApp({ onText }: { onText: (text: string) => void }) {
       {!listing && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       {listing && !listing.available ? <p className="text-sm text-muted-foreground">Machines are off on this server.</p> : null}
       {shown.length
-        ? <div role="table" aria-label="Projects" className="@container">
-          <div role="row" className="hidden grid-cols-[minmax(0,1fr)_8rem_5rem] gap-4 border-b border-border px-3 pb-2 text-xs text-muted-foreground @lg:grid">
-            <span role="columnheader">Project</span><span role="columnheader">Status</span><span role="columnheader" className="text-right">Updated</span>
+        ? <div className="@container">
+          <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_8rem_5rem] gap-4 border-b border-border px-3 pb-2 text-xs text-muted-foreground @lg:grid">
+            <span>Project</span><span>Status</span><span className="text-right">Updated</span>
           </div>
-          {shown.map((project) => {
+          <ul aria-label="Projects">{shown.map((project) => {
             const github = project.home === "github";
             const { good } = status(project);
-            return <button key={project.id} type="button" role="row" onClick={() => setOpenId(project.id)} aria-label={`Open ${project.name}`} className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 border-b border-border px-3 py-3 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring @lg:grid-cols-[minmax(0,1fr)_8rem_5rem]">
-              <span role="cell" className="flex min-w-0 items-center gap-3">
+            return <li key={project.id}><button type="button" onClick={() => setOpenId(project.id)} className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 border-b border-border px-3 py-3 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring @lg:grid-cols-[minmax(0,1fr)_8rem_5rem]">
+              <span className="flex min-w-0 items-center gap-3">
                 <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg border border-border bg-muted/50 text-muted-foreground group-hover:text-foreground">{github ? <FolderGit2 className="size-4" /> : <Files className="size-4" />}</span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold text-foreground underline-offset-4 group-hover:underline">{project.name}</span>
                   <span className={`block truncate text-xs text-muted-foreground ${github ? "font-mono" : ""}`}>{github ? `${project.repo} · ${project.branch ?? "tara"}` : "Kept by Tara"}</span>
                 </span>
               </span>
-              <span role="cell" className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground @lg:justify-start"><span className={`size-1.5 rounded-full ${good ? "bg-accent" : "bg-muted-foreground/50"}`} />{status(project).label}</span>
-              <span role="cell" className="hidden text-right text-xs tabular-nums text-muted-foreground @lg:block">{ago(project.savedAt)}</span>
-            </button>;
-          })}
+              <span className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground @lg:justify-start"><span className={`size-1.5 rounded-full ${good ? "bg-accent" : "bg-muted-foreground/50"}`} />{status(project).label}</span>
+              <span className="hidden text-right text-xs tabular-nums text-muted-foreground @lg:block">{ago(project.savedAt)}</span>
+            </button></li>;
+          })}</ul>
         </div>
         : null}
       {listing && !listing.projects.length ? <p className="text-sm text-muted-foreground">No projects yet. Add New, or ask Tara to make one.</p> : null}

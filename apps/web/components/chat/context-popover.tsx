@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { ChevronRight, Maximize2, Pin } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ContextChart } from "@/components/chat/context-chart";
 import {
@@ -117,7 +117,7 @@ function pointDetail(point: ContextPoint) {
  * The Context panel for one session: what the next model call will carry (Now), how the context changed over time
  * (Over time), and the context tools: Compact now, Continue in a new chat and Keep turns (pin).
  */
-export const ContextPopover = memo(function ContextPopover({ chatId }: { chatId: string }) {
+export const ContextPopover = memo(function ContextPopover({ chatId, actions }: { chatId: string; /** Kept here where the header has no room. The same element each time. */ actions?: ReactNode }) {
   const router = useRouter();
   const model = useWorkspaceStore((state) => state.model);
   const openChat = useWorkspaceStore((state) => state.open);
@@ -406,7 +406,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId }: { chatId:
                 aria-label={turn.pinned ? "Stop keeping this turn verbatim" : "Keep this turn verbatim"}
                 title={turn.pinned ? "Pinned: kept verbatim and never summarised" : "Keep this turn verbatim"}
                 onClick={() => void doPin(turn.id, !turn.pinned)}
-                className={`grid size-7 shrink-0 place-items-center rounded-md outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${turn.pinned ? "text-amber-500" : "text-muted-foreground"}`}
+                className={`grid size-7 pointer-coarse:size-10 shrink-0 place-items-center rounded-md outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring ${turn.pinned ? "text-amber-500" : "text-muted-foreground"}`}
               >
                 <Pin className={`size-3.5 ${turn.pinned ? "fill-current" : ""}`} aria-hidden="true" />
               </button>
@@ -426,10 +426,10 @@ export const ContextPopover = memo(function ContextPopover({ chatId }: { chatId:
       aria-label={report ? `Context: ${pct}% of budget used` : "Context"}
       title="Context"
       onClick={() => { if (!open) setTick((n) => n + 1); setOpen((now) => !now); }}
-      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:border-accent/60 aria-expanded:text-foreground"
+      className="inline-flex h-8 pointer-coarse:h-10 pointer-coarse:min-w-10 justify-center items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:border-accent/60 aria-expanded:text-foreground"
     >
       {report ? <Ring percent={report.percent} /> : <span className="size-3.5 shrink-0 rounded-full border border-current opacity-40" aria-hidden="true" />}
-      <span className="font-medium tabular-nums text-foreground/90">{report ? `${pct}%` : "Context"}</span>
+      <span className={`font-medium tabular-nums text-foreground/90 ${report ? "hidden @md:inline" : ""}`}>{report ? `${pct}%` : "Context"}</span>
     </button>
 
     {open ? <aside
@@ -441,9 +441,9 @@ export const ContextPopover = memo(function ContextPopover({ chatId }: { chatId:
         <h2 className="text-sm font-medium">Context</h2>
         {report ? <span className="truncate text-xs text-muted-foreground tabular-nums">{report.model || "default"}</span> : null}
       </div>
-      <div className="mt-2 inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]" role="tablist" aria-label="Context view">
-        <button type="button" role="tab" aria-selected={tab === "now"} onClick={() => setTab("now")} className={`rounded-md px-2 py-1 transition-colors ${tab === "now" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Now</button>
-        <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")} className={`rounded-md px-2 py-1 transition-colors ${tab === "timeline" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Over time</button>
+      <div className="mt-2 inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] pointer-coarse:text-sm" role="tablist" aria-label="Context view">
+        <button type="button" role="tab" aria-selected={tab === "now"} onClick={() => setTab("now")} className={`rounded-md px-2 py-1 pointer-coarse:min-h-10 pointer-coarse:px-4 transition-colors ${tab === "now" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Now</button>
+        <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")} className={`rounded-md px-2 py-1 pointer-coarse:min-h-10 pointer-coarse:px-4 transition-colors ${tab === "timeline" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Over time</button>
       </div>
 
       {reportError ? <p role="alert" className="mt-3 text-xs text-destructive">{reportError}</p> : null}
@@ -451,6 +451,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId }: { chatId:
         {!report && !reportError ? <p className="mt-3 text-xs text-muted-foreground">Reading context…</p> : null}
         {now}
       </> : timeline}
+      {actions}
     </aside> : null}
 
     {dialog}

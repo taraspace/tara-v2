@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { ModelCard } from "@tara/sdk";
 
-import { example, imageFields, priceLine } from "@/lib/models";
+import { example, imageFields, onePrice, usd } from "@/lib/models";
 
 const card = (kind: ModelCard["kind"], pricing: ModelCard["pricing"], id = "m"): ModelCard => ({ id, owned_by: "Maker", kind, pricing });
 
 describe("model cards", () => {
   test("says the price the way the model is charged", () => {
-    expect(priceLine(card("chat", { per: "million", unit: "tokens", input_usd: "1", output_usd: "2" }))).toBe("$1 in · $2 out, per million tokens");
-    expect(priceLine(card("embedding", { per: "million", unit: "tokens", input_usd: "0.02", output_usd: "0" }))).toBe("$0.02 per million tokens");
-    expect(priceLine(card("image", { per: "request", unit: "image", usd: "0.040" }))).toBe("$0.040 per image");
+    expect(usd("1")).toBe("$1.00");
+    expect(onePrice(card("embedding", { per: "million", unit: "tokens", input_usd: "0.02", output_usd: "0" }))).toEqual({ amount: "$0.02", unit: "per 1M tokens" });
+    expect(onePrice(card("image", { per: "request", unit: "image", usd: "0.040" }))).toEqual({ amount: "$0.04", unit: "per image" });
   });
 
   test("asks for the picture each image tool works from", () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { Play } from "lucide-react";
+import { ChevronRight, Play } from "lucide-react";
 import { asksForMessage, isOpen, liveParts, parseScheduledRun, replyParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { AgentList } from "@tara/ui/chat/agent-list";
@@ -12,6 +12,9 @@ import { LiveReply, THREAD_CONTINUES, THREAD_SPACING, THREAD_WIDTH, ThreadMessag
 import { EditedPicture } from "@/components/chat/edited-picture";
 import { FellowUpdateCard } from "@/components/chat/fellow-update";
 import { ScheduledRunCard } from "@/components/chat/scheduled-run";
+import { preloadApp } from "@/components/panel/orbit-app-view";
+import { ORBIT_APPS } from "@/lib/orbit/apps";
+import { linksOf, type OpenLink } from "@/lib/orbit/opens";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -30,6 +33,25 @@ function LiveTail({ id, look, working }: { id: string; look: ThreadStyle; workin
     {shown ? <LiveReply parts={shown} look={look} /> : null}
     <ThinkingStatus label={shown ? shown.status : "Tuning in…"} active={working} progress={live ? `${live.text.length}:${live.reasoning.length}:${live.steps.map((step) => step.state).join()}` : ""} />
   </>;
+}
+
+/** Opens what a reply made. For small screens: a wide one has already opened it beside the chat. */
+function OpenCard({ link }: { link: OpenLink }) {
+  const { name, icon: Icon } = ORBIT_APPS[link.app];
+  const open = () => {
+    const panel = usePanelStore.getState();
+    if (link.id) panel.reveal({ app: link.app, id: link.id, action: "open" }, false);
+    else panel.launch(link.app);
+    panel.setOpen(true, isWide());
+  };
+  return <button type="button" onPointerDown={() => preloadApp(link.app)} onClick={open} className="flex min-h-14 w-full max-w-sm items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-left outline-none transition-[border-color,scale] hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98] lg:hidden">
+    <Icon className="size-5 shrink-0 text-accent" aria-hidden="true" />
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-sm font-medium">{link.title}</span>
+      <span className="block text-xs text-muted-foreground">{link.title === name ? "Tap to open" : `Tap to open in ${name}`}</span>
+    </span>
+    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+  </button>;
 }
 
 type ItemProps = {
@@ -77,6 +99,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
         <span className="block text-xs text-muted-foreground">Version {artifact.version} · Click to open</span>
       </span>
     </button>)}
+    {message.role === "assistant" && linksOf(message, siblings).map((link) => <OpenCard key={`${link.app}:${link.id}`} link={link} />)}
     {message.role === "assistant" && message.pictures?.map((picture) => <EditedPicture
       key={picture.id}
       picture={picture}

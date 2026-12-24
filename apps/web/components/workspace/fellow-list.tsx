@@ -197,7 +197,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
   return <section aria-label="Fellows" className="pb-2">
     <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
       <h2 className="text-sm font-semibold text-foreground">Fellows</h2>
-      <Button type="button" variant="accent" size="sm" className="h-8 gap-1 rounded-full px-2.5 text-xs shadow-sm" aria-label="Create a fellow" title="Create a fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" strokeWidth={2.5} /><span>New</span></Button>
+      <Button type="button" variant="accent" size="sm" className="h-8 gap-1 rounded-full px-2.5 text-xs shadow-sm" title="Create a fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" strokeWidth={2.5} aria-hidden="true" /><span>New<span className="sr-only"> fellow</span></span></Button>
     </div>
     {loadProblem ? <p role="alert" className="px-2 pb-1 text-xs text-destructive">{loadProblem}</p> : null}
     <SidebarMenu>{fellows.map((fellow) => <SidebarMenuItem key={fellow.id} data-active={activeId === fellow.id} className="group/row flex items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">

@@ -63,7 +63,9 @@ async fn list(State(chat): State<Chat>, headers: HeaderMap, Query(search): Query
 
 async fn read(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let user = chat.auth.control_caller(&headers).await?;
-    Ok(Json(store::read(&chat.db, user.id, id).await?))
+    Ok(Json(
+        store::read(&chat.db, user.id, id, |name, arguments, result| chat.tools.show(name, arguments, result)).await?,
+    ))
 }
 
 #[derive(Deserialize)]

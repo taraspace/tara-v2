@@ -12,7 +12,7 @@ import { LiveDot, Section, Seats, WhenStacked } from "./gather-parts";
 
 const OPEN_LIMITS = { title: 80, about: 300, language: 40, daysAhead: 14, people: 4 } as const;
 const TOPIC_IDEAS = ["Selling online in Thailand", "Finding a fabric supplier", "First time founders", "Practise English for business", "Show what you're building"];
-const blank = "mx-1 inline-block min-w-0 max-w-full border-b-2 border-dashed border-accent/60 bg-transparent px-0.5 font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground/70 focus:border-solid focus:border-accent";
+const blank = "mx-1 inline-block min-w-0 max-w-full border-b-2 border-dashed border-accent/60 bg-transparent px-0.5 font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground focus:border-solid focus:border-accent";
 const pill = (on: boolean) => `mx-0.5 inline-flex h-9 items-center rounded-full border px-3.5 align-middle text-base transition-colors focus-visible:outline-2 focus-visible:outline-ring ${on ? "border-transparent bg-foreground text-background" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`;
 
 /** `datetime-local` value for a date in the viewer's zone. */

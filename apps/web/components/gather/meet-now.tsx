@@ -131,7 +131,7 @@ function Waiting({ state, busy, onLeave, onDropIn }: { state: Extract<Queue, { s
     </div>
     <p className="text-sm text-muted-foreground">
       {state.topic ? <>About <span className="font-medium text-foreground">{state.topic}</span>. </> : null}
-      {state.others ? `${state.others} ${state.others === 1 ? "other person is" : "others are"} looking right now.` : "You're the first one here. Keep Orbit open."}
+      {state.others ? `${state.others} ${state.others === 1 ? "other person is" : "others are"} looking right now.` : "You're the first one here. Keep this open."}
     </p>
     <p className="font-mono text-xs text-muted-foreground">{checkLine(state.check)}{drops !== null && state.check.bar > 0 ? ` · bar drops in ${clock(Math.max(0, drops))}` : ""}</p>
     {waited >= QUIET_SECONDS ? <p className="text-sm">It&apos;s quiet right now. <button type="button" className="font-medium text-accent underline-offset-4 hover:underline" onClick={onDropIn}>Drop into an open call</button> or keep waiting.</p> : null}

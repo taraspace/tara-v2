@@ -97,7 +97,7 @@ function ConnectorRow({ connector, onChange, onError }: { connector: Connector; 
     <div className="flex items-start justify-between gap-3">
       <div>
         <p className="flex items-center gap-2 text-sm font-medium">{connector.name}
-          <span className="rounded-md border border-border px-1.5 py-0.5 text-[10px] font-normal uppercase tracking-wide text-muted-foreground">{connector.type === "mcp" ? "MCP" : "OAuth"}</span>
+          <span className="rounded-md border border-border px-1.5 py-0.5 text-xs font-normal uppercase tracking-wide text-muted-foreground">{connector.type === "mcp" ? "MCP" : "OAuth"}</span>
         </p>
         <p className="text-xs text-muted-foreground">{connector.description}</p>
         {connector.connected

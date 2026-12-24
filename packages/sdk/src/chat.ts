@@ -45,6 +45,8 @@ export type ChatMessage = {
   images?: string[];
   artifacts?: ChatArtifact[];
   pictures?: ChatPicture[];
+  /** What this reply made or changed in an app, for a screen that did not open it by itself (a phone) to link to. */
+  opens?: ActionShow[];
   /** Set on an assistant message the core posted in a Fellow channel after a task run finished. */
   fellowUpdate?: FellowTaskUpdate;
   /** ISO time it was saved. */

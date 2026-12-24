@@ -329,8 +329,8 @@ if (wire) {
 
     patch("apps/web/components/panel/orbit-app-view.tsx", [
       {
-        find: `const ActionsApp = lazyApp(() => import("@/components/panel/actions-app").then((module) => module.ActionsApp));`,
-        replace: `const ActionsApp = lazyApp(() => import("@/components/panel/actions-app").then((module) => module.ActionsApp));\nconst ${typeName} = lazyApp(() => import("@/components/panel/${id}-app").then((module) => module.${typeName}));`,
+        find: `const ActionsApp = lazyApp("actions", () => import("@/components/panel/actions-app").then((module) => module.ActionsApp));`,
+        replace: `const ActionsApp = lazyApp("actions", () => import("@/components/panel/actions-app").then((module) => module.ActionsApp));\nconst ${typeName} = lazyApp("${id}", () => import("@/components/panel/${id}-app").then((module) => module.${typeName}));`,
       },
       {
         find: `        : ACTION_APPS.includes(app) ? <ActionsApp app={app} />`,

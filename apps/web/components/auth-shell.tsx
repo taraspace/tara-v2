@@ -13,9 +13,9 @@ type AuthShellProps = {
 
 export function AuthShell({ children, description, footer, title }: AuthShellProps) {
   return (
-    <main className="min-h-screen bg-background text-foreground">
-      <div className="min-h-screen">
-        <section className="flex min-h-screen flex-col px-5 py-6 sm:px-8 lg:px-12 xl:px-16">
+    <main className="min-h-dvh bg-background text-foreground">
+      <div className="min-h-dvh">
+        <section className="flex min-h-dvh flex-col px-5 py-6 sm:px-8 lg:px-12 xl:px-16">
           <header className="flex items-center justify-between">
             <Link href="/" aria-label="TaraSpace home">
               <TaraLogo />

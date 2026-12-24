@@ -132,13 +132,13 @@ function Month({ day, onDay, onPage, bar }: { day: string; onDay: (day: string) 
           <Button type="button" size="icon-xs" variant="ghost" aria-label="Next month" onClick={() => move(1)}><ChevronRight aria-hidden="true" /></Button>
         </div>
         <div className="grid grid-cols-7 text-center">
-          {WEEKDAYS.map((name) => <span key={name} className="pb-1 text-[11px] text-muted-foreground" aria-hidden="true">{name}</span>)}
+          {WEEKDAYS.map((name) => <span key={name} className="pb-1 text-xs text-muted-foreground" aria-hidden="true">{name}</span>)}
           {grid.map((date) => {
             const key = dayKey(date);
             const count = (items.get(key)?.length ?? 0) + (blocks.get(key)?.length ?? 0);
             return <button key={key} type="button" onClick={() => select(key)} aria-pressed={key === day} aria-current={key === today ? "date" : undefined}
               aria-label={`${date.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}${count ? `, ${count} planned` : ""}`}
-              className={`mx-auto flex size-9 flex-col items-center justify-center rounded-lg text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring ${key === day ? "bg-foreground text-background" : `hover:bg-muted ${date.getMonth() === anchor.getMonth() ? "" : "text-muted-foreground/60"} ${key === today ? "font-bold" : ""}`}`}>
+              className={`mx-auto flex size-9 pointer-coarse:size-10 flex-col items-center justify-center rounded-lg text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring ${key === day ? "bg-foreground text-background" : `hover:bg-muted ${date.getMonth() === anchor.getMonth() ? "" : "text-muted-foreground/60"} ${key === today ? "font-bold" : ""}`}`}>
               {date.getDate()}
               <span className={`size-1 rounded-full ${count ? "bg-accent" : "bg-transparent"}`} />
             </button>;

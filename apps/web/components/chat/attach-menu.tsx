@@ -26,7 +26,7 @@ export function AttachMenu({ onFiles, signedIn }: { onFiles: (files: File[]) => 
 
   return <>
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" aria-label="Add to message" title="Add to message" className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-95 data-[popup-open]:bg-muted data-[popup-open]:text-foreground [&_svg]:size-5" />}>
+      <DropdownMenuTrigger render={<button type="button" aria-label="Add to message" title="Add to message" className="grid size-9 pointer-coarse:size-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-[color,background-color,transform] duration-150 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-95 data-[popup-open]:bg-muted data-[popup-open]:text-foreground [&_svg]:size-5" />}>
         <Plus aria-hidden="true" className="transition-transform duration-200 [[data-popup-open]_&]:rotate-45 motion-reduce:transition-none" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="min-w-52 p-1.5">
