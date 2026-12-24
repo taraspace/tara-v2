@@ -9,6 +9,7 @@ import { Button } from "@tara/ui/ui/button";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
 import { PICTURE_TYPES, squareAvatar } from "@/lib/pictures";
 import { api, errorText } from "@/lib/api";
+import { forgetToken } from "@/lib/core";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { stopLinux } from "@/lib/orbit/linux";
 import { usePanelStore } from "@/stores/panel-store";
@@ -51,6 +52,7 @@ export function AccountSection() {
     setError(null);
     try {
       await api.auth.signOut();
+      forgetToken();
       usePanelStore.getState().reset();
       stopLinux();
       // A full load, not a router push, drops everything this tab remembers about the person.

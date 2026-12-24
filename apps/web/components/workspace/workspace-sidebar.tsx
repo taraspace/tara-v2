@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback } from "react";
 import { ChevronRight, Network, SquarePen } from "lucide-react";
 
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
@@ -25,7 +26,8 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
   const signedIn = viewer.status === "user";
   const name = (viewer.status === "user" && viewer.user.name.trim()) || "Account";
   /** Switching pages keeps the desktop sidebar open; only the mobile sheet gets out of the way. */
-  const navigate = () => sidebar.setOpenMobile(false);
+  const { setOpenMobile } = sidebar;
+  const navigate = useCallback(() => setOpenMobile(false), [setOpenMobile]);
 
   return <>
     <SidebarHeader className="h-12 shrink-0 flex-row items-center justify-start gap-2 px-4 py-0">

@@ -1,31 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUp, FileText, Orbit, Play, Square, X, Eye } from "lucide-react";
-import { asksForMessage, isOpen, liveParts, parseScheduledRun, replyParts, type ThreadStyle } from "@tara/sdk";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowUp, FileText, Orbit, Square, X, Eye } from "lucide-react";
 
 import { GoogleButton } from "@/components/account/google-button";
-import { Conversation, ConversationContent, ConversationScrollButton } from "@tara/ui/chat/conversation";
 import { PromptInput, PromptInputActions, PromptInputSubmit, PromptInputTextarea } from "@tara/ui/chat/prompt-input";
-import { AgentList } from "@tara/ui/chat/agent-list";
 import { AttachMenu } from "@/components/chat/attach-menu";
 import { sendUpload, withUploads, wantsUpload, type Upload } from "@/lib/chat/attachments";
 import { isPicture, readTextFiles, withFiles, type TextFile } from "@/lib/chat/files";
-import { AskCard } from "@tara/ui/chat/ask-card";
 import { ChatHeaderActions } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
-import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
-import { EditedPicture } from "@/components/chat/edited-picture";
 import { VoiceButton } from "@/components/chat/voice-button";
 import { useVoicePrefs } from "@/lib/voice/client";
 import { read, stopReading } from "@/lib/voice/speak";
-import { FellowUpdateCard } from "@/components/chat/fellow-update";
-import { ScheduledRunCard } from "@/components/chat/scheduled-run";
+import { Notice, Thread } from "@/components/chat/thread";
 import { ModelPicker } from "@/components/chat/model-picker";
 import { SignInCard } from "@/components/chat/sign-in-card";
-import { Bubble, LiveReply, THREAD_CONTINUES, THREAD_SPACING, THREAD_WIDTH, ThreadMessage } from "@tara/ui/chat/thread-message";
+import { Bubble } from "@tara/ui/chat/thread-message";
 import { addPictureFiles } from "@/components/panel/add-pictures";
 import { AppsButton } from "@/components/panel/orbit-toggle";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -37,33 +30,17 @@ import { useSidebar } from "@tara/ui/ui/sidebar";
 import { useChatStyle } from "@/hooks/use-chat-style";
 import { orbitSync } from "@/lib/orbit/sync";
 import { MAX_PICTURES } from "@/lib/pictures";
-import { isWide, SEEN_KEY, usePanelStore } from "@/stores/panel-store";
+import { SEEN_KEY, usePanelStore } from "@/stores/panel-store";
 import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
 
-// The note the editor puts before a message (see `submit`) is for Tara; the thread shows only the person's words.
 /** A reply to a spoken message is expected: the last message when it was sent. Outside the component, because the
  * first message of a new chat rebuilds it. */
 let awaitingReply: { after: string | number | undefined } | null = null;
-const stripEditorNote = (text: string) => text.replace(/^(?:\[(?:My Images editor has the design|On my screen in |Spoken: )[^\]]*\]\n\n)+/, "");
 /** Goes right before words that were said aloud, after any other note (the core looks for those at the very start). */
 const SPOKEN_NOTE = "[Spoken: we are talking out loud, and your reply will be read to me by a voice. Talk back as a person would in conversation: one to three short sentences, plain words, no headings, lists, tables, code or links, and a short question back when it helps. Answer in the language I spoke. Speech to text wrote my words down, so one may be misheard. If I ask for something long or written, do it, and only say the short version.]\n\n";
-const wasSpoken = (text: string) => /^(?:\[[^\]]*\]\n\n)*\[Spoken: /.test(text);
 
 // A little narrower than the thread, so the box lines up with the words above it.
 const COMPOSER_WIDTH = { normal: "max-w-2xl", wide: "max-w-4xl" } as const;
-
-/**
- * The reply being made. Only this listens to the stream, so a new piece redraws the reply and not the thread,
- * the composer or every earlier message's Markdown. What shows is the style's choice (`live`).
- */
-function LiveTail({ id, look, working }: { id: string; look: ThreadStyle; working: boolean }) {
-  const live = useWorkspaceStore((state) => state.live[id]);
-  const shown = live ? liveParts(live, look) : undefined;
-  return <>
-    {shown ? <LiveReply parts={shown} look={look} /> : null}
-    <ThinkingStatus label={shown ? shown.status : "Tuning in…"} active={working} progress={live ? `${live.text.length}:${live.reasoning.length}:${live.steps.map((step) => step.state).join()}` : ""} />
-  </>;
-}
 
 function MessageSkeleton() {
   return <div className="mx-auto mt-14 w-full max-w-3xl space-y-6 px-4 py-8 sm:px-8" aria-busy="true">
@@ -88,7 +65,6 @@ export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = f
   const send = useWorkspaceStore((state) => state.send);
   const stop = useWorkspaceStore((state) => state.stop);
   const open = useWorkspaceStore((state) => state.open);
-  const answer = useWorkspaceStore((state) => state.answer);
   const setStartedChat = useWorkspaceStore((state) => state.setStartedChat);
   const [createdId, setCreatedId] = useState<string>();
   const id = sessionId ?? createdId;
@@ -120,15 +96,12 @@ ${said.text}` : said.text));
   const [loginOpen, setLoginOpen] = useState(false);
   // What a guest tried to send: it is shown with the way to sign in under it.
   const [held, setHeld] = useState<string | null>(null);
-  const setPanelOpen = usePanelStore((state) => state.setOpen);
   const browse = usePanelStore((state) => state.browse);
   // Phones only, until Orbit has been opened once: a line under the empty box says where the apps are.
   const unseenOrbit = useSyncExternalStore(noSubscribe, () => { try { return localStorage.getItem(SEEN_KEY) !== "yes"; } catch { return false; } }, () => false);
   const [dismissed, setDismissed] = useState(false);
   const hint = unseenOrbit && !dismissed;
   const openApps = () => { setDismissed(true); browse(); };
-  const showArtifact = usePanelStore((state) => state.showArtifact);
-  const showPicture = usePanelStore((state) => state.showPicture);
   const attached = usePanelStore((state) => state.attached);
   const detach = usePanelStore((state) => state.detach);
   const editorLive = usePanelStore((state) => !!state.designLive);
@@ -286,13 +259,12 @@ ${said.text}` : said.text));
   const last = chat?.turns.at(-1);
   const notice = viewer.status === "error" ? viewer.message
     : unsent ?? error ?? (last?.status === "failed" ? last.error ?? "Tara could not answer. Try again." : undefined);
-  const noticeBox = notice ? <p role="status" className="animate-in rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground duration-200 fade-in slide-in-from-bottom-1">{notice}</p> : null;
   // Signing in brings them back with what they had typed.
   const next = input.trim() ? `/chat?prompt=${encodeURIComponent(input.trim())}` : "/chat";
   const disclaimer = <p className="mt-1 truncate text-center text-[11px] leading-4 text-muted-foreground" title={guest ? undefined : "Replies use your credit and keep running in the background."}>{guest ? null : "Uses credit · "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
   const composerInput = <>
     {query !== undefined ? <MentionMenu found={found} loading={!projects} onPick={pick} /> : null}
-    <PromptInput data-composer className={`rounded-2xl border-border/70 bg-card/85 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60 ${centered ? "p-1.5" : "p-2"}`} onSubmit={(event) => { event.preventDefault(); submit(); }}
+    <PromptInput data-composer className="rounded-3xl border-border/70 bg-card/85 p-2 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
@@ -362,10 +334,12 @@ ${said.text}` : said.text));
         enterKeyHint="enter"
         autoComplete="off"
         rows={1}
-        className={`max-h-[40dvh] min-h-14 overflow-y-auto px-3 pt-2 text-base leading-normal sm:max-h-64 sm:text-sm ${recording ? "cursor-default text-muted-foreground" : ""}`}
+        className={`max-h-[40dvh] min-h-11 overflow-y-auto px-2 pt-2 text-base leading-normal sm:max-h-64 sm:text-sm ${recording ? "cursor-default text-muted-foreground" : ""}`}
       />
-      <PromptInputActions className="flex-wrap items-center justify-end px-1">
+      {/* One row at any width: what to add and who answers on the left, speak and send on the right. The model's name shortens first. */}
+      <PromptInputActions className="items-center justify-end gap-1 px-0">
         {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user"} />}
+        {recording ? null : <div className="min-w-0 flex-1"><ModelPicker disabled={working} /></div>}
         {viewer.status === "user" ? <VoiceButton onProblem={setPictureProblem} onRecording={setRecording} onSend={() => {
           // Speaking again cuts off: a reply still being written stops, so this one is answered now.
           stopReading();
@@ -375,14 +349,13 @@ ${said.text}` : said.text));
           });
         }}
           onWords={(words) => setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))} /> : null}
-        {recording ? null : <ModelPicker disabled={working} />}
         {working && id
-          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 animate-in rounded-full duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
+          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-full duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
           : null}
         {/* Stop stays while a reply runs; the send button joins it only when there is something to queue. */}
         {recording || (working && id && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
-          : <PromptInputSubmit key="send" size="icon" className="size-9 animate-in rounded-full p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 [&_svg]:size-3.5" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
+          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-full p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
     </PromptInput>
     {pictureProblem ? <p role="status" className="mt-2 text-center text-xs text-muted-foreground">{pictureProblem}</p> : null}
@@ -409,7 +382,7 @@ ${said.text}` : said.text));
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
           <h1 className="mb-6 text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl">Where should we start?</h1>
-          <div className="mb-3 empty:hidden">{noticeBox}</div>
+          <div className="mb-3 empty:hidden">{notice ? <Notice text={notice} /> : null}</div>
           {composerInput}
           {hint ? <button type="button" onClick={openApps} className="mx-auto mt-3 flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground hover:text-foreground lg:hidden">
             <Orbit className="size-4" strokeWidth={2} aria-hidden="true" />
@@ -425,55 +398,7 @@ ${said.text}` : said.text));
     main = <div className="min-h-0 flex-1"><MessageSkeleton /></div>;
   } else {
     main = <>
-        <Conversation className="min-h-0 flex-1">
-          <ConversationContent className={`mx-auto w-full px-4 py-6 sm:px-8 ${THREAD_WIDTH[look.width]} ${THREAD_SPACING[look.spacing]}`}>
-            {chat?.messages.map((message, at) => {
-              const turn = chat.turns.find((other) => other.id === message.turn);
-              // The speaker button is under every reply, whatever the chat style says about it.
-              const parts = replyParts(chat, at, { ...look, speak: true });
-              if (message.role === "user" && wasSpoken(message.text)) parts.meta.unshift("Spoken");
-              // A question or approval stays at the step that asked it, not at the end of the turn.
-              const asks = asksForMessage(message, chat.messages, turn);
-              const scheduled = message.role === "user" ? parseScheduledRun(message.text) : null;
-              const fellowUpdate = message.role === "assistant" ? message.fellowUpdate : undefined;
-              // The words just sent are shown before the server has numbered them, so they are known by their turn.
-              // That keeps the bubble in place when the server's copy arrives.
-              return <Fragment key={message.role === "user" ? message.turn : message.id}>
-                {fellowUpdate
-                  ? <FellowUpdateCard update={fellowUpdate} at={message.at} text={message.text} showTime={look.time} onOpen={onOpenSession} />
-                  : scheduled ? <ScheduledRunCard run={scheduled} at={message.at} showTime={look.time} /> : <ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={message.role === "assistant" && chat.messages[at - 1]?.role === "assistant" && chat.messages[at - 1].turn === message.turn}>
-                {message.role === "assistant" && message.artifacts?.map((artifact) => <button
-                  key={artifact.id}
-                  type="button"
-                  onClick={() => { showArtifact(artifact.id); setPanelOpen(true, isWide()); }}
-                  className="flex w-full max-w-sm items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:border-accent/60"
-                >
-                  <Play className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{artifact.title}</span>
-                    <span className="block text-xs text-muted-foreground">Version {artifact.version} · Click to open</span>
-                  </span>
-                </button>)}
-                {message.role === "assistant" && message.pictures?.map((picture) => <EditedPicture
-                  key={picture.id}
-                  picture={picture}
-                  onOpen={(source) => { showPicture(source); setPanelOpen(true, isWide()); }}
-                />)}
-                {message.role === "user" && turn?.status === "queued" && chat.turns.some((other) => other !== turn && isOpen(other.status) && other.created_at <= turn.created_at)
-                  ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
-                {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}
-                {asks.map((ask) => <AskCard key={ask.call} ask={ask} onReply={(reply) => answer(chat.id, message.turn, ask.call, reply)} />)}
-                </ThreadMessage>}
-              </Fragment>;
-            })}
-            <div className={`flex flex-col gap-2 empty:hidden ${chat?.messages.at(-1)?.role === "assistant" && working ? THREAD_CONTINUES[look.spacing] : ""}`}>
-              {id ? <LiveTail id={id} look={look} working={working} /> : null}
-            </div>
-            <span aria-live="polite" className="sr-only">{working ? "Tara is responding" : "Tara finished responding"}</span>
-            {noticeBox}
-          </ConversationContent>
-          <ConversationScrollButton />
-        </Conversation>
+        <Thread chat={chat} look={look} working={working} notice={notice} onOpenSession={onOpenSession} />
         <div className="w-full shrink-0 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8">
           <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}>{composerBox}</div>
         </div>

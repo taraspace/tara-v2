@@ -34,7 +34,7 @@ self-serve path. This page says what exists, what is missing, and a suggested or
 - **Confirmation and idempotency:** `ask_first` needs `tara-confirm: yes`; `idempotency-key` makes a retry safe;
   changes answer with `show: {app, id}` so Orbit opens the right screen.
 - **Screens:** app list and metadata in `apps/web/lib/orbit/apps.ts`, panel wiring in
-  `apps/web/components/panel/right-panel.tsx`, view state in `apps/web/stores/panel-store.ts`. A core app with
+  `apps/web/components/panel/orbit-app-view.tsx`, view state in `apps/web/stores/panel-store.ts`. A core app with
   no custom screen yet can use the generic `ActionsApp` (`ACTION_APPS`).
 - **Hosted app tier (spike):** own stack and origin in a sandboxed frame with a `postMessage` bridge
   (`apps/web/lib/orbit/hosted.ts`, `components/panel/hosted-app-frame.tsx`, `docs/hosted-apps.md`). One hardcoded
@@ -73,7 +73,7 @@ Adding one built-in app is still a core change, not a contribution. A typical ne
 - `services/core/src/chat_tools.rs`: field, dispatch, specs with `area`, and the hand-written `BRIEF` text;
 - `services/core/src/mcp.rs` where tools are offered;
 - `crates/db/migrations/00NN_<name>.sql` (sequential number, collision-prone);
-- `apps/web/lib/orbit/apps.ts`, `apps/web/components/panel/right-panel.tsx`,
+- `apps/web/lib/orbit/apps.ts`, `apps/web/components/panel/orbit-app-view.tsx`,
   `apps/web/stores/panel-store.ts`;
 - tests, including a refusal test for who may not call it.
 
@@ -119,7 +119,7 @@ newest change to the tooling system. It is a good foundation for an app platform
 2. **Plugin-style discovery and lower conflict risk.**
    - Timestamped migration names (`20261220..._name.sql`), as `docs/team.md` already asks.
    - Each crate registers its own routes instead of every app editing `main.rs` / `lib.rs`.
-   - A CI test that `APPS`, `SCREENS`, `apps.ts`, `right-panel.tsx` and the `ACTION_APPS` list agree.
+   - A CI test that `APPS`, `SCREENS`, `apps.ts`, `orbit-app-view.tsx` and the `ACTION_APPS` list agree.
 3. **One-command local environment.** A `.devcontainer/` or dev Compose profile (Postgres, Redis, core, web,
    seeded sign-in) so a person does not need `DATABASE_URL`, `CORE_API_KEY`, `REDIS_URL`, Rust and Bun set up
    by hand.
@@ -361,7 +361,7 @@ A platform is not a linter alone. It is three contracts that are explicit, versi
      capability tokens. They run on their own origin and never touch `core.*`.
    - Do not try to make one package cover both tiers: the trust boundary is different.
 2. **Strict lint and review system** — executable rules, not a document:
-   - manifest schema and registry consistency (`APPS`, `SCREENS`, `apps.ts`, `right-panel.tsx`);
+   - manifest schema and registry consistency (`APPS`, `SCREENS`, `apps.ts`, `orbit-app-view.tsx`);
    - every action has a schema, description and explicit `ask_first`; every route and app has a refusal test;
    - every action is wired into the chat/MCP tool list with `area` equal to the app id, and sample
      `search_tools` queries find the app's tools (progressive loading makes discovery part of the contract);
@@ -444,7 +444,7 @@ Limits to keep honest:
 | `services/core/src/lib.rs`, `main.rs` | Let each crate register its own routes and build its service, so a new app does not edit the server's wiring. |
 | `crates/auth` (`PAID_APPS`, `KEYLESS_APPS`) | Derive from manifest flags or check them in `app-lint` so they cannot drift. |
 | `crates/db/migrations/` | New migrations use timestamped names. Do not rename applied migrations; confirm the migrator accepts the new naming first. |
-| `apps/web/components/panel/right-panel.tsx` | Replace the long ternary chain with a screen registry (`app id -> component`), falling back to `ActionsApp`. |
+| `apps/web/components/panel/orbit-app-view.tsx` | Replace the long ternary chain with a screen registry (`app id -> component`), falling back to `ActionsApp`. |
 | `apps/web/lib/orbit/apps.ts`, `stores/panel-store.ts` | Generate the app list from manifests; derive "no selection" behaviour from app metadata instead of the hardcoded list in `panel-store.ts`. |
 | `apps/web/lib/orbit/hosted.ts`, `next.config.ts` | Hosted apps come from the `core.app` registry, not one hardcoded entry; decide how `frame-src` allows new origins (per-app subdomain or a dynamic header). |
 | `scripts/check.sh`, `.github/workflows/` | Add `app-lint` as a path-scoped step; keep the 3-minute limit. |

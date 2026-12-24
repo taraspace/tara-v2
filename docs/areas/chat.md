@@ -62,3 +62,9 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   Gap: it has no Orbit apps screen and no `local_` device calls inside it (use `tara local`); mobile has no
   chat screen (desktop has one, see Desktop). Tools on the person's computer exist for `tara local` only (see Code);
   two CLIs on the same reply would both answer, and the first answer counts.
+- **Drawing the web chat cheaply** (measured in `docs/react-profile.md`): the words (`components/chat/thread.tsx`) are apart
+  from the message box, and a message is drawn again only when it, its turn or the style changed. That relies on the
+  store keeping unchanged messages, turns and sessions the same objects (`keepSame`, `lib/keep-same.ts`): put anything
+  read from the server through it. Sidebar rows are memoised and share one menu; pass them functions that stay the same.
+- **One sign-in token for every call** (`authorization` in `apps/web/lib/core.ts`): kept until a minute before it ends,
+  asked for once at a time and never through the browser's cache, dropped on sign-out and on coming back to the tab.

@@ -40,7 +40,7 @@ bash scripts/check-app.sh bookmarks
 ```
 
 `app-lint` checks the manifest, the crate, its screen and its wiring into the core (`APPS`, `SCREENS`,
-`Kind`, `Services`, `ChatTools`) and the web (`apps.ts`, `right-panel.tsx`). `check-app.sh` also runs
+`Kind`, `Services`, `ChatTools`) and the web (`apps.ts`, `orbit-app-view.tsx`). `check-app.sh` also runs
 `cargo test -p tara-bookmarks`. Before pushing, run the full `scripts/check.sh` (or `bun run check`) as
 `AGENTS.md` requires.
 
@@ -74,7 +74,7 @@ When an app is not scaffolded with `new-app`, wire it by hand:
 5. `services/core/tests/apps.rs` and `services/core/tests/mcp.rs`: construct it in the shared `Services`, and
    add a refusal route to `nobody_and_bad_tokens_are_refused`.
 6. `apps/web/lib/orbit/apps.ts`: the `AppId` union, the icon import and `ORBIT_APPS`.
-7. `apps/web/components/panel/right-panel.tsx`: import the screen and add its branch before `ACTION_APPS`.
+7. `apps/web/components/panel/orbit-app-view.tsx`: add the screen with `lazyApp` and its branch before `ACTION_APPS`.
 
 ## Tara Factory (user-built apps)
 

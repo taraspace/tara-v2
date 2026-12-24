@@ -223,10 +223,10 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
         : null}
     </div>;
   }
-  return <span className="flex items-center gap-1.5">
+  return <span className="flex shrink-0 items-center gap-1.5">
     {writing ? <span role="status" className="text-xs text-muted-foreground">Writing…</span> : null}
     <Tooltip>
-      <TooltipTrigger render={<Button type="button" size="icon" variant="ghost" disabled={state === "opening"} aria-label="Speak your message" className="size-9 rounded-full" onClick={() => void start()} />}>
+      <TooltipTrigger render={<Button type="button" size="icon" variant="ghost" disabled={state === "opening"} aria-label="Speak your message" className="size-9 rounded-full text-muted-foreground hover:text-foreground" onClick={() => void start()} />}>
         {state === "opening" || writing ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Mic aria-hidden="true" />}
       </TooltipTrigger>
       <TooltipContent>

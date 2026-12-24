@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { ChevronRight, Maximize2, Pin } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import { ContextChart } from "@/components/chat/context-chart";
 import {
@@ -117,7 +117,7 @@ function pointDetail(point: ContextPoint) {
  * The Context panel for one session: what the next model call will carry (Now), how the context changed over time
  * (Over time), and the context tools: Compact now, Continue in a new chat and Keep turns (pin).
  */
-export function ContextPopover({ chatId }: { chatId: string }) {
+export const ContextPopover = memo(function ContextPopover({ chatId }: { chatId: string }) {
   const router = useRouter();
   const model = useWorkspaceStore((state) => state.model);
   const openChat = useWorkspaceStore((state) => state.open);
@@ -455,4 +455,4 @@ export function ContextPopover({ chatId }: { chatId: string }) {
 
     {dialog}
   </div>;
-}
+});
