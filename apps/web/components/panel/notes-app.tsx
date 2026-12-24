@@ -181,7 +181,7 @@ function OneNote({ id, bar, onText, onBack, onMade }: { id: string; bar: HTMLEle
     if (archived) onBack();
   });
   const dirty = draft !== null && (fresh ? !empty || draft.title.trim() !== "" : draft.title !== note?.title || draft.markdown !== note?.markdown);
-  useUnsavedWarning(dirty);
+  useUnsavedWarning(dirty, "notes");
 
   const photo = useRef<HTMLInputElement>(null);
   const addPicture = (file: File) => void act(async () => {

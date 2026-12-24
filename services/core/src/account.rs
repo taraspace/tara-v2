@@ -22,6 +22,7 @@ pub fn router(account: Account) -> Router {
     Router::new()
         .route("/v1/wallet", get(wallet))
         .route("/v1/usage", get(usage))
+        .route("/v1/usage/requests", get(requests))
         .route("/v1/keys", get(keys).post(add_key))
         .route("/v1/keys/{id}", delete(revoke_key))
         .route("/v1/gateway/keys", get(keys).post(add_gateway_key))
@@ -44,6 +45,47 @@ struct Window {
 async fn usage(State(a): State<Account>, headers: HeaderMap, Query(window): Query<Window>) -> Result<Json<Value>> {
     let user = a.auth.control_caller(&headers).await?;
     Ok(Json(usage_of(&a.db, user.id, window.days.unwrap_or(7)).await?))
+}
+
+#[derive(Deserialize)]
+struct Page {
+    before: Option<Uuid>,
+}
+
+/// The caller's own model requests, newest first, 50 at a time; `before` is the last id of the page above. What each
+/// took and cost, never what was asked or answered, nor a provider's own error text. Same callers as `usage`.
+async fn requests(State(a): State<Account>, headers: HeaderMap, Query(page): Query<Page>) -> Result<Json<Value>> {
+    let user = a.auth.control_caller(&headers).await?;
+    Ok(Json(requests_of(&a.db, user.id, page.before).await?))
+}
+
+pub async fn requests_of(db: &PgPool, account: Uuid, before: Option<Uuid>) -> Result<Value> {
+    const PAGE: usize = 50;
+    // One more than a page, to know whether there is another. `before` counts only if it is the caller's own.
+    let mut rows = sqlx::query(
+        "SELECT id, model, (SELECT r.kind FROM core.model_route r WHERE r.alias = model ORDER BY r.enabled DESC LIMIT 1) AS kind, source, status, status < 400 AND error IS NULL AS ok, latency_ms, input_tokens, output_tokens, cost,
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS at
+         FROM core.generation
+         WHERE account_id = $1 AND ($2::uuid IS NULL
+            OR (created_at, id) < (SELECT created_at, id FROM core.generation WHERE id = $2 AND account_id = $1))
+         ORDER BY created_at DESC, id DESC LIMIT $3",
+    )
+    .bind(account)
+    .bind(before)
+    .bind(PAGE as i64 + 1)
+    .fetch_all(db)
+    .await?;
+    let more = rows.len() > PAGE;
+    rows.truncate(PAGE);
+    Ok(json!({
+        "requests": rows.iter().map(|r| json!({
+            "id": r.get::<Uuid, _>("id"), "at": r.get::<String, _>("at"), "model": r.get::<String, _>("model"),
+            "kind": r.get::<Option<String>, _>("kind"), "source": r.get::<String, _>("source"), "status": r.get::<i32, _>("status"), "ok": r.get::<bool, _>("ok"),
+            "latency_ms": r.get::<i64, _>("latency_ms"), "input_tokens": r.get::<Option<i64>, _>("input_tokens"),
+            "output_tokens": r.get::<Option<i64>, _>("output_tokens"), "cost": r.get::<Option<i64>, _>("cost"),
+        })).collect::<Vec<_>>(),
+        "more": more,
+    }))
 }
 
 /// The same numbers for one account, also read by Tara's `get_usage` tool.
@@ -73,9 +115,10 @@ pub async fn usage_of(db: &PgPool, account: Uuid, days: i32) -> Result<Value> {
 
     let models = sqlx::query(
         "SELECT model, count(*) AS requests, coalesce(sum(input_tokens), 0)::bigint AS input,
-                coalesce(sum(output_tokens), 0)::bigint AS output, coalesce(sum(cost), 0)::bigint AS cost
+                coalesce(sum(output_tokens), 0)::bigint AS output, coalesce(sum(cost), 0)::bigint AS cost,
+                (SELECT r.kind FROM core.model_route r WHERE r.alias = model ORDER BY r.enabled DESC LIMIT 1) AS kind
          FROM core.generation WHERE account_id = $1 AND created_at > now() - make_interval(days => $2)
-         GROUP BY 1 ORDER BY cost DESC, requests DESC LIMIT 20",
+         GROUP BY 1 ORDER BY cost DESC, requests DESC LIMIT 50",
     )
     .bind(account)
     .bind(days)
@@ -103,7 +146,7 @@ pub async fn usage_of(db: &PgPool, account: Uuid, days: i32) -> Result<Value> {
             "day": r.get::<String, _>("day"), "requests": r.get::<i64, _>("requests"), "cost": r.get::<i64, _>("cost"),
         })).collect::<Vec<_>>(),
         "models": models.iter().map(|r| json!({
-            "model": r.get::<String, _>("model"), "requests": r.get::<i64, _>("requests"),
+            "model": r.get::<String, _>("model"), "kind": r.get::<Option<String>, _>("kind"), "requests": r.get::<i64, _>("requests"),
             "input_tokens": r.get::<i64, _>("input"), "output_tokens": r.get::<i64, _>("output"), "cost": r.get::<i64, _>("cost"),
         })).collect::<Vec<_>>(),
         "credit": { "added": credit.get::<i64, _>("added"), "spent": credit.get::<i64, _>("spent") },

@@ -15,7 +15,7 @@ type Outcome =
   | { audio: string }
   | { results: SearchAnswer["results"] };
 
-const LABELS = { chat: "Message", embedding: "Text", rerank: "Question", image: "", speech: "What to say", search: "Search for" };
+const LABELS: Partial<Record<ModelCard["kind"], string>> = { chat: "Message", embedding: "Text", rerank: "Question", image: "", speech: "What to say", search: "Search for" };
 
 /** A file's bytes as base64, which is how the image tools take pictures. */
 const base64 = (file: File) =>

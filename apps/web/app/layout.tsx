@@ -1,5 +1,5 @@
 import { ConfirmHost } from "@/components/confirm-host";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
 import { WebChatHost } from "@/components/chat-host";
@@ -54,6 +54,9 @@ export const metadata: Metadata = {
     },
   },
 };
+
+/** The page reaches under the notch and home bar, so the safe-area insets count; on Android it shrinks above the keyboard. */
+export const viewport: Viewport = { viewportFit: "cover", interactiveWidget: "resizes-content" };
 
 export default function RootLayout({
   children,

@@ -867,12 +867,19 @@ html[data-palette="newsprint"].light {
   --highlight-fg: #3D3218;
 }
 
+/* iPhones zoom the whole page into a box whose words are under 16px, and leave it zoomed. */
+@media (pointer: coarse) {
+  :is(input, textarea, select):is([class*="text-xs"], [class*="text-sm"], [class*="text-[1"]) { font-size: 16px; }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
   }
   body {
     @apply bg-background text-foreground;
+    /* A phone held sideways: clear of the notch. Anything `fixed` does this for itself. */
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   html {
     @apply font-sans;

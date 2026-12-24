@@ -60,7 +60,7 @@ function Boards({ bar }: { bar: HTMLElement | null }) {
         <div role="group" aria-label="Board" className="flex gap-1">
           {BOARDS.map((item) => <Button key={item.id} type="button" size="xs" variant={item.id === board ? "secondary" : "ghost"} aria-pressed={item.id === board} onClick={() => setBoard(item.id)}>{item.label}</Button>)}
         </div>
-        <select aria-label="Time" value={period} onChange={(change) => setPeriod(change.target.value as PeriodId)} className="h-7 rounded-lg border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <select aria-label="Time" value={period} onChange={(change) => setPeriod(change.target.value as PeriodId)} className="h-7 pointer-coarse:min-h-10 rounded-lg border border-input bg-background px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {PERIODS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select>
       </div>

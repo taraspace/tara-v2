@@ -2,7 +2,7 @@
 import type { ChatEffort, TaraChatOptions } from "./chat";
 import { TaraError } from "./index";
 
-export type ModelKind = "chat" | "embedding" | "rerank" | "image" | "speech" | "search";
+export type ModelKind = "chat" | "embedding" | "rerank" | "image" | "speech" | "transcribe" | "translate" | "document" | "segment" | "search";
 /** Dollars, as text: per million `unit`, or per one `unit`. */
 export type ModelPricing =
   | { per: "million"; unit: string; input_usd: string; output_usd: string }

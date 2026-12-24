@@ -18,7 +18,7 @@ fn account() -> Account {
 
 #[tokio::test]
 async fn usage_and_wallet_need_a_sign_in() {
-    for path in ["/v1/usage", "/v1/usage?days=30", "/v1/wallet"] {
+    for path in ["/v1/usage", "/v1/usage?days=30", "/v1/usage/requests", "/v1/wallet"] {
         let response = router(account()).oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
     }

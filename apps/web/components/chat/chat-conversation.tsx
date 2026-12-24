@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, FileText, Orbit, Square, X, Eye } from "lucide-react";
 
 import { GoogleButton } from "@/components/account/google-button";
@@ -9,7 +9,7 @@ import { PromptInput, PromptInputActions, PromptInputSubmit, PromptInputTextarea
 import { AttachMenu } from "@/components/chat/attach-menu";
 import { sendUpload, withUploads, wantsUpload, type Upload } from "@/lib/chat/attachments";
 import { isPicture, readTextFiles, withFiles, type TextFile } from "@/lib/chat/files";
-import { ChatHeaderActions } from "@/components/chat/chat-header-actions";
+import { ChatHeaderActions, CopyConversation } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
 import { VoiceButton } from "@/components/chat/voice-button";
@@ -238,6 +238,9 @@ ${said.text}` : said.text));
     if (reply.trim()) read(reply, undefined, (problem) => queueMicrotask(() => setPictureProblem(problem)));
   }, [chat, working, recording, readAloud]);
 
+  const title = chat?.title ?? "";
+  const messages = chat?.messages;
+  const copyInContext = useMemo(() => messages?.length ? <CopyConversation named title={title} messages={messages} /> : null, [title, messages]);
   const header = <header className="@container relative flex h-12 shrink-0 items-center gap-1.5 px-3 sm:px-4">
     {guest ? <TaraLogo markClassName="size-6" className="shrink-0 [&>span]:hidden @md:[&>span]:inline" /> : <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 [&_svg]:size-3.5 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
       <SidebarMark />
@@ -249,7 +252,7 @@ ${said.text}` : said.text));
       <Button type="button" variant="outline" className="h-9 rounded-full px-4" onClick={() => setLoginOpen(true)}>Sign in</Button>
       <Button type="button" variant="accent" className="h-9 rounded-full px-4" onClick={() => setLoginOpen(true)}>Sign up</Button>
     </div> : <div className="ml-auto flex shrink-0 items-center gap-0.5">
-      {chat ? <ContextPopover chatId={chat.id} /> : null}
+      {chat ? <ContextPopover chatId={chat.id} actions={copyInContext} /> : null}
       {chat ? <ChatHeaderActions title={chat.title} messages={chat.messages} /> : null}
       {/* Desktop opens Orbit from the always-present rail; small screens have no rail, so the planet lives here. */}
       <span className="lg:hidden"><AppsButton onOpen={openApps} /></span>
@@ -261,7 +264,7 @@ ${said.text}` : said.text));
     : unsent ?? error ?? (last?.status === "failed" ? last.error ?? "Tara could not answer. Try again." : undefined);
   // Signing in brings them back with what they had typed.
   const next = input.trim() ? `/chat?prompt=${encodeURIComponent(input.trim())}` : "/chat";
-  const disclaimer = <p className="mt-1 truncate text-center text-[11px] leading-4 text-muted-foreground" title={guest ? undefined : "Replies use your credit and keep running in the background."}>{guest ? null : "Uses credit · "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
+  const disclaimer = <p className="mt-1 truncate text-center text-xs leading-4 text-muted-foreground" title={guest ? undefined : "Replies use your credit and keep running in the background."}>{guest ? null : "Uses credit · "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
   const composerInput = <>
     {query !== undefined ? <MentionMenu found={found} loading={!projects} onPick={pick} /> : null}
     <PromptInput data-composer className="rounded-3xl border-border/70 bg-card/85 p-2 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}

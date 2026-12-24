@@ -9,7 +9,7 @@ type MarketingPageShellProps = {
 
 export function MarketingPageShell({ children }: MarketingPageShellProps) {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-dvh bg-background text-foreground">
       <MarketingNav />
       <main className="mx-auto max-w-[1200px] px-5 py-16 sm:px-8 sm:py-24 lg:px-10">
         {children}

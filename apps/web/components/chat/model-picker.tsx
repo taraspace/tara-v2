@@ -182,7 +182,7 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
       onClick={() => (open ? close() : show())}
       onKeyDown={(event) => { if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); show(); } }}
       title={model}
-      className="flex h-9 max-w-full items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground sm:max-w-60"
+      className="flex h-9 pointer-coarse:h-10 max-w-full items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground sm:max-w-60"
     >
       <span className="truncate">{model ?? (loading ? "Loading…" : "No model")}</span>
       <ChevronDown className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />

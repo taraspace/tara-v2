@@ -1,9 +1,9 @@
 # Orbit and artifacts
 
 **Orbit** is the panel beside the chat (`apps/web/components/panel/`, state in `stores/panel-store.ts`): open apps
-in a rail down its side on wide screens; on small ones a sheet from the bottom with a switcher in its top bar (three-quarter height on
+in a rail down its side on wide screens; on small ones a sheet from the bottom with a labelled bar under it (`PhoneBar`: Chat, All apps, then the open apps; hidden while the keyboard is up) (three-quarter height on
 All apps, the whole screen with an app open). On phones the way in is the labelled Apps button in the chat header
-(signed out too), which always opens All apps; inside an app the sheet's top bar has "All apps" back and a separate close. Call it Orbit in anything people read. Pictures, Paint, Notes, Unkernel Linux and Settings work signed out; Artifacts and Bag need an
+(signed out too), which always opens All apps; inside an app the header always names the app, and the bar at the bottom goes back or switches. On screen the words are "Apps" and "All apps", because people did not know what Orbit was (2026-12-25); Orbit stays the name in code and these notes. Pictures, Paint, Notes, Unkernel Linux and Settings work signed out; Artifacts and Bag need an
 account. Open apps stay mounted. Home is a Dock of the apps a person keeps (right-click or the pin to change it), an All apps tile that shows every app by group, and search on `/`. A new app is one entry in `lib/orbit/apps.ts` (with its group) and one component. Where Orbit is
 going is in `docs/orbit.md`.
 
@@ -38,3 +38,11 @@ icons and flags, animated press moves and sounds; the prebuilt bundle and its li
 - **Orbit's tabs by keyboard**: one Tab stop, left and right arrows show the next app, Delete closes the one the keyboard is
   on. A tab list may hold only tabs, so the × is for the pointer alone; anything new in that row goes outside the list.
   Each panel starts with a hidden `h2` naming the app, so an app's own headings start at `h3`.
+
+**Opening apps fast:** each app is its own download. `preloadApp` (`orbit-app-view.tsx`) fetches it as the finger goes down, and the Dock's and open apps' while All apps is on screen (not with data saver on). It does not use `React.lazy`, which holds its waiting screen for 300 ms even when the code is there: opening took about 316 ms and now takes about 18 (production build, simulated 4G, 2026-12-25). Until the code is there the app's icon and "Opening NAME" show.
+
+**Closing apps:** All apps starts with the open ones as cards (`open-apps.tsx`): tap to go back, × or a sideways swipe to close, Close all. Wide screens close from the tabs or rail. Every way of closing asks first if the app has unsaved work (`hasUnsaved`, set by `useUnsavedWarning(unsaved, app)`; Images and Notes use it).
+
+**What Tara made, on a phone:** nothing opens by itself on a small screen (`reveal` in `panel-store.ts`), so the reply has a card to tap (`OpenCard` in `thread.tsx`, `lib/orbit/opens.ts`), from `opens` on the saved message (`docs/areas/chat.md`). A card never repeats an order to draw. Gap: not tried on a real phone; on iPhones the keyboard may cover the bar.
+
+**Models** (`models-app.tsx`, `models-usage.tsx`): three views. Models is the catalogue by kind (`KINDS`, `GROUPS` in `lib/models.ts`), a row opens the model with its price, Try and API example. Usage reads `GET /v1/usage` and groups the models by what they are for, each group with its total (`usageByGroup`; the core sends each model's `kind`, retired ones too), Requests reads `GET /v1/usage/requests` (newest first, 50 at a time, `before` = last id; session or Taraspace key; never the content nor a provider's error text). A new kind of model needs a line in `KINDS`; without one it shows last under its raw name. Both addresses are rewrites in `next.config.ts`. Gaps: the CLI and desktop have no request log; it cannot be filtered or say which API key made a call; Usage lists the 50 costliest models.

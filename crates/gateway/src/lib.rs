@@ -237,6 +237,9 @@ impl Gateway {
                 Api::Meta => "Meta",
                 Api::Searxng => "Tara",
                 _ if route.provider == nexus::PROVIDER => nexus::MAKER,
+                // These name a model without saying whose it is.
+                _ if matches!(route.provider.as_str(), "gemini" | "google") => "Google",
+                _ if route.provider == "sarvam" => "Sarvam AI",
                 _ => config::maker(&route.upstream_model),
             };
             let mut model = json!({"id": alias, "object": "model", "created": 0, "owned_by": maker,

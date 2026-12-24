@@ -1,14 +1,31 @@
 /** A signed-in person's own credit and use, on the core. Amounts are whole units: 1,000 is $1. */
 import { TaraError } from "./index";
+import type { ModelKind } from "./models";
 
 export type Balance = { paid: number; free: number; free_limit: number; free_resets_in: number | null };
 export type Usage = {
   days: number;
   ai: { requests: number; failed: number; input_tokens: number; output_tokens: number; reasoning_tokens: number; cost: number };
   daily: { day: string; requests: number; cost: number }[];
-  models: { model: string; requests: number; input_tokens: number; output_tokens: number; cost: number }[];
+  /** The costliest 50. `kind` is what the model does (chat, image, speech…), null if its route is gone. */
+  models: { model: string; kind?: ModelKind | null; requests: number; input_tokens: number; output_tokens: number; cost: number }[];
   /** Credit that came in and went out over the same days. */
   credit: { added: number; spent: number };
+};
+
+/** One model call: what it took and cost, never what was asked. `source` is how it came in; `cost` is null when it was not charged. */
+export type UsageRequest = {
+  id: string;
+  at: string;
+  model: string;
+  kind: ModelKind | null;
+  source: string;
+  status: number;
+  ok: boolean;
+  latency_ms: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost: number | null;
 };
 
 /** Credit every member may claim once. `credit_ends_at` is when what is left of it is taken back; null keeps it. */
@@ -50,6 +67,8 @@ export function createTaraAccount({ baseUrl, token, fetch: send = (input, init) 
     wallet: () => get<Balance>("/v1/wallet"),
     /** `days` is 1 to 90; the server keeps it in range. */
     usage: (days = 7) => get<Usage>(`/v1/usage?days=${encodeURIComponent(String(days))}`),
+    /** Newest first, 50 at a time; `before` is the last id already shown. */
+    requests: (before?: string) => get<{ requests: UsageRequest[]; more: boolean }>(`/v1/usage/requests${before ? `?before=${encodeURIComponent(before)}` : ""}`),
     /** Open promotions, and claimed ones whose credit has not ended. Signed-in session only. */
     promotions: async () => (await get<{ promotions: Promotion[] }>("/v1/promotions")).promotions,
     /** Claims once; a second claim adds nothing (`claimed: false`). */

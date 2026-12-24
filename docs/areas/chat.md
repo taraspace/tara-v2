@@ -73,3 +73,5 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   `inert`. The focus outline is `ring-ring` / `outline-ring` at full strength: `tokens.css` keeps its lightness within
   what can be seen on light and dark pages for any accent, so never fade it (`/50`). Text is never fainter than
   `text-muted-foreground`. Gaps: not tried with a real screen reader or on phones; the Fellows list is still two stops a row.
+
+**`opens` on a saved message** (`opened` in `crates/chat/src/store.rs`): what the reply's successful calls would open in an app, worked out when the chat is read by the same `Tools::show` that opens it live. Closing is left out and each thing is listed once. Nothing is stored, so old chats have it too.

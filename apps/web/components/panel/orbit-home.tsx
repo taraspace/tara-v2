@@ -9,6 +9,7 @@ import { ChevronLeft, Orbit, Lock, Pin, PinOff, Search, Sparkles } from "lucide-
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
+import { OpenApps } from "@/components/panel/open-apps";
 import { APP_GROUPS, APP_IDS, DOCK_MAX, ORBIT_APPS, searchApps, type AppId } from "@/lib/orbit/apps";
 import { setOrbitPrefs, useOrbitPrefs } from "@/lib/orbit/prefs";
 import { usePanelStore } from "@/stores/panel-store";
@@ -25,7 +26,7 @@ const SEARCH_KEY = "/";
 const typingSomewhere = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
-type HomeProps = { guest: boolean; unseen: boolean; tabs: AppId[]; onLaunch: (app: AppId) => void; onText: (text: string) => void; bar: HTMLElement | null };
+type HomeProps = { guest: boolean; unseen: boolean; tabs: AppId[]; onLaunch: (app: AppId) => void; onText: (text: string) => void; onClose: (app: AppId) => void; onCloseAll: () => void; bar: HTMLElement | null };
 
 /** Starter prompts a person can tap to try Tara: they land in the message box. */
 const TRY_PROMPTS = [
@@ -57,7 +58,7 @@ function ForYou({ unseen, tabs, onLaunch, onText }: { guest: boolean; unseen: bo
  * Search first: a search bar at the top, then the apps that are open and a short list of suggestions.
  * Typing filters every app; Enter opens the first match, or asks Tara when nothing matches.
  */
-function SearchHome({ guest, unseen, tabs, onLaunch, onText, onShowAll }: { guest: boolean; unseen: boolean; tabs: AppId[]; onLaunch: (app: AppId) => void; onText: (text: string) => void; onShowAll: () => void }) {
+function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll, onShowAll }: Omit<HomeProps, "bar"> & { onShowAll: () => void }) {
   const prefs = useOrbitPrefs();
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
@@ -90,7 +91,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onShowAll }: { gues
     onLaunch(app);
   };
 
-  const openApps = tabs.length ? tabs.slice(0, 8) : pinned.slice(0, 4);
+  const openApps = tabs.length ? tabs : pinned.slice(0, 4);
   const suggested = [...pinned, ...APP_IDS].filter((app, index, list) => list.indexOf(app) === index && !openApps.includes(app)).slice(0, 6);
 
   return <div className="space-y-6">
@@ -138,8 +139,8 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onShowAll }: { gues
         </span>
       </button>
     </> : <>
-      <section aria-label={tabs.length ? "Open now" : "Your apps"} className="space-y-3">
-        <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">{tabs.length ? "Open now" : "Your apps"}</h3><span className="text-xs text-muted-foreground">{tabs.length ? "Tap to go back to one" : "Tap to open"}</span></div>
+      {tabs.length ? <OpenApps tabs={tabs} onLaunch={onLaunch} onClose={onClose} onCloseAll={onCloseAll} /> : <section aria-label="Your apps" className="space-y-3">
+        <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">Your apps</h3><span className="text-xs text-muted-foreground">Tap to open</span></div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
           {openApps.map((app) => {
             const { name, icon: Icon } = ORBIT_APPS[app];
@@ -150,7 +151,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onShowAll }: { gues
             </button>;
           })}
         </div>
-      </section>
+      </section>}
 
       <section aria-label="Suggested" className="space-y-2">
         <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">Suggested</h3><span className="text-xs text-muted-foreground">Apps to try</span></div>
@@ -158,7 +159,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onShowAll }: { gues
           {suggested.map((app) => {
             const { name, note, icon: Icon } = ORBIT_APPS[app];
             return <li key={app}>
-              <button type="button" onClick={() => onLaunch(app)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" data-app={app} onClick={() => onLaunch(app)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring">
                 <span className="grid size-9 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground"><Icon className="size-4" strokeWidth={1.75} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-foreground">{name}</span>
@@ -182,7 +183,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onShowAll }: { gues
  * Orbit's start screen, like a Mac: a Dock of the apps the person keeps, every other app one tile away in All apps,
  * grouped, and search on one key. Nothing is folded away and nothing is a wall of icons.
  */
-export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, bar }: HomeProps) {
+export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll, bar }: HomeProps) {
   // Opened from the phone's Apps button: start on All apps, and only this once.
   const [view, setView] = useState<"dock" | "all">(() => (usePanelStore.getState().startAll ? "all" : "dock"));
   useEffect(() => { if (usePanelStore.getState().startAll) usePanelStore.setState({ startAll: false }); }, []);
@@ -215,17 +216,19 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, bar }: HomePr
   const prefs = useOrbitPrefs();
   const allTick = usePanelStore((state) => state.allTick);
   const homeTick = usePanelStore((state) => state.homeTick);
-  const ticked = useRef(false);
-  const homed = useRef(false);
+  const ticked = useRef(allTick);
+  const homed = useRef(homeTick);
   // The Orbit button (and rail home) ask for the All apps grid outright, not the Dock.
   useEffect(() => {
-    if (!ticked.current) { ticked.current = true; return; }
+    if (ticked.current === allTick) return;
+    ticked.current = allTick;
     usePanelStore.setState({ startAll: false });
     setView("all");
   }, [allTick]);
   // The rail's Home button always lands on the Dock (For you), even from All apps.
   useEffect(() => {
-    if (!homed.current) { homed.current = true; return; }
+    if (homed.current === homeTick) return;
+    homed.current = homeTick;
     setView("dock");
   }, [homeTick]);
   const named = prefs.names === "shown";
@@ -257,7 +260,7 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, bar }: HomePr
     const full = !kept && pinned.length >= DOCK_MAX;
     // A right-click, or a long press on a phone, pins and unpins, as on a Mac.
     const onContextMenu = pinnable ? (event: MouseEvent) => { event.preventDefault(); if (!press.current && !full) togglePin(app); } : undefined;
-    return <li key={app} className="group relative flex justify-center">
+    return <li key={app} data-app={app} className="group relative flex justify-center">
       <button type="button" title={named ? note : name} onContextMenu={onContextMenu} onPointerDown={startPress} onPointerMove={movePress} onPointerUp={endPress} onPointerLeave={endPress} onPointerCancel={endPress} aria-label={`${name}${isLocked ? ", needs an account" : ""}${fresh ? ", something new" : ""}`} onClick={() => {
         if (press.current?.fired) { press.current = null; return; }
         if (!editing) onLaunch(app);
@@ -317,8 +320,10 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, bar }: HomePr
     {searchButton}
     <ScrollArea className="flex-1">
       <div className={`mx-auto w-full space-y-6 p-4 pt-6 ${searchFirst && view === "dock" ? "max-w-2xl sm:p-6" : "max-w-md"}`}>
+        {/* Wide screens have the open apps, each with its ×, in the tabs or the rail. */}
+        {view === "all" || !searchFirst ? <OpenApps tabs={tabs} onLaunch={onLaunch} onClose={onClose} onCloseAll={onCloseAll} className="lg:hidden" /> : null}
         {view === "dock" ? (searchFirst
-          ? <SearchHome guest={guest} unseen={unseen} tabs={tabs} onLaunch={onLaunch} onText={onText} onShowAll={() => setView("all")} />
+          ? <SearchHome guest={guest} unseen={unseen} tabs={tabs} onLaunch={onLaunch} onText={onText} onClose={onClose} onCloseAll={onCloseAll} onShowAll={() => setView("all")} />
           : <>
           <ForYou guest={guest} unseen={unseen} tabs={tabs} onLaunch={onLaunch} onText={onText} />
           <section aria-label="Dock">

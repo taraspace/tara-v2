@@ -54,7 +54,7 @@ function Contents() {
             <dd className="mt-1 text-lg font-medium tabular-nums">{units === undefined ? "—" : dollars(units)}</dd>
           </div>)}
         </dl>
-        <Button variant="link" size="xs" className="px-0" nativeButton={false} render={<Link href="/settings/usage" />}>Usage in Settings</Button>
+        <Button variant="link" size="xs" className="px-0 pointer-coarse:min-h-10" nativeButton={false} render={<Link href="/settings/usage" />}>Usage in Settings</Button>
       </section>
       <BuyCredit />
       {promotions.length ? <section aria-label="Offers" className="space-y-2">

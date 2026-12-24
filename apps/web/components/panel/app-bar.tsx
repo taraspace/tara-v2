@@ -70,7 +70,8 @@ export function AppBar<T extends string>({ slot, crumbs, views, menu, children }
   // With the horizontal tabs layout the tab already names the app, so the root screen's single crumb (the app's
   // own name) is left out; sub-page paths and any other root label still show.
   const rootOnly = tabs && crumbs?.length === 1 && crumbs[0].label === appName;
-  const here = rootOnly ? undefined : crumbs?.at(-1);
+  // On small screens there is no tab to read: the header always says which app this is.
+  const here = rootOnly && wide ? undefined : crumbs?.at(-1) ?? (!wide && appName ? { label: appName } : undefined);
   const before = rootOnly ? undefined : crumbs?.at(-2);
   // On wide screens with the tabs layout, an app at its root with only a menu has nothing for the header row to
   // show (the name is in the tab): the row collapses rather than staying as a bare strip.

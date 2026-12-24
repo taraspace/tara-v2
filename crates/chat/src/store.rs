@@ -1420,6 +1420,25 @@ pub fn unanswered(messages: &[Value]) -> Vec<Call> {
 /// their answers are big, and the chat never needs them.
 const ARTIFACT_WRITES: [&str; 3] = ["create_artifact", "edit_artifact", "create_artifact_file"];
 
+/// What an assistant message's calls would open on a wide screen, so a phone, where nothing opens by itself, can link to
+/// it. `answer` gives a call's result, only if the call went well.
+fn opened<'a>(calls: &[&Value], answer: impl Fn(&str) -> Option<&'a str>, show: impl Fn(&str, &Value, &Value) -> Option<Value>) -> Vec<Value> {
+    let mut opens: Vec<Value> = Vec::new();
+    for call in calls {
+        let (Some(id), Some(name)) = (call["id"].as_str(), call["function"]["name"].as_str()) else {
+            continue;
+        };
+        let Some(answer) = answer(id) else { continue };
+        let read = |text: &str| serde_json::from_str::<Value>(text).unwrap_or_default();
+        let arguments = read(call["function"]["arguments"].as_str().unwrap_or("{}"));
+        let Some(shown) = show(name, &arguments, &read(answer)) else { continue };
+        if shown["action"] != "close" && !opens.contains(&shown) {
+            opens.push(shown);
+        }
+    }
+    opens
+}
+
 /// What an assistant message's artifact tool calls made or changed, read from the calls'
 /// answers in the same turn. Answers that are not a saved artifact (failures, reads) are skipped.
 fn made_artifacts(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
@@ -1573,7 +1592,8 @@ fn shown_call(call: &Value, result: Option<&str>, run: Option<&sqlx::postgres::P
 
 /// One chat as a screen shows it: what was said and reasoned, what each tool was given and gave back, how each
 /// model call ended, and which replies are still coming.
-pub async fn read(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
+/// `show` says what a screen opens for a call that went well (`Tools::show`).
+pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &Value, &Value) -> Option<Value>) -> Result<Value> {
     // One snapshot, so a reply never reads as done while its last message is still missing.
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -1661,6 +1681,14 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
                 let made = made_artifacts(&bodies, &turn, &calls);
                 if !made.is_empty() {
                     message["artifacts"] = Value::Array(made);
+                }
+                let went_well = |id: &str| {
+                    runs.get(&(turn, id.to_owned()))
+                        .is_some_and(|run| run.get::<Option<bool>, _>("ok") == Some(true))
+                };
+                let opens = opened(&calls, |id| results.get(&(turn, id)).copied().filter(|_| went_well(id)), &show);
+                if !opens.is_empty() {
+                    message["opens"] = Value::Array(opens);
                 }
                 let pictures = made_pictures(&bodies, &turn, &calls);
                 if !pictures.is_empty() {
@@ -1991,6 +2019,30 @@ mod tests {
     }
 
     #[test]
+    fn a_reply_links_to_what_its_calls_opened() {
+        let call = |id: &str, name: &str| json!({"id": id, "function": {"name": name, "arguments": r#"{"name":"poster"}"#}});
+        let calls = [
+            call("c1", "create_design"),
+            call("c2", "edit_design"),
+            call("c3", "create_design"),
+            call("c4", "close_app"),
+            call("c5", "read_note"),
+        ];
+        let calls: Vec<&Value> = calls.iter().collect();
+        // c3 failed, so it has no answer here; c2 opens what c1 did; closing and reading open nothing.
+        let opens = opened(
+            &calls,
+            |id| (id != "c3").then_some("{}"),
+            |name, arguments, _| match name {
+                "create_design" | "edit_design" => Some(json!({"app": "images", "id": arguments["name"]})),
+                "close_app" => Some(json!({"app": "images", "id": "", "action": "close"})),
+                _ => None,
+            },
+        );
+        assert_eq!(opens, vec![json!({"app": "images", "id": "poster"})]);
+    }
+
+    #[test]
     fn edited_pictures_come_from_their_calls_answers() {
         let (turn, file) = (Uuid::new_v4(), Uuid::new_v4().to_string());
         let call = |id: &str, name: &str| json!({"id": id, "type": "function", "function": {"name": name, "arguments": "{}"}});
@@ -2157,7 +2209,7 @@ mod tests {
         let second = post_fellow_update(&db, account, run).await.unwrap();
         assert!(second.is_none(), "a retry does not post the same run twice");
 
-        let view = read(&db, account, fellow).await.unwrap();
+        let view = read(&db, account, fellow, |_, _, _| None).await.unwrap();
         let messages = view["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0]["text"], "Run 3: one short update.");
