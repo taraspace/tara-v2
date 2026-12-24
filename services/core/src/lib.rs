@@ -9,6 +9,7 @@ pub mod chat_tools;
 pub mod code_env_routes;
 pub mod crowd_routes;
 pub mod deployment_routes;
+mod drafts;
 pub mod factory_routes;
 pub mod image_routes;
 pub mod mcp;

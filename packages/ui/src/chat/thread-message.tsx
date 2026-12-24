@@ -30,7 +30,7 @@ const TARA_NOTE = /\n*\(@[^\n]* is the code project "[^\n]*" projectId [\w-]+: w
 
 export function Bubble({ role, text, images, isStreaming, look }: { role: "user" | "assistant"; text: string; images?: string[]; isStreaming?: boolean; look: ThreadStyle }) {
   const size = TEXT_SIZE[look.textSize];
-  const { pictureSrc } = useChatHost();
+  const { pictureSrc, openPicture } = useChatHost();
   // No entrance animation on saved bubbles: it would replay for the whole history on every reload.
   // New sends appear through the optimistic update; streaming has its own caret.
   const words = text ? <Message from={role} className={role === "assistant" || isStreaming ? "justify-start" : "justify-end"}>
@@ -42,9 +42,12 @@ export function Bubble({ role, text, images, isStreaming, look }: { role: "user"
   if (!images?.length) return words;
   return <div className="flex flex-col items-end gap-2">
     <ul className="flex flex-wrap justify-end gap-2" aria-label="Pictures">
-      {images.map((image, at) => <li key={at}>
-        <img src={pictureSrc(image)} alt={`Picture ${at + 1}`} className="max-h-56 max-w-56 rounded-xl border border-border object-contain" />
-      </li>)}
+      {images.map((image, at) => {
+        const picture = <img src={pictureSrc(image)} alt={`Picture ${at + 1}`} className="max-h-56 max-w-56 rounded-xl border border-border object-contain" />;
+        return <li key={at}>{openPicture
+          ? <button type="button" aria-label={`Open picture ${at + 1}`} onClick={() => openPicture(image)} className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">{picture}</button>
+          : picture}</li>;
+      })}
     </ul>
     {words}
   </div>;

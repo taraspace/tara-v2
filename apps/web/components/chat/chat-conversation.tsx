@@ -398,7 +398,7 @@ ${said.text}` : said.text));
                 {message.role === "assistant" && message.pictures?.map((picture) => <EditedPicture
                   key={picture.id}
                   picture={picture}
-                  onOpen={() => { showPicture(picture); setPanelOpen(true, isWide()); }}
+                  onOpen={(source) => { showPicture(source); setPanelOpen(true, isWide()); }}
                 />)}
                 {message.role === "user" && turn?.status === "queued" && chat.turns.some((other) => other !== turn && isOpen(other.status) && other.created_at <= turn.created_at)
                   ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}

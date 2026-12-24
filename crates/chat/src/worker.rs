@@ -216,6 +216,9 @@ async fn hold(chat: &Chat, claimed: &Claimed) -> Outcome {
     }
 }
 
+/// Said once to a reply that would end with a picture only Tara can see.
+const DRAFT_LEFT: &str = "[Automatic note, not from the person: the picture you edited is still a draft. It is not saved and they cannot see it. If it is ready, call finish_picture with draft \"{draft}\" now, then answer in one short line. If it is not ready, say plainly that there is no finished picture yet and what you need.]";
+
 async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
     let account = sqlx::query("SELECT role, active FROM core.account WHERE id = $1")
         .bind(claimed.account)
@@ -237,6 +240,15 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
             continue;
         }
         if messages.last().is_some_and(|m| m["role"] == "assistant") {
+            if let Some(draft) = store::draft_left(&messages) {
+                // Named here: a long reply no longer sees the step that named it.
+                let note =
+                    json!({"role": "user", "content": DRAFT_LEFT.replace("{draft}", &draft), "tara_auto": store::DRAFT_NOTE, "tara_once": store::DRAFT_NOTE});
+                if !claimed.save_once(&chat.db, store::DRAFT_NOTE, &note).await? {
+                    return Ok(Outcome::Lost);
+                }
+                continue;
+            }
             return Ok(Outcome::Done);
         }
         // Genius: a helper past its step limit is stopped by the core, and may be replaced.
