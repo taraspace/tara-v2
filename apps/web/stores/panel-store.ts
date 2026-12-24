@@ -20,6 +20,9 @@ const ATTACHED_KEY = "tara:v2:attached";
 export type ChatPictureSource = { blob: Blob } | { url: string } | { space: string; id: string };
 
 /** `tabs`, `active`, `artifact`, `space`, `thread`, `item` and `note` are the view of the session being looked at. */
+/** An app's note about what is open, sent with the next message while that app is the one shown. */
+export type ScreenNote = { app: AppId; note: string; label: string };
+
 export type PanelState = OrbitView & {
   open: boolean;
   /** Whether `open` has been read from what was saved. Until then Orbit only holds its place. */
@@ -96,9 +99,9 @@ export type PanelState = OrbitView & {
   /** Set by the Images editor while a live design is open: what Tara should see with the next message (never saved). */
   designLive: (() => Promise<{ picture: Picture | null; note: string }>) | null;
   setDesignLive: (live: (() => Promise<{ picture: Picture | null; note: string }>) | null) => void;
-  /** What Spaces has open: the note that goes with the next message, and its short name for the person (never saved). */
-  screen: { note: string; label: string } | null;
-  setScreen: (screen: { note: string; label: string } | null) => void;
+  /** What the shown app has open: the note that goes with the next message, and its short name for the person (never saved). */
+  screen: ScreenNote | null;
+  setScreen: (screen: ScreenNote | null) => void;
   /** Tara changed something in this app: its tab appears without taking over what is shown. */
   appChanged: (app: AppId) => void;
   /** Tara's action says to open this. A narrow screen is not covered: the app is ready when Orbit is opened. */
@@ -323,7 +326,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
             set({ secretAsk: { name, kind: kind ?? "api_key" } });
           }
           // The calendar, the leaderboard, the arcade, on-device AI and Gather's queue have no one thing to select; any other change that names nothing shows nothing.
-          else if (!action && app !== "calendar" && app !== "leaderboard" && app !== "gather" && app !== "secrets" && app !== "markets" && app !== "projects" && app !== "arcade" && app !== "local-ai" && app !== "images") return;
+          else if (!action && app !== "calendar" && app !== "leaderboard" && app !== "gather" && app !== "secrets" && app !== "markets" && app !== "projects" && app !== "tipitaka" && app !== "arcade" && app !== "local-ai" && app !== "images") return;
         }
         get().launch(app);
         if (wide) set({ open: true });

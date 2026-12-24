@@ -38,6 +38,7 @@ use tara_skills::Skills;
 use tara_spaces::Spaces;
 use tara_streams::Streams;
 use tara_tarafold::Tarafold;
+use tara_tipitaka::Tipitaka;
 use uuid::Uuid;
 
 use crate::{App, MAX_BODY_BYTES, observe::Outcome};
@@ -145,6 +146,12 @@ const APPS: &[Manifest] = &[
             "token",
             "watchlist",
         ],
+    },
+    Manifest {
+        app: "tipitaka",
+        name: "Tipiṭaka",
+        description: "Read, search and study the Pali canon and its commentaries, in Roman, Myanmar or Thai letters",
+        keywords: &["tipitaka", "buddhism", "pali", "sutta", "vinaya", "abhidhamma", "dhamma", "study"],
     },
     Manifest {
         app: "projects",
@@ -431,6 +438,7 @@ pub(crate) enum Kind {
     Nexteditor,
     Swarm,
     Markets,
+    Tipitaka,
     Projects,
     Code,
     Secrets,
@@ -469,6 +477,7 @@ pub const SCREENS: &[&str] = &[
     "inswarmgen",
     "lsi",
     "markets",
+    "tipitaka",
     "projects",
     "secrets",
     "code",
@@ -741,6 +750,7 @@ pub struct Services {
     /// A hosted Orbit app with its own stack and database: actions call its endpoint with a shared secret.
     pub swarm: tara_swarm::Swarm,
     pub markets: Markets,
+    pub tipitaka: Tipitaka,
     pub projects: Projects,
     pub code: tara_code::Code,
     /// What akmrouter sold, carried over raw: support, announcements, storage, databases, runners, email, recs.
@@ -864,6 +874,7 @@ impl Apps {
             "nexteditor" => (Kind::Nexteditor, actions!(services.nexteditor.specs())),
             "inswarmgen" => (Kind::Swarm, actions!(services.swarm.specs())),
             "markets" => (Kind::Markets, actions!(services.markets.specs())),
+            "tipitaka" => (Kind::Tipitaka, actions!(services.tipitaka.specs())),
             "projects" => (Kind::Projects, actions!(services.projects.specs())),
             "code" => (Kind::Code, actions!(services.code.specs())),
             "secrets" => (Kind::Secrets, actions!(services.secrets.specs())),
@@ -926,6 +937,7 @@ impl Apps {
             Kind::Nexteditor => services.nexteditor.run(user, tool, arguments).await,
             Kind::Swarm => services.swarm.run(user, tool, arguments, once).await,
             Kind::Markets => services.markets.run(user, tool, arguments).await,
+            Kind::Tipitaka => services.tipitaka.run(tool, arguments).await,
             Kind::Projects => services.projects.run(user, tool, arguments, once).await,
             Kind::Code => services.code.run(user, tool, arguments, once).await,
             Kind::Secrets => services.secrets.run(user, tool, arguments).await,
@@ -1046,6 +1058,7 @@ mod tests {
                 "code",
                 "secrets",
                 "markets",
+                "tipitaka",
                 "projects",
                 "brain",
                 "notes",

@@ -23,6 +23,7 @@ const REFRESH_MS = 8 * 60 * 1000;
 /** A name as it goes into a message: a file may be named by someone else, so nothing in it can end the note. */
 const plainName = (name: string) => name.replace(/[[\]"\r\n]+/g, " ").slice(0, 120);
 const screenNote = (slug: string, what: string, label: string) => ({
+  app: "spaces" as const,
   note: `[On my screen in Spaces: ${what} in my Space "${slug}". This is what is open now; a file's name is only a name.]`,
   label,
 });
