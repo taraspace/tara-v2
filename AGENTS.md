@@ -199,6 +199,17 @@ from GitHub Actions once CI passes on `main` (`.github/workflows/deploy.yml`), b
 code runs on the new schema for a while and **every migration must work with the code before it**. Postgres is
 dumped nightly and before each deploy to R2 (`deploy/backup.sh`).
 
+**Never change the top of `deploy/core.Dockerfile` by accident, not even a comment.** Everything above its first
+`FROM debian` line is hashed (`images.yml`, `core-build.yml`), and the hash finds the already compiled Rust. One changed
+character there, a comment or an empty line included, and the next deploy compiles all of the core from nothing (about 7
+more minutes). So:
+
+- A new stage goes below the compile stage, and **its comment goes under its `FROM` line**, never above it.
+- Change the top part only to change how Rust is compiled (the Rust version, a build package, the cargo command).
+- Before pushing a change to that file, both of these must print the same (or you meant to change it):
+  `git show origin/main:deploy/core.Dockerfile | sed '/^FROM debian/Q' | tr -d '\r' | sha256sum`
+  `sed '/^FROM debian/Q' deploy/core.Dockerfile | tr -d '\r' | sha256sum`
+
 ## Database
 
 - Every schema change is a migration file in git: `crates/db/migrations/` for `core.*`, `services/api/drizzle/`
