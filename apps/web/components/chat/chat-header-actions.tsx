@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { Check, Copy, SquarePen } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { Button } from "@tara/ui/ui/button";
 import { toMarkdown, type ExportMessage } from "@/lib/chat/conversation-io";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 /** Per-chat tools: copy the conversation, export it as Markdown, or start over. */
-export function ChatHeaderActions({
+export const ChatHeaderActions = memo(function ChatHeaderActions({
   title,
   messages,
 }: {
@@ -45,4 +45,4 @@ export function ChatHeaderActions({
       <SquarePen aria-hidden="true" />
     </Button>
   </>;
-}
+});

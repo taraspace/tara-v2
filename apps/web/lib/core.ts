@@ -10,11 +10,74 @@ export type ApiKey = { id: string; name: string; prefix: string; created_at: str
 
 export const browserFetch: Fetch = (url, init) => fetch(url, init);
 
-/** The ten-minute token the core accepts, bought with the sign-in cookie. */
-export async function authorization(fetcher: Fetch = browserFetch, signal?: AbortSignal) {
-  const response = await fetcher("/api/auth/token", { signal });
+/** Asks for a token. Never through the browser's cache: it makes requests for one address wait for each other. */
+async function askToken(fetcher: Fetch) {
+  const response = await fetcher("/api/auth/token", { cache: "no-store" });
   const token = response.ok ? ((await response.json()) as { token?: string }).token : undefined;
   if (!token) throw new Error("Your sign-in has ended. Sign in again.");
+  return token;
+}
+
+/** How long a token lasts from when it was made, in ms; 0 when it does not say. Read from the token, not from this
+ * computer's clock, which may be wrong. */
+function lifetime(token: string) {
+  try {
+    const { iat, exp } = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { iat?: number; exp?: number };
+    return iat && exp ? (exp - iat) * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Renewed this long before it ends, so a request under way is not refused. */
+const EARLY_MS = 60_000;
+
+/** One token shared by every call until shortly before it ends, and one request for it at a time. */
+export function tokenKeeper(ask: () => Promise<string>, now: () => number = Date.now) {
+  let kept: { token: string; until: number } | null = null;
+  let asking: Promise<string> | null = null;
+  return {
+    get(): Promise<string> {
+      if (kept && now() < kept.until) return Promise.resolve(kept.token);
+      if (asking) return asking;
+      const from = now();
+      const mine: Promise<string> = ask().then(
+        (token) => {
+          // Forgotten meanwhile: whoever asked gets it, nobody after them does.
+          if (asking === mine) {
+            asking = null;
+            kept = { token, until: from + lifetime(token) - EARLY_MS };
+          }
+          return token;
+        },
+        (problem: unknown) => {
+          if (asking === mine) asking = null;
+          throw problem;
+        },
+      );
+      asking = mine;
+      return mine;
+    },
+    forget() {
+      kept = null;
+      asking = null;
+    },
+  };
+}
+
+const keeper = tokenKeeper(() => askToken(browserFetch));
+
+/** Drops the kept token, on sign-out. */
+export const forgetToken = keeper.forget;
+
+// Another tab may have signed out or changed the account while this one was away.
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") forgetToken(); });
+
+/** The ten-minute token the core accepts, bought with the sign-in cookie. Stopping one caller does not stop the others. */
+export async function authorization(fetcher: Fetch = browserFetch, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const token = await (fetcher === browserFetch ? keeper.get() : askToken(fetcher));
+  signal?.throwIfAborted();
   return { authorization: `Bearer ${token}` };
 }
 

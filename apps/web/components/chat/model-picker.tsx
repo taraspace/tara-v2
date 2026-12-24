@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { cacheModels, cachedModels, groupByMaker, listModels, type Model } from "@/lib/chat/models";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -33,7 +33,7 @@ const remember = (id: string) => {
  * while the list loads or after it fails: the menu then says so and offers Retry, and
  * a failed load never blocks chatting (the model in use still sends).
  */
-export function ModelPicker({ disabled, className }: { disabled?: boolean; className?: string }) {
+export const ModelPicker = memo(function ModelPicker({ disabled, className }: { disabled?: boolean; className?: string }) {
   const sidebar = useSidebar();
   const compact = !sidebar.isMobile && sidebar.state === "expanded";
   const signedIn = useWorkspaceStore((state) => state.viewer.status === "user");
@@ -114,12 +114,13 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
     setOpen(true);
   };
   const close = () => { setOpen(false); button.current?.focus(); };
-  // Keep the menu inside the window when the picker sits in a narrow column.
+  // Keep the menu over the message box: past its edge a narrow column would cut it off.
   const place = (node: HTMLDivElement | null) => {
     if (!node) return;
-    node.style.right = "0px";
-    const left = node.getBoundingClientRect().left;
-    if (left < 8) node.style.right = `${left - 8}px`;
+    node.style.left = "0px";
+    const edge = node.closest("[data-composer]")?.getBoundingClientRect().right ?? window.innerWidth - 8;
+    const over = node.getBoundingClientRect().right - edge;
+    if (over > 0) node.style.left = `${-over}px`;
   };
   const choose = (id: string) => {
     const next = models.find((option) => option.id === id)?.efforts;
@@ -180,13 +181,13 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       aria-label={current ? `Model: ${current.id} by ${current.owned_by}` : model ? `Model: ${model}` : loading ? "Model: loading" : "Model: none available"}
       onClick={() => (open ? close() : show())}
       onKeyDown={(event) => { if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); show(); } }}
-      className="inline-flex h-8 max-w-[46vw] items-center gap-1 rounded-full border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:border-accent/60 aria-expanded:text-foreground sm:max-w-[220px]"
+      title={model}
+      className="flex h-9 max-w-full items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground sm:max-w-60"
     >
-      <span className="truncate font-medium text-foreground/90">{model ?? (loading ? "Loading…" : "No model")}</span>
-      {current?.owned_by ? <span className="hidden shrink-0 truncate text-[11px] text-muted-foreground @lg:inline">· {current.owned_by}</span> : null}
+      <span className="truncate">{model ?? (loading ? "Loading…" : "No model")}</span>
       <ChevronDown className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className={`absolute right-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150 ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
+    {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className={`absolute left-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150 ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
       {status}
       {view === "main" ? <div role="menu" aria-label="Model" className={compact ? "p-1" : "p-1.5"}>
         {featured.map((option, index) => <button
@@ -272,4 +273,4 @@ export function ModelPicker({ disabled, className }: { disabled?: boolean; class
       </> : null}
     </div> : null}
   </div>;
-}
+});

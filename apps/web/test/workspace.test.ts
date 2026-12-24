@@ -272,4 +272,17 @@ describe("thinking levels", () => {
     expect(sent).toEqual([undefined, "high", undefined]);
     expect(store.getState().levels).toEqual({ k: ["none", "low", "high"], g: [] });
   });
+
+  test("a read that brings nothing new changes nothing on screen", async () => {
+    const core = server();
+    const store = createWorkspaceStore({ api: core.api, models: core.api.models as never, storage: () => undefined });
+    store.getState().setViewer({ status: "user", user });
+    const { id, sent } = store.getState().send(null, "Hello");
+    await sent;
+    await store.getState().refresh();
+    const before = store.getState().sessions;
+    expect(before[0]?.id).toBe(id);
+    await store.getState().refresh();
+    expect(store.getState().sessions).toBe(before);
+  });
 });

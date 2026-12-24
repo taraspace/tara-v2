@@ -31,3 +31,7 @@ icons and flags, animated press moves and sounds; the prebuilt bundle and its li
   no such app.
 - Bag is credit and saved artifacts. Shop is an Orbit app that only links to the current TaraSpace. Gap: Tarapoints
   and the Shop are not built yet (`docs/plan.md`).
+- **An app's code is downloaded when it is first opened**, not with the chat: add a new app to
+  `components/panel/orbit-app-view.tsx` with `lazyApp`, never as a plain import in `right-panel.tsx`. An app whose code
+  cannot be fetched (offline, or a tab older than the last deploy) offers to reload the page. `OrbitAppView` is memoised,
+  so moving the panel's edge does not redraw open apps: what the panel passes it must stay the same between draws.

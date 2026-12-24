@@ -2,6 +2,7 @@ import { isOpen, TaraError, type ActionShow, type ChatDevice, type ChatEffort, t
 import { create } from "zustand";
 
 import { chatClient } from "@/lib/chat/client";
+import { keepSame } from "@/lib/keep-same";
 import { effortFor } from "@/lib/chat/efforts";
 import { listModels, type Model } from "@/lib/chat/models";
 import { changesArtifacts, forgetArtifacts } from "@/lib/artifacts/client";
@@ -118,7 +119,12 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
   return create<WorkspaceState>()((set, get) => {
     const signedIn = () => get().viewer.status === "user";
     const fail = (id: string, problem: unknown) => set({ errors: { ...get().errors, [id]: message(problem) } });
-    const patch = (id: string, change: Partial<ChatSummary>) => { set({ sessions: get().sessions.map((session) => (session.id === id ? { ...session, ...change } : session)) }); saveSessions(get().sessions); };
+    const patch = (id: string, change: Partial<ChatSummary>) => {
+      const sessions = keepSame(get().sessions, get().sessions.map((session) => (session.id === id ? { ...session, ...change } : session)));
+      if (sessions === get().sessions) return;
+      set({ sessions });
+      saveSessions(sessions);
+    };
     // The sidebar paints from the last list this account saw, while refresh() replaces it with the server's.
     // Keyed by account so a different sign-in on this browser never sees the previous one's titles.
     const sessionsKey = () => { const viewer = get().viewer; return viewer.status === "user" ? `${SESSIONS_KEY}:${viewer.user.id}` : null; };
@@ -159,7 +165,9 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
     };
 
     async function load(id: string, signal?: AbortSignal, live?: Live) {
-      const view = await api.read(id, signal);
+      const read = await api.read(id, signal);
+      // A read during a reply mostly brings back what is on screen: those messages stay the same objects.
+      const view = keepSame(get().chats[id], read);
       if (signal?.aborted) return view;
       const following = followed.get(id);
       const words = following?.words().trim();
@@ -344,8 +352,10 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
           if (!signedIn()) return;
           // A message on its way is not on the server's list yet.
           const pending = get().sessions.filter((session) => sending.has(session.id) && !sessions.some((other) => other.id === session.id));
-          set({ sessions: [...pending, ...sessions], sessionsLoaded: true });
-          saveSessions(get().sessions);
+          const before = get().sessions;
+          const now = keepSame(before, [...pending, ...sessions]);
+          set({ sessions: now, sessionsLoaded: true });
+          if (now !== before) saveSessions(now);
           if (!warmed) {
             warmed = true;
             // Warm the five most recent at once, so the likely next open is already here (and cached for reloads).

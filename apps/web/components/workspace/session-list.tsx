@@ -1,16 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { memo, useCallback, useRef, useState, type FormEvent } from "react";
 import type { ChatSummary } from "@tara/sdk";
 import { EllipsisVertical, LoaderCircle } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+
+type RowProps = {
+  session: ChatSummary;
+  active: boolean;
+  /** Its menu is open. */
+  menuOpen: boolean;
+  onNavigate: () => void;
+  onMenu: (session: ChatSummary, button: HTMLButtonElement) => void;
+};
+
+/** One session. Drawn again only when it changes: the list is read every few seconds while Tara works. */
+const SessionRow = memo(function SessionRow({ session, active, menuOpen, onNavigate, onMenu }: RowProps) {
+  const prefetch = useWorkspaceStore((state) => state.prefetch);
+  return <SidebarMenuItem data-active={active} className="group/row flex flex-wrap items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
+    <SidebarMenuButton className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent text-sm sm:h-7 sm:text-[13px]" render={<Link href={`/chat/${session.id}`} onClick={onNavigate} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
+      <span className="min-w-0 flex-1 truncate" title={session.title}>{session.title}</span>
+      {session.asking ? <span className="size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="Needs your answer" title="Needs your answer" /> : session.working ? <LoaderCircle className="ml-auto size-3.5 shrink-0 animate-spin text-accent" aria-label="Tara is working" /> : null}
+    </SidebarMenuButton>
+    <button type="button" aria-label={`More options for ${session.title}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={(event) => onMenu(session, event.currentTarget)} className={`mr-0.5 grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring sm:size-6 ${active || menuOpen ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`}>
+      <EllipsisVertical className="size-3.5" aria-hidden="true" />
+    </button>
+  </SidebarMenuItem>;
+});
 
 /** The sessions, newest first, with rename and delete. */
 export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: string; onNavigate: () => void; onDeleted: (id: string) => void }) {
@@ -18,7 +41,16 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
   const sessionsLoaded = useWorkspaceStore((state) => state.sessionsLoaded);
   const rename = useWorkspaceStore((state) => state.rename);
   const remove = useWorkspaceStore((state) => state.remove);
-  const prefetch = useWorkspaceStore((state) => state.prefetch);
+  // One menu for the whole list, opened beside the row it is for: a menu in every row was most of the list's cost.
+  const [menu, setMenu] = useState<{ session: ChatSummary; button: HTMLButtonElement } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // Where the keyboard goes when the menu closes: back to its button, or nowhere when a dialog takes over.
+  const backTo = useRef<HTMLButtonElement | null>(null);
+  const openMenu = useCallback((session: ChatSummary, button: HTMLButtonElement) => {
+    backTo.current = button;
+    setMenu({ session, button });
+    setMenuOpen(true);
+  }, []);
   const [renaming, setRenaming] = useState<ChatSummary | null>(null);
   const [deleting, setDeleting] = useState<ChatSummary | null>(null);
   const [name, setName] = useState("");
@@ -31,21 +63,13 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
   };
 
   return <>
-    <SidebarMenu>{sessions.map((session) => <SidebarMenuItem key={session.id} data-active={activeId === session.id} className="group/row flex flex-wrap items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
-      <SidebarMenuButton className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent text-sm sm:h-7 sm:text-[13px]" render={<Link href={`/chat/${session.id}`} onClick={onNavigate} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={activeId === session.id ? "page" : undefined} />}>
-        <span className="min-w-0 flex-1 truncate" title={session.title}>{session.title}</span>
-        {session.asking ? <span className="size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="Needs your answer" title="Needs your answer" /> : session.working ? <LoaderCircle className="ml-auto size-3.5 shrink-0 animate-spin text-accent" aria-label="Tara is working" /> : null}
-      </SidebarMenuButton>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<button type="button" aria-label={`More options for ${session.title}`} className={`mr-0.5 grid size-10 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-ring data-[popup-open]:opacity-100! sm:size-6 ${activeId === session.id ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`} />}>
-          <EllipsisVertical className="size-3.5" aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => { setName(session.title); setRenaming(session); }}>Rename</DropdownMenuItem>
-          <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => setDeleting(session)}>Delete</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </SidebarMenuItem>)}</SidebarMenu>
+    <SidebarMenu>{sessions.map((session) => <SessionRow key={session.id} session={session} active={activeId === session.id} menuOpen={menuOpen && menu?.session.id === session.id} onNavigate={onNavigate} onMenu={openMenu} />)}</SidebarMenu>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+      <DropdownMenuContent align="end" anchor={menu?.button} finalFocus={() => backTo.current ?? false}>
+        <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => { if (!menu) return; backTo.current = null; setName(menu.session.title); setRenaming(menu.session); }}>Rename</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-10 sm:min-h-8 sm:text-xs" onClick={() => { if (!menu) return; backTo.current = null; setDeleting(menu.session); }}>Delete</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
     {sessions.length === 0 && !sessionsLoaded ? <div role="status" aria-label="Loading conversations" className="space-y-1 px-0.5 py-1">
       {["w-3/4", "w-full", "w-2/3", "w-5/6", "w-3/5", "w-4/5"].map((width, index) => <div key={index} className={`h-10 animate-pulse rounded-lg bg-sidebar-accent/50 sm:h-7 ${width}`} />)}
     </div> : null}

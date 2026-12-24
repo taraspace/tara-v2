@@ -7,51 +7,12 @@ import { Button } from "@tara/ui/ui/button";
 import { MoreMenu, OrbitMenu, type AppAction } from "@/components/panel/app-bar";
 
 import { FULL } from "@/components/panel/add-pictures";
-import { AppBoundary } from "@/components/panel/app-boundary";
-import { ArtifactsApp } from "@/components/panel/artifacts-app";
-import { BagApp } from "@/components/panel/bag-app";
-import { CalendarApp } from "@/components/panel/calendar-app";
 import { useEditorStore } from "@/stores/editor-store";
-import { CodeApp, EditorApp } from "@/components/panel/code-app";
-import { SecretsApp } from "@/components/panel/secrets-app";
-import { GatherApp } from "@/components/panel/gather-app";
-import { HostedAppFrame } from "@/components/panel/hosted-app-frame";
-import { LiveApp } from "@/components/panel/live-app";
-import { ReviewsApp } from "@/components/panel/reviews-app";
-import { LeaderboardApp } from "@/components/panel/leaderboard-app";
-import { AuditApp } from "@/components/panel/audit-app";
-import { NexteditorApp } from "@/components/panel/nexteditor-app";
-import { DeploymentsApp } from "@/components/panel/deployments-app";
-import { BrainApp } from "@/components/panel/brain-app";
-import { MarketsApp } from "@/components/panel/markets-app";
-import { ProjectsApp } from "@/components/panel/projects-app";
-import { TipitakaApp } from "@/components/panel/tipitaka-app";
-import { LinuxApp } from "@/components/panel/linux-app";
-import { ArcadeApp } from "@/components/panel/arcade-app";
-import { LocalAiApp } from "@/components/panel/local-ai-app";
-import { ArgusApp } from "@/components/panel/argus-app";
-import { ImagesApp } from "@/components/panel/images-app";
-import { AdsApp } from "@/components/panel/ads-app";
-import { UnslopApp } from "@/components/panel/unslop-app";
-import { InterpreterApp } from "@/components/panel/interpreter-app";
-import { LsiApp } from "@/components/panel/lsi-app";
-import { MessagesApp } from "@/components/panel/messages-app";
-import { NoiseApp } from "@/components/panel/noise-app";
-import { NotMovedApp } from "@/components/panel/not-moved-app";
-import { SkillsApp } from "@/components/panel/skills-app";
-import { NotesApp } from "@/components/panel/notes-app";
-import { ActionsApp } from "@/components/panel/actions-app";
-import { DistributorApp } from "@/components/panel/distributor-app";
-import { ConnectorsApp } from "@/components/panel/connectors-app";
-import { ModelsApp } from "@/components/panel/models-app";
 import { OrbitRail, OrbitSwitcher, OrbitTabs } from "@/components/panel/orbit-dock";
+import { OrbitAppView } from "@/components/panel/orbit-app-view";
 import { OrbitHome } from "@/components/panel/orbit-home";
-import { PaintApp } from "@/components/panel/paint-app";
 import { CreditLine } from "@/components/panel/photo-credit";
-import { PicturesApp } from "@/components/panel/pictures-app";
-import { SettingsApp } from "@/components/panel/settings-app";
-import { SpacesApp } from "@/components/panel/spaces-app";
-import { ACTION_APPS, ORBIT_APPS, type AppId } from "@/lib/orbit/apps";
+import { ORBIT_APPS, type AppId } from "@/lib/orbit/apps";
 import { stopLinux } from "@/lib/orbit/linux";
 import { useOrbitPrefs, VEILS } from "@/lib/orbit/prefs";
 import type { Picture } from "@/lib/pictures";
@@ -175,16 +136,21 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
   };
 
   /** On a small screen the panel covers the chat, so it steps aside to show what was added. */
-  const show = () => {
+  const show = useCallback(() => {
     if (!isWide()) setOpen(false, false);
-  };
-  const add = (picture: Picture) => {
+  }, [setOpen]);
+  // Both stay the same function, so an open app is not drawn again each time the panel is (dragging its edge).
+  const sayAndShow = useCallback((text: string) => {
+    onText(text);
+    show();
+  }, [onText, show]);
+  const add = useCallback((picture: Picture) => {
     const { keep, attach } = usePanelStore.getState();
     keep(picture);
     if (!attach(picture)) return FULL;
     show();
     return null;
-  };
+  }, [show]);
 
   /** Small screens: pulling the handle down shuts the sheet, and so does tapping it. */
   const pull = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -269,53 +235,12 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {active ? null : <div data-slot="orbit-home" className="relative flex min-h-0 flex-1 flex-col">
-            <div className="relative flex min-h-0 flex-1 flex-col"><OrbitHome guest={guest} unseen={unseen} tabs={tabs} onLaunch={launch} onText={(text) => { onText(text); show(); }} bar={bar} /></div>
+            <div className="relative flex min-h-0 flex-1 flex-col"><OrbitHome guest={guest} unseen={unseen} tabs={tabs} onLaunch={launch} onText={sayAndShow} bar={bar} /></div>
             {prefs.wallpaper === "photo" && prefs.credit ? <CreditLine credit={prefs.credit} className="relative px-3 py-1" /> : null}
           </div>}
           {/* Open apps stay alive behind the one shown, so switching loses nothing. */}
           {tabs.map((app) => <div key={app} className={active === app ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            <AppBoundary>
-              {app === "paint" ? <PaintApp bar={active === app ? bar : null} onAdd={add} />
-                : app === "pictures" ? <PicturesApp onAdd={add} />
-                : app === "notes" ? <NotesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "noise" ? <NoiseApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "bag" ? <BagApp />
-                : app === "gather" ? <GatherApp />
-                : app === "live" ? <LiveApp bar={active === app ? bar : null} />
-                : app === "shop" ? <NotMovedApp path="/bag/store" />
-                : app === "messages" ? <MessagesApp bar={active === app ? bar : null} />
-                : app === "calendar" ? <CalendarApp bar={active === app ? bar : null} />
-                : app === "reviews" ? <ReviewsApp bar={active === app ? bar : null} />
-                : app === "tipitaka" ? <TipitakaApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "projects" ? <ProjectsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "brain" ? <BrainApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "markets" ? <MarketsApp bar={active === app ? bar : null} />
-                : app === "audit" ? <AuditApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "deployments" ? <DeploymentsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "nexteditor" ? <NexteditorApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "leaderboard" ? <LeaderboardApp bar={active === app ? bar : null} />
-                : app === "spaces" ? <SpacesApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "settings" ? <SettingsApp />
-                : app === "skills" ? <SkillsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "arcade" ? <ArcadeApp bar={active === app ? bar : null} />
-                : app === "local-ai" ? <LocalAiApp bar={active === app ? bar : null} />
-                : app === "images" ? <ImagesApp bar={active === app ? bar : null} />
-                : app === "ads" ? <AdsApp bar={active === app ? bar : null} />
-                : app === "unslop" ? <UnslopApp bar={active === app ? bar : null} />
-                : app === "interpreter" ? <InterpreterApp bar={active === app ? bar : null} />
-                : app === "argus" ? <ArgusApp bar={active === app ? bar : null} />
-                : app === "lsi" ? <LsiApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "inswarmgen" ? <HostedAppFrame app={app} bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
-                : app === "linux" ? (active === app ? <LinuxApp /> : null)
-                : app === "connectors" ? <ConnectorsApp />
-                : app === "models" ? <ModelsApp />
-                : app === "code" ? <CodeApp onText={(text) => { onText(text); show(); }} />
-                : app === "editor" ? <EditorApp onText={(text) => { onText(text); show(); }} />
-                : app === "secrets" ? <SecretsApp />
-                : app === "distributor" ? <DistributorApp bar={active === app ? bar : null} />
-                : ACTION_APPS.includes(app) ? <ActionsApp app={app} />
-                : <ArtifactsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />}
-            </AppBoundary>
+            <OrbitAppView app={app} shown={active === app} bar={active === app ? bar : null} onText={sayAndShow} onAdd={add} />
           </div>)}
         </div>
       </div>
