@@ -38,7 +38,7 @@ import { isWide, SEEN_KEY, usePanelStore } from "@/stores/panel-store";
 import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
 
 // The note the editor puts before a message (see `submit`) is for Tara; the thread shows only the person's words.
-const stripEditorNote = (text: string) => text.replace(/^\[(?:My Images editor has the design|On my screen in Spaces:)[^\]]*\]\n\n/, "");
+const stripEditorNote = (text: string) => text.replace(/^\[(?:My Images editor has the design|On my screen in )[^\]]*\]\n\n/, "");
 
 // A little narrower than the thread, so the box lines up with the words above it.
 const COMPOSER_WIDTH = { normal: "max-w-2xl", wide: "max-w-4xl" } as const;
@@ -126,8 +126,8 @@ ${said.text}` : said.text));
   const [skipEditor, setSkipEditor] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { if (!editorLive) setSkipEditor(false); }, [editorLive]);
-  // What Spaces has open goes with the message too, unless the person takes it off for this file.
-  const screen = usePanelStore((state) => (state.active === "spaces" ? state.screen : null));
+  // What an app has open goes with the message too, unless the person takes it off for this file.
+  const screen = usePanelStore((state) => (state.screen && state.active === state.screen.app ? state.screen : null));
   const [skippedScreen, setSkippedScreen] = useState<string | null>(null);
   const setAttached = usePanelStore((state) => state.setAttached);
   // Before the first paint, so another session's apps are not shown even for a moment.

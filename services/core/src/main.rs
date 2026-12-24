@@ -313,6 +313,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let markets = tara_markets::Markets::new(db.clone(), reqwest::Client::new(), var);
     markets.start();
     let projects = tara_projects::Projects::new(db.clone());
+    let tipitaka = tara_tipitaka::Tipitaka::new(var);
     // Code projects run on sandboxes and keep snapshots in the same storage as Spaces, under `code/`.
     let code = tara_code::Code::new(db.clone(), sandboxes.clone(), storage.clone(), connectors.clone(), secrets.clone());
     let chat = Chat::new(
@@ -336,6 +337,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             gather: gather.clone(),
             leaderboard: leaderboard.clone(),
             markets: markets.clone(),
+            tipitaka: tipitaka.clone(),
             projects: projects.clone(),
             notes: notes.clone(),
             factory: factory.clone(),
@@ -385,6 +387,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 streams,
                 leaderboard,
                 markets,
+                tipitaka,
                 projects,
                 notes,
                 factory,

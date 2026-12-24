@@ -38,7 +38,7 @@ fn missing() -> Error {
 pub fn title(text: &str) -> String {
     // A note the app put before the person's words (what is open on their screen) is not part of the title.
     let text = match text.split_once("]\n\n") {
-        Some((note, words)) if note.starts_with(EDITOR_NOTE) || note.starts_with("[On my screen in Spaces:") => words,
+        Some((note, words)) if note.starts_with(EDITOR_NOTE) || note.starts_with("[On my screen in ") => words,
         _ => text,
     };
     let clean = text.split_whitespace().collect::<Vec<_>>().join(" ");

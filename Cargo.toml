@@ -55,6 +55,7 @@ tara-design = { path = "crates/design" }
 tara-video = { path = "crates/video" }
 tara-files = { path = "crates/files" }
 tara-tarafold = { path = "crates/tarafold" }
+tara-tipitaka = { path = "crates/tipitaka" }
 tara-platform = { path = "crates/platform" }
 tara-connectors = { path = "crates/connectors" }
 tara-secrets = { path = "crates/secrets" }

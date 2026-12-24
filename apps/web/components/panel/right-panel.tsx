@@ -25,6 +25,7 @@ import { DeploymentsApp } from "@/components/panel/deployments-app";
 import { BrainApp } from "@/components/panel/brain-app";
 import { MarketsApp } from "@/components/panel/markets-app";
 import { ProjectsApp } from "@/components/panel/projects-app";
+import { TipitakaApp } from "@/components/panel/tipitaka-app";
 import { LinuxApp } from "@/components/panel/linux-app";
 import { ArcadeApp } from "@/components/panel/arcade-app";
 import { LocalAiApp } from "@/components/panel/local-ai-app";
@@ -285,6 +286,7 @@ export function RightPanel({ onText, focus = false, onFocus }: { onText: (text: 
                 : app === "messages" ? <MessagesApp bar={active === app ? bar : null} />
                 : app === "calendar" ? <CalendarApp bar={active === app ? bar : null} />
                 : app === "reviews" ? <ReviewsApp bar={active === app ? bar : null} />
+                : app === "tipitaka" ? <TipitakaApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "projects" ? <ProjectsApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "brain" ? <BrainApp bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />
                 : app === "markets" ? <MarketsApp bar={active === app ? bar : null} />

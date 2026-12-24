@@ -4193,6 +4193,7 @@ dependencies = [
  "tara-streams",
  "tara-swarm",
  "tara-tarafold",
+ "tara-tipitaka",
  "tara-unslop",
  "tara-video",
  "tara-wallet",
@@ -4762,6 +4763,18 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "tara-tipitaka"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tara-db",
+ "tokio",
 ]
 
 [[package]]

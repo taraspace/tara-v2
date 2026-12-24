@@ -67,6 +67,7 @@ fn app_on(db: PgPool) -> Router {
         connectors,
         secrets,
         markets: tara_markets::Markets::new(db.clone(), client.clone(), |_| None),
+        tipitaka: tara_tipitaka::Tipitaka::new(|_| None),
         projects: tara_projects::Projects::without_looking(db.clone()),
         tarafold: tara_tarafold::Tarafold::new(db.clone(), None),
         design: tara_design::Design::new(db.clone(), None),
