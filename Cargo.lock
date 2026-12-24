@@ -2307,6 +2307,7 @@ dependencies = [
  "image",
  "pdf-writer",
  "resvg",
+ "rustybuzz",
  "serde",
  "serde_json",
  "svg2pdf",

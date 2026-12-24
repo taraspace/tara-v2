@@ -203,11 +203,30 @@ impl<'a> Scene<'a> {
                 let font = text::attributes(words);
                 for (at, line) in text::set(words).lines.iter().enumerate().filter(|(_, line)| !line.words.is_empty()) {
                     let y = words.y + at as f64 * words.font_size * words.line_height;
-                    let _ = write!(
-                        self.body,
-                        "<text{attributes} xml:space=\"preserve\" x=\"{x}\" y=\"{y}\" text-anchor=\"{anchor}\" {font}{look}>{}</text>",
-                        escape(&line.words)
-                    );
+                    if line.runs.is_empty() {
+                        let _ = write!(
+                            self.body,
+                            "<text{attributes} xml:space=\"preserve\" x=\"{x}\" y=\"{y}\" text-anchor=\"{anchor}\" {font}{look}>{}</text>",
+                            escape(&line.words)
+                        );
+                        continue;
+                    }
+                    // Each run is placed from the left: SVG would centre it by itself, and not count moved letters.
+                    let start = x - match anchor {
+                        "middle" => line.width / 2.0,
+                        "end" => line.width,
+                        _ => 0.0,
+                    };
+                    let _ = write!(self.body, "<text{attributes} xml:space=\"preserve\" y=\"{y}\" {font}{look}>");
+                    for run in &line.runs {
+                        let _ = write!(self.body, "<tspan x=\"{}\"", start + run.x);
+                        if !run.moves.is_empty() {
+                            let moves: Vec<String> = run.moves.iter().map(|by| format!("{by:.2}")).collect();
+                            let _ = write!(self.body, " dx=\"{}\"", moves.join(" "));
+                        }
+                        let _ = write!(self.body, ">{}</tspan>", escape(&run.words));
+                    }
+                    self.body.push_str("</text>");
                 }
                 self.words.push((words.font_family.clone(), words.content.clone()));
             }

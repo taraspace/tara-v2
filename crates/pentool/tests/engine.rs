@@ -557,3 +557,37 @@ fn parts_give_the_editor_each_object() {
     assert_eq!(parts.len(), 5);
     assert!(parts.iter().all(|part| part.width > 0.0 && part.svg.contains("<svg")));
 }
+
+#[test]
+fn burmese_syllables_stand_side_by_side() {
+    let none = Pictures::new();
+    // Dark pixels, and the first and last column that has one.
+    let ink = |text: &str, align: &str, x: f64| {
+        let doc = made(json!([{"type": "put-text", "id": "t", "text": text, "x": x, "y": 150, "size": 40, "align": align, "fill": "#000"}]));
+        let picture = pixels(&doc, &none);
+        let dark: Vec<u32> = picture.enumerate_pixels().filter(|(_, _, p)| p[0] < 128).map(|(x, _, _)| x).collect();
+        (dark.len() as f64, *dark.iter().min().unwrap(), *dark.iter().max().unwrap())
+    };
+    // A letter drawn over another hides some of its ink.
+    let apart: f64 = ["များ", "ပျော်", "ကြောင်း"].iter().map(|word| ink(word, "left", 20.0).0).sum();
+    let (together, left, right) = ink("များပျော်ကြောင်း", "left", 20.0);
+    assert!(together > apart * 0.97, "{together} of {apart} is left: the syllables overlap");
+    // Centred words are centred by all of their width, English ones beside them too.
+    for words in ["များပျော်ကြောင်း", "Hi များ 2026 ပျော်"] {
+        let (_, left, right) = ink(words, "center", 200.0);
+        assert!((left + right).abs_diff(400) <= 8, "{words} runs from {left} to {right}");
+    }
+    let (_, start, end) = ink("များပျော်ကြောင်း", "right", 390.0);
+    assert!(end.abs_diff(390) <= 6 && (end - start).abs_diff(right - left) <= 2, "{start} to {end}");
+    // After an English word a Burmese one looks the same as alone: its vowel still goes before its letter.
+    let word = |text: &str| {
+        let doc = made(json!([{"type": "put-text", "id": "t", "text": text, "x": 390, "y": 150, "size": 40, "align": "right", "fill": "#000"}]));
+        image::imageops::crop_imm(&pixels(&doc, &none), 310, 90, 90, 90).to_image()
+    };
+    let differ = word("ကျော်")
+        .pixels()
+        .zip(word("Hi ကျော်").pixels())
+        .filter(|(a, b)| a[0].abs_diff(b[0]) > 60)
+        .count();
+    assert!(differ < 20, "{differ} pixels differ");
+}

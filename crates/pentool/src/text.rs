@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use resvg::usvg;
+use resvg::usvg::fontdb::{Database, ID};
 
+use crate::fonts;
 use crate::model::{Align, Text};
 use crate::scene::{escape, options};
 
@@ -11,6 +13,18 @@ use crate::scene::{escape, options};
 pub struct Line {
     pub words: String,
     pub width: f64,
+    /// The line in parts that are each placed on their own; empty when the words can be drawn as they are.
+    pub runs: Vec<Run>,
+}
+
+/// Words of one script.
+#[derive(Clone, Debug)]
+pub struct Run {
+    pub words: String,
+    /// Where it starts, from the start of the line.
+    pub x: f64,
+    /// How far each character moves the ones from it on (SVG's `dx`); empty when nothing has to move. See `short`.
+    pub moves: Vec<f64>,
 }
 
 /// The lines as drawn, and the box they fill: `(x, y, width, height)`.
@@ -27,12 +41,7 @@ pub fn set(text: &Text) -> Set {
     let lines = match text.width.filter(|width| *width > 0.0) {
         None => {
             let widths = measure(text, &hard);
-            hard.iter()
-                .map(|line| Line {
-                    words: (*line).to_owned(),
-                    width: widths[line],
-                })
-                .collect()
+            hard.iter().map(|line| placed(text, (*line).to_owned(), &widths)).collect()
         }
         Some(limit) => wrap(text, &hard, limit),
     };
@@ -73,10 +82,13 @@ pub fn attributes(text: &Text) -> String {
     out
 }
 
-/// The width of each distinct piece, all shaped in one pass.
+/// The width of each distinct piece and of its runs, all shaped in one pass.
 fn measure<'a>(text: &Text, pieces: &[&'a str]) -> HashMap<&'a str, f64> {
     let mut widths: HashMap<&str, f64> = pieces.iter().map(|piece| (*piece, 0.0)).collect();
-    let asked: Vec<&str> = widths.keys().copied().filter(|piece| !piece.is_empty()).collect();
+    let parted: Vec<(&str, Vec<&str>)> = widths.keys().map(|piece| (*piece, runs(piece))).filter(|(_, runs)| runs.len() > 1).collect();
+    widths.extend(parted.iter().flat_map(|(_, runs)| runs).map(|run| (*run, 0.0)));
+    let whole = |piece: &str| !parted.iter().any(|(words, _)| *words == piece);
+    let asked: Vec<&str> = widths.keys().copied().filter(|piece| !piece.is_empty() && whole(piece)).collect();
     if asked.is_empty() {
         return widths;
     }
@@ -87,12 +99,18 @@ fn measure<'a>(text: &Text, pieces: &[&'a str]) -> HashMap<&'a str, f64> {
     }
     svg.push_str("</svg>");
     let all: String = asked.concat();
-    if let Ok(tree) = usvg::Tree::from_str(&svg, &options([(text.font_family.as_str(), all.as_str())].into_iter(), None)) {
+    let options = options([(text.font_family.as_str(), all.as_str())].into_iter(), None);
+    if let Ok(tree) = usvg::Tree::from_str(&svg, &options) {
         for (at, piece) in asked.iter().enumerate() {
             if let Some(node) = tree.node_by_id(&format!("m{at}")) {
-                widths.insert(piece, f64::from(node.bounding_box().width()));
+                let lacks: f64 = short(text, &options.fontdb, piece).iter().map(|(_, by)| by).sum();
+                widths.insert(piece, f64::from(node.bounding_box().width()) + lacks);
             }
         }
+    }
+    for (piece, runs) in &parted {
+        let wide = runs.iter().map(|run| widths[run]).sum::<f64>() + text.letter_spacing * (runs.len() - 1) as f64;
+        widths.insert(piece, wide);
     }
     widths
 }
@@ -136,13 +154,110 @@ fn wrap(text: &Text, hard: &[&str], limit: f64) -> Vec<Line> {
     let lines: Vec<String> = lines.into_iter().map(|line| line.trim_end().to_owned()).collect();
     let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
     let widths = measure(text, &refs);
-    lines
-        .iter()
-        .map(|line| Line {
-            words: line.clone(),
-            width: widths[line.as_str()],
-        })
-        .collect()
+    lines.iter().map(|line| placed(text, line.clone(), &widths)).collect()
+}
+
+fn placed(text: &Text, words: String, widths: &HashMap<&str, f64>) -> Line {
+    let db = fonts::for_words([(text.font_family.as_str(), words.as_str())].into_iter());
+    let mut x = 0.0;
+    let mut placed = vec![];
+    for run in runs(&words) {
+        let mut moves = vec![];
+        for (next, by) in short(text, &db, run) {
+            moves.resize(run.chars().count(), 0.0);
+            // What the last syllable lacks moves nothing; it is only part of the width.
+            if let Some(at) = moves.get_mut(next) {
+                *at += by;
+            }
+        }
+        placed.push(Run {
+            words: run.to_owned(),
+            x,
+            moves,
+        });
+        x += widths.get(run).copied().unwrap_or_default() + text.letter_spacing;
+    }
+    if placed.len() < 2 && placed.iter().all(|run| run.moves.is_empty()) {
+        placed.clear();
+    }
+    let width = widths[words.as_str()];
+    Line { words, width, runs: placed }
+}
+
+/// A line cut where its script changes. Shaping follows the rules of the first script it meets, so Burmese after an
+/// English word would keep its vowels in typing order (ေ belongs before its letter). Spaces, digits and signs stay with
+/// the words before them.
+fn runs(line: &str) -> Vec<&str> {
+    let script = |c: char| match c {
+        '\u{1000}'..='\u{109F}' | '\u{A9E0}'..='\u{A9FF}' | '\u{AA60}'..='\u{AA7F}' => Some(1),
+        // The other scripts of South and Southeast Asia, one block of 128 each.
+        '\u{0900}'..='\u{0FFF}' | '\u{1780}'..='\u{17FF}' => Some(c as u32 >> 7),
+        c if c.is_alphabetic() => Some(0),
+        _ => None,
+    };
+    let mut cuts = vec![0];
+    let mut now = None;
+    for (byte, c) in line.char_indices() {
+        let next = script(c);
+        if next.is_some() && now.is_some() && next != now {
+            cuts.push(byte);
+        }
+        now = next.or(now);
+    }
+    cut(line, cuts)
+}
+
+/// usvg 0.45 gives letters that belong together the width of the widest one, not of all of them. In Burmese that is
+/// a whole syllable (များ), so the next one was drawn over it. This is what each such syllable lacks: `(the character
+/// after it, how much)`. usvg 0.48 adds them up itself; when svg2pdf can use that, this and `moves` can go.
+fn short(text: &Text, db: &Database, words: &str) -> Vec<(usize, f64)> {
+    // Latin, Greek and Cyrillic letters stand alone; right-to-left words are not placed in reading order.
+    let alone = words.chars().all(|c| c < '\u{0300}');
+    if alone
+        || words
+            .chars()
+            .any(|c| matches!(c, '\u{0590}'..='\u{08FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFC}'))
+    {
+        return vec![];
+    }
+    let mut faces: HashMap<char, Option<ID>> = HashMap::new();
+    let mut face = |c: char| {
+        *faces
+            .entry(c)
+            .or_insert_with(|| fonts::drawing(db, &text.font_family, text.font_weight, text.italic, c))
+    };
+    let mut fonts: Vec<ID> = words.chars().filter(|c| *c >= '\u{0300}').filter_map(&mut face).collect();
+    fonts.sort();
+    fonts.dedup();
+    let mut out = vec![];
+    for id in fonts {
+        let glyphs = db.with_face_data(id, |data, index| {
+            let font = rustybuzz::Face::from_slice(data, index)?;
+            let mut buffer = rustybuzz::UnicodeBuffer::new();
+            buffer.push_str(words);
+            buffer.set_direction(rustybuzz::Direction::LeftToRight);
+            let scale = text.font_size / f64::from(font.units_per_em());
+            let shaped = rustybuzz::shape(&font, &[], buffer);
+            let glyphs = shaped.glyph_infos().iter().zip(shaped.glyph_positions());
+            Some(
+                glyphs
+                    .map(|(info, at)| (info.cluster as usize, f64::from(at.x_advance) * scale))
+                    .collect::<Vec<_>>(),
+            )
+        });
+        let glyphs = glyphs.flatten().unwrap_or_default();
+        let mut syllables = glyphs.chunk_by(|a, b| a.0 == b.0).peekable();
+        while let Some(syllable) = syllables.next() {
+            let start = syllable[0].0;
+            let lacks = syllable.iter().map(|(_, wide)| wide).sum::<f64>() - syllable.iter().map(|(_, wide)| *wide).fold(0.0, f64::max);
+            // Each syllable counts once, in the font that draws it.
+            if lacks > 0.0 && words[start..].chars().next().and_then(&mut face) == Some(id) {
+                let end = syllables.peek().map_or(words.len(), |next| next[0].0);
+                out.push((words[..end].chars().count(), lacks));
+            }
+        }
+    }
+    out
 }
 
 /// The smallest parts a line may be broken into: words with the space after them, Burmese syllables, CJK characters.

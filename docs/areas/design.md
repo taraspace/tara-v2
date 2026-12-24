@@ -25,6 +25,8 @@ processes of its own. What Tara reads about its operations is `crates/pentool/GU
 - **Limits:** 100 designs, 4096 px canvas, 200 operations and 500,000 bytes an edit; drawing is 2 at once, 20 s each.
 - Fonts in the engine: Atkinson Hyperlegible, Noto Sans Myanmar, Noto Sans Thai. Words in SVG are saved as outlines, so
   they look the same anywhere but make the file larger.
+- Burmese: `text.rs` places each script's part of a line on its own and adds the width usvg 0.45 leaves out of a syllable
+  (fixed there in 0.48, which svg2pdf cannot use yet). Without it syllables were drawn over each other.
 
 Gaps: no CLI or desktop screen; no reusable components, layout that reflows, or clickable prototypes; no import of PSD,
 Figma or PDF; a rendered picture goes through the model's context when Tara asks for one.

@@ -11,6 +11,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # These move together: usvg reads the scene, resvg paints it, svg2pdf (on pdf-writer) writes it.
 pdf-writer = "0.12"
 resvg = "0.45.1"
+# Only for how wide a syllable is (src/text.rs). The one usvg shapes with.
+rustybuzz = "0.20.1"
 svg2pdf = "0.13"
 svgtypes = "0.15"
 serde.workspace = true
