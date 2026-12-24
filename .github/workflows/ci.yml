@@ -24,8 +24,37 @@ env:
   CARGO_INCREMENTAL: "0" # nothing to reuse between runs; skipping it builds faster
 
 jobs:
+  # "Fast deploy" (AGENTS.md): on main, nothing is checked twice. The other jobs are skipped only when the merged pull
+  # request is labelled fast-deploy, its files are exactly the ones on main now, and CI passed on them there. Anything
+  # else, an error here included, runs every check. Skipped jobs leave this run green, which is what starts deploy.yml.
+  fast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: { contents: read, actions: read, pull-requests: read }
+    outputs:
+      skip: ${{ steps.same.outputs.skip }}
+    steps:
+      - id: same
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$api/commits/$GITHUB_SHA/pulls" --jq "[.[] | select(.merge_commit_sha == \"$GITHUB_SHA\" and any(.labels[]; .name == \"fast-deploy\"))][0].head.sha // \"\"")
+          if [ -z "$pr" ]; then echo "Not a fast deploy: every check runs"; exit 0; fi
+          here=$(gh api "$api/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          there=$(gh api "$api/git/commits/$pr" --jq .tree.sha)
+          if [ -z "$here" ] || [ "$here" != "$there" ]; then echo "::notice::main moved since the pull request was checked: every check runs"; exit 0; fi
+          passed=$(gh api "$api/actions/workflows/ci.yml/runs?head_sha=$pr&event=pull_request&per_page=1" --jq '.workflow_runs[0].conclusion // ""')
+          if [ "$passed" != success ]; then echo "::notice::CI did not pass on the pull request: every check runs"; exit 0; fi
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Fast deploy: these exact files already passed on the pull request ($pr)"
+
   # The TypeScript side is split three ways because together it takes longer than 5 minutes.
   web:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -41,6 +70,8 @@ jobs:
       - run: bun audit
 
   web-build:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -64,6 +95,8 @@ jobs:
           key: next-web-${{ hashFiles('bun.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   apps-build:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -87,6 +120,8 @@ jobs:
           key: next-hq-${{ hashFiles('bun.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   core-lint:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -146,6 +181,8 @@ jobs:
           key: rust-lint-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   core-test:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # An empty throwaway database: the tests apply every migration to it first.
@@ -282,6 +319,8 @@ jobs:
 
   # Migrations are hashed by every database that has run them, so they are never edited once merged, and always LF.
   migrations:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -291,6 +330,8 @@ jobs:
       - run: bash scripts/check-migrations.sh
 
   security:
+    needs: fast
+    if: ${{ !cancelled() && needs.fast.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
