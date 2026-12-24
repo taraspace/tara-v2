@@ -1,7 +1,7 @@
 /** Live streaming test: sends one message through the real core and times every SSE event.
  *
- * Run:  bun scripts/stream-test.ts [text]          (MODEL=kimi-k3 CORE=http://127.0.0.1:4870)
- * Costs one real model call (a "hi" on kimi-k3 is a few cents). Mints its core token
+ * Run:  bun scripts/stream-test.ts [text]          (MODEL=kimi-k3.1 CORE=http://127.0.0.1:4870)
+ * Costs one real model call (a "hi" on kimi-k3.1 is a few cents). Mints its core token
  * through the API's /api/auth/token using a throwaway person + session, then cleans up.
  */
 import { SQL } from "bun";
@@ -11,7 +11,7 @@ import { createTaraChat } from "../packages/sdk/src/index.ts";
 
 const CORE = process.env.CORE ?? "http://127.0.0.1:4870";
 const API = process.env.API ?? "http://127.0.0.1:4871";
-const MODEL = process.env.MODEL ?? "kimi-k3";
+const MODEL = process.env.MODEL ?? "kimi-k3.1";
 const TEXT = process.argv[2] ?? "hi";
 
 function envFile(path: string): Record<string, string> {

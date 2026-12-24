@@ -87,7 +87,7 @@ fn user_blocks(content: &Value) -> Result<Vec<Value>, String> {
 }
 
 /// Explicit prompt caching (`cachePoint`) is only sent where the model documents it on
-/// Converse. Claude takes checkpoints in `system`, `tools` and `messages`; Kimi K3's explicit
+/// Converse. Claude takes checkpoints in `system`, `tools` and `messages`; Kimi K3.1's explicit
 /// caching lives on the OpenAI-compatible APIs, not Converse (Converse stays on best-effort
 /// implicit caching, which already reports cache reads), and Nova/GLM document no explicit
 /// form. An unsupported checkpoint risks a 400 the router will not retry, so when in doubt
@@ -197,13 +197,14 @@ pub fn to_converse(body: &Value) -> Result<Value, String> {
 }
 
 /// The thinking levels a chat offers for this model: each one the model was measured to treat differently.
-/// Empty when it has no documented control; the switch is then not shown. Kimi K3 (2026-12): `none` stops
-/// thinking, `low` thinks a little, `medium` and above think a lot; `xhigh` and `max` were not told apart from `high`, so they are not offered.
+/// Empty when it has no documented control; the switch is then not shown. Kimi K3.1 (measured
+/// 2026-12-24, three calls each): `none` stops thinking, and `low`, `medium` and `high` each think more on average;
+/// `xhigh` and `max` are not offered.
 /// Nova 2 takes `low` and `medium` (see below).
 pub fn efforts(upstream_model: &str) -> &'static [&'static str] {
     if upstream_model.contains("amazon.nova-2") {
         &["low", "medium"]
-    } else if upstream_model.contains("moonshotai.kimi-k3") {
+    } else if upstream_model.contains("moonshotai.kimi-k3.1") {
         &["none", "low", "medium", "high"]
     } else {
         &[]
@@ -221,7 +222,7 @@ pub fn add_reasoning(converse: &mut Value, upstream_model: &str, effort: &str) {
             _ => return,
         };
         json!({"reasoningConfig": {"type": "enabled", "maxReasoningEffort": effort}})
-    } else if upstream_model.contains("moonshotai.kimi-k3") {
+    } else if upstream_model.contains("moonshotai.kimi-k3.1") {
         json!({"reasoning_effort": if effort == "minimal" { "low" } else { effort }})
     } else {
         return;
@@ -629,12 +630,7 @@ mod tests {
             claude["toolConfig"]["tools"].as_array().unwrap().last(),
             Some(&json!({"cachePoint": {"type": "default"}}))
         );
-        for model in [
-            "global.moonshotai.kimi-k3",
-            "moonshotai.kimi-k2.5",
-            "global.amazon.nova-2-lite-v1:0",
-            "zai.glm-5",
-        ] {
+        for model in ["global.moonshotai.kimi-k3.1", "global.amazon.nova-2-lite-v1:0", "zai.glm-5"] {
             let out = to_converse(&body(model)).unwrap();
             assert!(out["system"].as_array().unwrap().iter().all(|b| b.get("cachePoint").is_none()), "{model}");
             assert!(
@@ -763,21 +759,21 @@ mod tests {
         assert_eq!(fields("global.amazon.nova-2-lite-v1:0", "low"), nova("low"));
         assert_eq!(fields("global.amazon.nova-2-lite-v1:0", "max"), nova("medium"));
         assert_eq!(fields("global.amazon.nova-2-lite-v1:0", "none"), Value::Null);
-        assert_eq!(fields("global.moonshotai.kimi-k3", "max"), json!({"reasoning_effort":"max"}));
-        assert_eq!(fields("global.moonshotai.kimi-k3", "minimal"), json!({"reasoning_effort":"low"}));
+        assert_eq!(fields("global.moonshotai.kimi-k3.1", "max"), json!({"reasoning_effort":"max"}));
+        assert_eq!(fields("global.moonshotai.kimi-k3.1", "minimal"), json!({"reasoning_effort":"low"}));
         assert_eq!(fields("zai.glm-5", "high"), Value::Null);
     }
 
     #[test]
     fn every_offered_effort_reaches_the_model() {
-        for model in ["global.amazon.nova-2-lite-v1:0", "global.moonshotai.kimi-k3"] {
+        for model in ["global.amazon.nova-2-lite-v1:0", "global.moonshotai.kimi-k3.1"] {
             for effort in efforts(model) {
                 let mut converse = json!({});
                 add_reasoning(&mut converse, model, effort);
                 assert!(!converse["additionalModelRequestFields"].is_null(), "{model} {effort}");
             }
         }
-        assert!(efforts("zai.glm-5").is_empty() && efforts("moonshotai.kimi-k2.5").is_empty());
+        assert!(efforts("zai.glm-5").is_empty());
     }
 
     #[test]

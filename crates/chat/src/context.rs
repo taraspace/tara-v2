@@ -29,7 +29,7 @@ const CUT_TEXT_CHARS: usize = 6_000;
 const HARD_RESULT_CHARS: usize = 8_000;
 
 /// Tokens a model takes in, from its provider's documentation. A model not listed is assumed to take 128,000.
-/// - Kimi K3 on Bedrock: 1M (docs.aws.amazon.com/bedrock/latest/userguide/model-cards-moonshot-ai.html).
+/// - Kimi K3.1 on Bedrock: 1M (docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3-1-highspeed.html).
 /// - Nemotron 3 Ultra on NVIDIA's API: 262,144 by default (docs.api.nvidia.com, NIM context length).
 /// - Nexus Auto (`nexus-auto`, Fireworks `auto`): 1,048,575, from the Nexus CLI's static spec for `auto`
 ///   (github.com/fw-ai-external/nexus-cli `lib/fireworks/model-specs.mjs`, read 2026-12-18; its tests assert
@@ -39,7 +39,7 @@ const HARD_RESULT_CHARS: usize = 8_000;
 ///   Claude 5 family is 1M. All are far above the 400k budget ceiling, so the router's figure is used.
 pub fn window(model: &str) -> u64 {
     match model {
-        "kimi-k3" => 1_000_000,
+        "kimi-k3.1" => 1_000_000,
         "nemotron-3-ultra-550b" => 262_144,
         "nexus-auto" => 1_048_575,
         _ => 128_000,
@@ -49,13 +49,11 @@ pub fn window(model: &str) -> u64 {
 /// Most tokens one model call may write, from each provider's documentation; a model not listed gets [`OUTPUT_RESERVE`].
 /// Reasoning counts toward it. Sent as `max_tokens` and held as credit before the call, so it is never left open.
 /// - Nova Micro, Lite and Pro: 5,000 (AWS's Bedrock model cards; its user guide says 10,000, the lower is used).
-/// - Kimi K2.5 on Bedrock: 16,384 (third-party listings agree; AWS's card not read).
 ///
 /// Not checked against a real call: whether a provider clamps or refuses a larger value.
 pub fn output(model: &str) -> u64 {
     match model {
         "nova-micro" | "nova-lite" | "nova-pro" => 5_000,
-        "kimi-k2.5" => 16_384,
         _ => OUTPUT_RESERVE,
     }
 }
@@ -355,7 +353,7 @@ mod tests {
 
     #[test]
     fn budgets_follow_the_window_under_a_ceiling() {
-        assert_eq!(budget("kimi-k3"), CEILING);
+        assert_eq!(budget("kimi-k3.1"), CEILING);
         assert_eq!(budget("unknown"), (128_000 - OUTPUT_RESERVE) * 3 / 4);
         assert_eq!(window("nexus-auto"), 1_048_575);
         assert_eq!(budget("nexus-auto"), CEILING);

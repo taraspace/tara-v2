@@ -24,4 +24,6 @@ never shows, and nothing says why.
 
 Take it out of `config/routes.json` (route and price) **and** add a migration that sets `enabled = false` on its
 `core.model_route` rows (see `0050_retire_models.sql`). The file alone does not remove it, because the database
-keeps its rows. Never delete rows: old chats and usage records name the model.
+keeps its rows. Never delete rows: old chats and usage records name the model. Fellows save no model, so they need
+nothing. New chats start on `DEFAULT_CHAT_MODEL` (`crates/gateway/src/lib.rs`), which leads `/v1/models`; to retire that
+one, choose the next first (a test fails otherwise).

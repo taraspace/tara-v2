@@ -241,8 +241,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let factory_core_url = var("FACTORY_CORE_URL").unwrap_or_else(|| format!("http://{}", var("CORE_BIND").unwrap_or_else(|| "127.0.0.1:4870".into())));
     let factory = tara_factory::Factory::new(db.clone(), &app.api_key, factory_core_url);
     tokio::spawn(factory.clone().watch());
-    let fellows = Fellows::new(db.clone(), std::env::var("FELLOWS_MODEL").unwrap_or_else(|_| "nexus-auto".into())).with_live(live_updates.clone());
-    tokio::spawn(tara_fellows::watch(db.clone(), live_updates.clone()));
+    let fellows = Fellows::new(db.clone(), var("FELLOWS_MODEL").unwrap_or_else(|| tara_fellows::DEFAULT_MODEL.into()))
+        .with_served({
+            let gateway = gateway.clone();
+            move |model| gateway.models().iter().any(|served| served["id"] == model)
+        })
+        .with_live(live_updates.clone());
+    tokio::spawn(fellows.clone().watch());
     let skills = Skills::new(db.clone());
     let brain = tara_brain::Brain::new(db.clone());
     // The interpreter hears and translates through Tara Gateway on the member's credit; `INTERPRETER_MODEL` may name another route.
