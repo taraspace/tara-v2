@@ -10,5 +10,7 @@ deleting early refunds nothing. A term that ends unpaid stops the server, and 3 
 runs every five minutes and may run on several copies of the core at once, so every step rechecks its row.
 Tara acts only on the instance names in `core.server` (`tara2-{SERVERS_ENV}-…`): the provider account also holds
 other machines. Request bodies hold SSH keys and are never logged. Off without both `LIGHTSAIL_*` keys. Tests use
-a stand-in provider; **a run against real keys makes billed machines, so ask first.** Gaps: no web screen, never
-run against real Lightsail, staff see only the charges (as wallet operations), and no staff action on a server.
+a stand-in provider; **a run against real keys makes billed machines, so ask first.** Making and
+deleting a server worked on real Lightsail on 2026-12-24, but running a command did not: the IAM user also needs
+`lightsail:GetInstanceAccessDetails`. Signing in was tested with Ed25519, ECDSA and RSA certificates against OpenSSH.
+Gaps: no web screen, running a command not yet seen to work on real Lightsail, staff see only the charges (as wallet operations), and no staff action on a server.

@@ -1,13 +1,12 @@
-# Deploy: once CI has passed on a push to main, build only the images whose code changed since the last deploy,
-# push them to GitHub's registry, and have the server switch to them with no downtime (deploy/switch.sh,
-# blue-green). Pull requests never deploy; they only run ci.yml. A red CI deploys nothing, and neither does a change
+# Deploy: once CI has passed on a push to main, take the images images.yml built beside CI (only those whose code
+# changed since the last deploy), and have the server switch to them with no downtime (deploy/switch.sh, blue-green). Pull requests never deploy; they only run ci.yml. A red CI deploys nothing, and neither does a change
 # to docs alone. Run by hand (Actions > Deploy) to rebuild and deploy main as it is, CI or not; a run by hand on any
 # other branch deploys nothing. A commit older than the one already live is never switched to, so two pushes whose CI
 # finish out of order cannot roll the site back.
 #
 # Every action is pinned to a commit: this workflow holds the server's key and every app secret.
 #
-# Not CI: ci.yml keeps 3 minutes a job. A Rust image built without cache takes longer, so these jobs have their own.
+# Not CI: a Rust image built from nothing takes longer than CI may, so these jobs have their own limits.
 #
 # Repo secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (a key made only for this), DEPLOY_KNOWN_HOSTS.
 # Repo variable: SITE_URL. The app's own settings are the `beta` environment's secrets and variables, written to the
@@ -36,110 +35,14 @@ env:
   SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
-  # What changed since the last successful deploy: which images to build, and whether to deploy at all.
-  changes:
+  images:
     # Only a CI run on a push that passed; the weekly scheduled CI run never deploys.
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      core: ${{ steps.diff.outputs.core }}
-      api: ${{ steps.diff.outputs.api }}
-      web: ${{ steps.diff.outputs.web }}
-      hq: ${{ steps.diff.outputs.hq }}
-      deploy: ${{ steps.diff.outputs.deploy }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with: { fetch-depth: 0, ref: "${{ env.SHA }}" }
-      - id: diff
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
-        run: |
-          before=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy.yml --status success -L 1 --json headSha --jq '.[0].headSha // ""')
-          if [ "$MANUAL" = true ] || [ -z "$before" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
-            echo "building everything"; files=ALL
-          else
-            echo "since the last deploy, $before"
-            files=$(git diff --name-only "$before" "$SHA")
-          fi
-          # Runs are one at a time (concurrency), so the last successful deploy is what is live. Two pushes close
-          # together whose CI finished out of order: the newer commit is live already, and this older one must not
-          # replace it (nor move the :beta images back).
-          if [ -n "$before" ] && [ "$before" != "$SHA" ] && git cat-file -e "$before^{commit}" 2>/dev/null \
-            && git merge-base --is-ancestor "$SHA" "$before"; then
-            echo "::notice::$before is newer than $SHA and already deployed; nothing to do"
-            for name in core api web hq deploy; do echo "$name=false" >> "$GITHUB_OUTPUT"; done
-            exit 0
-          fi
-          printf '%s\n' "$files"
-          hit() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
-          # Each image and what it is built from (its Dockerfile copies these).
-          core='^(Cargo\.(toml|lock)|rustfmt\.toml|crates/|services/core/|services/api/drizzle/|config/|packages/sdk/src/thread-style\.json|deploy/core\.Dockerfile)'
-          api='^(services/api/|packages/|package\.json|bun\.lock|deploy/api\.Dockerfile)'
-          web='^(apps/web/|packages/|package\.json|bun\.lock|deploy/web\.Dockerfile)'
-          hq='^(apps/hq/|packages/|package\.json|bun\.lock|deploy/web\.Dockerfile)'
-          ship='^(deploy/|\.github/workflows/deploy\.yml)'
-          any=false
-          for name in core api web hq; do
-            if hit "${!name}"; then echo "$name=true" >> "$GITHUB_OUTPUT"; any=true; else echo "$name=false" >> "$GITHUB_OUTPUT"; fi
-          done
-          if [ "$any" = true ] || hit "$ship"; then echo "deploy=true" >> "$GITHUB_OUTPUT"; else echo "deploy=false" >> "$GITHUB_OUTPUT"; fi
-
-  image:
-    needs: changes
-    if: needs.changes.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    strategy:
-      matrix:
-        include:
-          - name: core
-            file: deploy/core.Dockerfile
-          - name: api
-            file: deploy/api.Dockerfile
-          - name: web
-            file: deploy/web.Dockerfile
-          - name: hq
-            file: deploy/web.Dockerfile
-    steps:
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # Unchanged: the last image built from main, under this commit's tag. Takes seconds, builds nothing.
-      - name: Reuse the last image
-        id: reuse
-        if: needs.changes.outputs[matrix.name] != 'true'
-        continue-on-error: true
-        run: docker buildx imagetools create -t "$REGISTRY/${{ matrix.name }}:$SHA" "$REGISTRY/${{ matrix.name }}:beta"
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
-        with: { ref: "${{ env.SHA }}" }
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        if: needs.changes.outputs[matrix.name] == 'true' || steps.reuse.outcome == 'failure'
-        with:
-          context: .
-          file: ${{ matrix.file }}
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ matrix.name }}:${{ env.SHA }}
-            ${{ env.REGISTRY }}/${{ matrix.name }}:beta
-          build-args: |
-            APP=${{ matrix.name == 'hq' && 'hq' || 'web' }}
-            NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL }}
-          # In our registry, not GitHub's cache: that one is shared with CI, whose large Rust caches pushed the core's
-          # compiled libraries out, and the next core image took 13 to 15 minutes instead of 5 or 6. A failed save
-          # never fails the deploy.
-          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.name }}:buildcache
-          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.name }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+    uses: ./.github/workflows/images.yml
 
   server:
-    needs: [changes, image]
-    if: needs.changes.outputs.deploy == 'true'
+    needs: images
+    if: needs.images.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: beta

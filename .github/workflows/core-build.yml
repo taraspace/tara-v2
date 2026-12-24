@@ -1,0 +1,43 @@
+# Core build: compile the core from nothing and keep the result as an image (core-build), so the next core image compiles
+# only the crates that changed since (images.yml). It takes several minutes, and no deploy waits for it. Always from
+# nothing, never from the last one: nothing old can build up in it.
+name: Core build
+
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.toml", "Cargo.lock", "crates/**", "services/core/**", "deploy/core.Dockerfile", ".github/workflows/core-build.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: core-build
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  compile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Tagged by the hash of the Dockerfile's compile stages (images.yml looks for the same): another Rust or C toolchain never starts from this one.
+      - id: tag
+        run: echo "image=ghcr.io/$GITHUB_REPOSITORY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/core.Dockerfile
+          target: compile
+          platforms: linux/amd64
+          provenance: false
+          outputs: type=image,name=${{ steps.tag.outputs.image }},push=true,compression=zstd

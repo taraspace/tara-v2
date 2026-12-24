@@ -199,7 +199,8 @@ dumped nightly and before each deploy to R2 (`deploy/backup.sh`).
 
 ## CI
 
-**CI must finish within 5 minutes** (raised from 3 on 2026-12-21). Every job runs in parallel and has `timeout-minutes: 5`; never raise it further.
+**CI must finish within 5 minutes**; only `core-lint` and `core-test` may take 10, for a cold or changed cache (raised on
+2026-12-24). Every job runs in parallel with `timeout-minutes` set to its limit; never raise them further without asking.
 If a job gets slow, split it, cache it or use a prebuilt tool. Never compile a tool in CI, and do not drop a
 check to save time without asking. Rust jobs build from a cache saved by `main`; a cold cache stops early on
 purpose and saves what it built, so the next run finishes. Engine workflows run only when their folder changes;

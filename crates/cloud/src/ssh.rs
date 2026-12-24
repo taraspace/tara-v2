@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use russh::{
     ChannelMsg, client,
-    keys::{Certificate, PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key},
+    keys::{Certificate, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key},
 };
 use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode};
@@ -57,8 +57,10 @@ pub async fn run(details: &Value, command: &str, timeout: Duration) -> Result<Va
 
     let work = async {
         let mut session = client::connect(config, (ip.as_str(), 22), Host { keys }).await.map_err(failed)?;
+        // Only RSA keys use this. Without it they sign with SHA-1, which OpenSSH refuses since 8.8 (Ubuntu 22.04).
+        let hash = session.best_supported_rsa_hash().await.map_err(failed)?.unwrap_or(Some(HashAlg::Sha512));
         let signed_in = session
-            .authenticate_openssh_cert(&user, PrivateKeyWithHashAlg::new(Arc::new(key), None), cert)
+            .authenticate_openssh_cert(&user, PrivateKeyWithHashAlg::new(Arc::new(key), hash), cert)
             .await
             .map_err(failed)?;
         if !signed_in.success() {

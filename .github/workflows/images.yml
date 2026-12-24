@@ -1,0 +1,152 @@
+# Images: build the images whose code changed since the last deploy and push them to GitHub's registry, tagged with the
+# commit. It runs twice for a push to main: at once, beside CI, so the images are ready when CI passes; and as the
+# first part of deploy.yml, which waits for that early run and builds only what it did not leave behind.
+# Building is not deploying: nothing here reaches the server, and deploy.yml starts only once CI is green.
+#
+# Every action is pinned to a commit: this workflow can write the images the server runs.
+name: Images
+
+on:
+  push:
+    branches: [main]
+    # The same as ci.yml: without a CI run nothing deploys.
+    paths-ignore: ["tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
+  workflow_call:
+    outputs:
+      deploy:
+        description: Whether anything that reaches the server changed
+        value: ${{ jobs.changes.outputs.deploy }}
+
+permissions:
+  contents: read
+  packages: write
+  actions: read # to find the last successful deploy and the early run
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}
+  # The commit CI passed on when called by a deploy, else the one pushed (or main's head, by hand).
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  # What changed since the last successful deploy: which images to build, and whether to deploy at all.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      core: ${{ steps.diff.outputs.core }}
+      api: ${{ steps.diff.outputs.api }}
+      web: ${{ steps.diff.outputs.web }}
+      hq: ${{ steps.diff.outputs.hq }}
+      deploy: ${{ steps.diff.outputs.deploy }}
+      before: ${{ steps.diff.outputs.before }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { fetch-depth: 0, ref: "${{ env.SHA }}" }
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          before=$(gh run list -R "$GITHUB_REPOSITORY" --workflow deploy.yml --status success -L 1 --json headSha --jq '.[0].headSha // ""')
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          if [ "$MANUAL" = true ] || [ -z "$before" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+            echo "building everything"; files=ALL
+          else
+            echo "since the last deploy, $before"
+            files=$(git diff --name-only "$before" "$SHA")
+          fi
+          # Runs are one at a time (concurrency), so the last successful deploy is what is live. Two pushes close
+          # together whose CI finished out of order: the newer commit is live already, and this older one must not
+          # replace it.
+          if [ -n "$before" ] && [ "$before" != "$SHA" ] && git cat-file -e "$before^{commit}" 2>/dev/null \
+            && git merge-base --is-ancestor "$SHA" "$before"; then
+            echo "::notice::$before is newer than $SHA and already deployed; nothing to do"
+            for name in core api web hq deploy; do echo "$name=false" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+          printf '%s\n' "$files"
+          hit() { [ "$files" = ALL ] || printf '%s\n' "$files" | grep -qE "$1"; }
+          # Each image and what it is built from (its Dockerfile copies these).
+          core='^(Cargo\.(toml|lock)|rustfmt\.toml|crates/|services/core/|services/api/drizzle/|config/|packages/sdk/src/thread-style\.json|deploy/core\.Dockerfile)'
+          api='^(services/api/|packages/|package\.json|bun\.lock|deploy/api\.Dockerfile)'
+          web='^(apps/web/|packages/|package\.json|bun\.lock|deploy/web\.Dockerfile)'
+          hq='^(apps/hq/|packages/|package\.json|bun\.lock|deploy/web\.Dockerfile)'
+          ship='^(deploy/|\.github/workflows/(deploy|images)\.yml)'
+          any=false
+          for name in core api web hq; do
+            if hit "${!name}"; then echo "$name=true" >> "$GITHUB_OUTPUT"; any=true; else echo "$name=false" >> "$GITHUB_OUTPUT"; fi
+          done
+          if [ "$any" = true ] || hit "$ship"; then echo "deploy=true" >> "$GITHUB_OUTPUT"; else echo "deploy=false" >> "$GITHUB_OUTPUT"; fi
+
+  image:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - name: core
+            file: deploy/core.Dockerfile
+          - name: api
+            file: deploy/api.Dockerfile
+          - name: web
+            file: deploy/web.Dockerfile
+          - name: hq
+            file: deploy/web.Dockerfile
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.name }}
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Changed: the image the early run built for this commit, once that run ends. Unchanged: the image that is live,
+      # under this commit's tag. A deploy by hand builds everything again.
+      - name: Look for a ready image
+        id: ready
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ needs.changes.outputs[matrix.name] }}
+          BEFORE: ${{ needs.changes.outputs.before }}
+        run: |
+          if [ "$CHANGED" != true ] && [ -n "$BEFORE" ] && docker buildx imagetools create -t "$IMAGE:$SHA" "$IMAGE:$BEFORE"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            early=$(gh run list -R "$GITHUB_REPOSITORY" --workflow images.yml --event push --commit "$SHA" -L 1 --json databaseId --jq '.[0].databaseId // ""')
+            if [ -n "$early" ]; then timeout 1200 gh run watch "$early" -R "$GITHUB_REPOSITORY" --interval 5 > /dev/null || true; fi
+            if docker buildx imagetools inspect "$IMAGE:$SHA" > /dev/null 2>&1; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: steps.ready.outputs.found != 'true'
+        with: { ref: "${{ env.SHA }}" }
+      # The core starts from what core-build.yml compiled with these same first stages of the Dockerfile, so with this same
+      # Rust. None yet (they just changed): it compiles everything, which takes several minutes more.
+      - name: Where compiling starts
+        id: compiled
+        if: steps.ready.outputs.found != 'true' && matrix.name == 'core'
+        run: |
+          from="$REGISTRY/core-build:$(sed '/^FROM debian/Q' deploy/core.Dockerfile | sha256sum | cut -c1-16)"
+          if ! docker buildx imagetools inspect "$from" > /dev/null 2>&1; then from=build; fi
+          echo "from=$from" | tee -a "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: steps.ready.outputs.found != 'true'
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.SHA }}
+          build-args: |
+            APP=${{ matrix.name == 'hq' && 'hq' || 'web' }}
+            NEXT_PUBLIC_SITE_URL=${{ vars.SITE_URL }}
+            COMPILED=${{ steps.compiled.outputs.from || 'build' }}
+          # In our registry, not GitHub's cache: that one is shared with CI, whose large Rust caches push others out.
+          # The core keeps only its final layers (min): its compiled code comes from core-build. A failed save never
+          # fails the build.
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=${{ matrix.name == 'core' && 'min' || 'max' }},image-manifest=true,oci-mediatypes=true,ignore-error=true
