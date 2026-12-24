@@ -78,12 +78,22 @@ fn stroke_strength() -> f64 {
     1.0
 }
 
+/// Out of 100.
+fn denoise_strength() -> f64 {
+    50.0
+}
+
 fn descratch_threshold() -> f64 {
     18.0
 }
 
 fn descratch_radius() -> f64 {
     2.0
+}
+
+/// Out of 100: a scratch is taken away whole unless asked otherwise.
+fn descratch_strength() -> f64 {
+    100.0
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -205,7 +215,7 @@ pub enum Step {
     Denoise {
         #[serde(default = "denoise_radius")]
         radius: f64,
-        #[serde(default = "even")]
+        #[serde(default = "denoise_strength")]
         strength: f64,
     },
     /// Removes tiny dust spots by replacing outliers with the 3x3 median; `threshold` is 0 to 255.
@@ -248,7 +258,7 @@ pub enum Step {
         threshold: f64,
         #[serde(default = "descratch_radius")]
         radius: f64,
-        #[serde(default = "even")]
+        #[serde(default = "descratch_strength")]
         strength: f64,
     },
 }
