@@ -19,8 +19,8 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   (`follow_from`), so no piece is skipped. Sending opens the connection to the model's provider ahead of the call
   (`Gateway::warm`). Gap: the web does not post its profile yet, and the CLI reads a reply when done, not as it streams.
 - A message may name `effort` (`reasoning_effort`). Bedrock gets it only for models AWS documents a control for
-  (Nova 2: `low` or `medium`; Kimi K3: `none` to `high`), in `crates/gateway/src/bedrock.rs` (`efforts`); GLM and
-  Kimi K2.5 have none. Nemotron on NVIDIA takes `none`, `medium` (not Lightning) and `high`, sent as
+  (Nova 2: `low` or `medium`; Kimi K3.1: `none` to `high`), in `crates/gateway/src/bedrock.rs` (`efforts`); GLM
+  has none. Nemotron on NVIDIA takes `none`, `medium` (not Lightning) and `high`, sent as
   `chat_template_kwargs` (`crates/gateway/src/nvidia.rs`). Those levels are `efforts` on each chat model in `/v1/models`; chat refuses any other (400),
   and the web shows the switch, the Settings model cards and their API example only with them. A new level is
   offered only after a measured call shows it changes the reply.

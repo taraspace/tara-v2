@@ -60,7 +60,6 @@ impl Fellows {
                     "brief": {"type": "string", "maxLength": MAX_BRIEF, "description": "Who the fellow is and how it works, for every task."},
                     "icon": {"type": "string", "maxLength": MAX_ICON, "description": "Short icon key such as sparkles, bot, search, pen, chart, calendar, mail or code."},
                     "tasks": {"type": "array", "maxItems": MAX_TASKS, "items": task_schema()},
-                    "model": {"type": "string"},
                     "maxPerDay": {"type": "integer", "minimum": 1, "maximum": MAX_PER_DAY, "description": "Runs a day across all its tasks."}
                 }),
                 &["name", "brief"],
@@ -139,7 +138,6 @@ impl Fellows {
                     name: &input.name,
                     brief: &input.brief,
                     icon: input.icon.as_deref(),
-                    model: input.model.as_deref(),
                     tasks: input
                         .tasks
                         .iter()
@@ -201,7 +199,9 @@ struct Create {
     icon: Option<String>,
     #[serde(default)]
     tasks: Vec<TaskInput>,
-    model: Option<String>,
+    /// Older callers may still name a model. It is taken and not used: every fellow runs on the current one.
+    #[serde(default, rename = "model")]
+    _model: serde::de::IgnoredAny,
     max_per_day: Option<i32>,
 }
 
@@ -250,6 +250,16 @@ struct StopTask {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_named_by_an_older_caller_is_taken_and_not_needed() {
+        for input in [
+            json!({"name": "Ploy", "brief": "Calm"}),
+            json!({"name": "Ploy", "brief": "Calm", "model": "kimi-k3"}),
+        ] {
+            assert!(serde_json::from_value::<Create>(input).is_ok());
+        }
+    }
 
     #[test]
     fn task_input_accepts_the_documented_camel_case_session_mode() {
