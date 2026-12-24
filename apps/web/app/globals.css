@@ -441,6 +441,17 @@ aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="frosted"] [data-slot=
 aside:not([data-orbit-wallpaper="none"])[data-orbit-glass="clear"] [data-slot="orbit-bar"] { background-color: color-mix(in oklab, var(--background) 0%, transparent) !important; border-color: color-mix(in oklab, var(--foreground) 14%, transparent) !important; box-shadow: none !important; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 /* With a glass or clear chat surface, Orbit (home and open apps) shares the chat's backdrop instead of painting its own solid colour. */
 html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] { background-color: transparent !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* Every backdrop is a dark or strong colour, and light mode writes in dark ink: without a floor the text drowns. So in
+   light mode the glass keeps enough of the page colour to read over even a black backdrop, Orbit gets the same veil
+   instead of none, and faint text is darkened. Dark mode is unchanged. */
+html:not(.dark)[data-chat-surface="glass"] { --chat-glass: 86%; }
+html:not(.dark)[data-chat-surface="clear"] { --chat-glass: 74%; }
+html:not(.dark)[data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html:not(.dark)[data-chat-surface="clear"] [data-slot="sidebar-wrapper"] { --muted-foreground: color-mix(in oklab, var(--foreground) 75%, var(--background)); }
+@media (min-width: 1024px) {
+  html:not(.dark)[data-chat-surface="glass"] aside[aria-label^="Orbit"], html:not(.dark)[data-chat-surface="clear"] aside[aria-label^="Orbit"] {
+    background-color: color-mix(in oklab, var(--background) var(--chat-glass), transparent) !important;
+  }
+}
 /* On phones Orbit sits over the chat: sharing that backdrop would show chat text through the sheet, so frost it instead. */
 @media (max-width: 1023px) {
   html[data-chat-surface="glass"] aside[aria-label="Orbit"], html[data-chat-surface="clear"] aside[aria-label="Orbit"] {
