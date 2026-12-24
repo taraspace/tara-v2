@@ -183,7 +183,7 @@ export function lint(options: { app?: string; root?: string } = {}): LintResult 
   const core = parseCoreApps(coreSrc);
   const webSrc = read(root, "apps/web/lib/orbit/apps.ts");
   const web = parseWebApps(webSrc);
-  const panelSrc = read(root, "apps/web/components/panel/right-panel.tsx");
+  const panelSrc = read(root, "apps/web/components/panel/orbit-app-view.tsx");
   const chatToolsSrc = read(root, "services/core/src/chat_tools.rs");
   summary.coreApps = core.ids.length;
   summary.screens = core.screens.length;
@@ -226,7 +226,7 @@ export function lint(options: { app?: string; root?: string } = {}): LintResult 
       report(`apps.ts: "${id}" is not in the core APPS manifest and not in the documented web-only list`);
     }
     const dispatched = new RegExp(`app === "${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`).test(panelSrc) || web.actionApps.includes(id) || id === "artifacts";
-    if (!dispatched) report(`right-panel.tsx: app "${id}" has no screen branch, ActionsApp entry or fallback`);
+    if (!dispatched) report(`orbit-app-view.tsx: app "${id}" has no screen branch, ActionsApp entry or fallback`);
   }
   for (const id of web.ids) {
     if (!web.orbit.has(id)) report(`apps.ts: "${id}" is in AppId but not in ORBIT_APPS`);
@@ -270,7 +270,7 @@ export function lint(options: { app?: string; root?: string } = {}): LintResult 
     if (manifest.screen !== false) {
       if (!core.screens.includes(id)) report(`crates/${folder}: app "${id}" has screen true but is not in apps.rs SCREENS`);
       if (!web.orbit.has(id) || !web.ids.includes(id)) report(`apps.ts: app "${id}" is missing from AppId / ORBIT_APPS`);
-      if (!panelSrc.includes(`app === "${id}"`)) report(`right-panel.tsx: no screen branch for app "${id}"`);
+      if (!panelSrc.includes(`app === "${id}"`)) report(`orbit-app-view.tsx: no screen branch for app "${id}"`);
       const screenFile = `apps/web/components/panel/${id}-app.tsx`;
       if (!exists(root, screenFile)) {
         report(`${screenFile}: missing screen for app "${id}"`);

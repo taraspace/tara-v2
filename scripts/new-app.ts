@@ -300,7 +300,7 @@ if (wire) {
     },
   ]);
 
-  // web: apps.ts + right-panel.tsx
+  // web: apps.ts + orbit-app-view.tsx
   if (screen) {
     const appsPath = join(root, "apps/web/lib/orbit/apps.ts");
     let appsSrc = readFileSync(appsPath, "utf8");
@@ -327,14 +327,14 @@ if (wire) {
     appsSrc = appsSrc.slice(0, orbitEnd) + entry + appsSrc.slice(orbitEnd);
     writeFileSync(appsPath, appsSrc, "utf8");
 
-    patch("apps/web/components/panel/right-panel.tsx", [
+    patch("apps/web/components/panel/orbit-app-view.tsx", [
       {
-        find: `import { ActionsApp } from "@/components/panel/actions-app";`,
-        replace: `import { ActionsApp } from "@/components/panel/actions-app";\nimport { ${typeName} } from "@/components/panel/${id}-app";`,
+        find: `const ActionsApp = lazyApp(() => import("@/components/panel/actions-app").then((module) => module.ActionsApp));`,
+        replace: `const ActionsApp = lazyApp(() => import("@/components/panel/actions-app").then((module) => module.ActionsApp));\nconst ${typeName} = lazyApp(() => import("@/components/panel/${id}-app").then((module) => module.${typeName}));`,
       },
       {
-        find: `              : ACTION_APPS.includes(app) ? <ActionsApp app={app} />`,
-        replace: `              : app === "${id}" ? <${typeName} bar={active === app ? bar : null} onText={(text) => { onText(text); show(); }} />\n              : ACTION_APPS.includes(app) ? <ActionsApp app={app} />`,
+        find: `        : ACTION_APPS.includes(app) ? <ActionsApp app={app} />`,
+        replace: `        : app === "${id}" ? <${typeName} bar={bar} onText={onText} />\n        : ACTION_APPS.includes(app) ? <ActionsApp app={app} />`,
       },
     ]);
   }
