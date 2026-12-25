@@ -610,6 +610,8 @@ async fn only_a_signed_in_person_watches_a_design_or_uses_the_picture_routes() {
     let app = tara_core::image_routes::router(auth, gateway, spaces, db);
     for (method, path, body) in [
         ("GET", "/v1/designs/logo/events", None),
+        ("GET", "/v1/images/file?picture=a.png", None),
+        ("POST", "/v1/images/make", Some(json!({"prompt": "a red fox"}))),
         ("POST", "/v1/images/pen", Some(json!({"image": "", "steps": []}))),
         ("POST", "/v1/images/edit", Some(json!({"tool": "prompt", "image": ""}))),
     ] {

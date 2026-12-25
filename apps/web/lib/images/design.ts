@@ -47,7 +47,11 @@ export type Shape = {
   /** Has something only the core can draw (a blend, dashes, wrapped text), so its art is shown even while it is out of date. */
   extra: boolean;
   art: Art | null;
+  /** The one picture this is, or holds (a photo cut to a frame is a group). Changing `picture` swaps it in place. */
+  photo: Photo | null;
 };
+/** `picture` is `space/file`, as the design names it; `box` is where it is in the shape, in parts of the shape's size. */
+export type Photo = { id: string; picture: string; fit: "cover" | "contain" | "fill"; box: [number, number, number, number]; own: boolean; turned: boolean };
 export type Shadow = { x: number; y: number; blur: number; color: string };
 export type Gradient = { angle: number; from: string; to: string };
 /** The core's drawing of a shape: where it goes, the shape's own box, and what the shape was like when it was drawn. */
@@ -120,7 +124,7 @@ export function newShape(kind: Kind, patch: Partial<Shape> = {}): Shape {
     id: shapeId(), kind, x: 0, y: 0, width: 120, height: 80,
     fill: kind === "line" ? null : "#e5484d", stroke: kind === "line" ? "#111111" : null,
     strokeWidth: kind === "line" ? 4 : 0, radius: 0, text: "Text", fontSize: 32, family: "sans-serif", bold: false, path: null,
-    opacity: 1, rotate: 0, shadow: null, gradient: null, italic: false, align: "left", cap: "round", join: "round", extra: false, art: null, ...patch,
+    opacity: 1, rotate: 0, shadow: null, gradient: null, italic: false, align: "left", cap: "round", join: "round", extra: false, art: null, photo: null, ...patch,
   };
 }
 
@@ -373,6 +377,7 @@ function changesOf(before: Shape, after: Shape): Operation[] {
   if (after.kind === "art") {
     if (after.width !== before.width || after.height !== before.height) out.push({ type: "place", id: after.id, x: n(after.x), y: n(after.y), width: n(Math.max(1, after.width)), height: n(Math.max(1, after.height)) });
     else if (from.x !== to.x || from.y !== to.y) out.push({ type: "move", ids: [after.id], dx: n(to.x - from.x), dy: n(to.y - from.y) });
+    if (after.photo && before.photo && after.photo.picture !== before.photo.picture) out.push({ type: "set", id: after.photo.id, picture: after.photo.picture });
   }
   const was: Operation = { ...geometryOf(before), ...styleOf(before) };
   const now: Operation = { ...geometryOf(after), ...styleOf(after) };
@@ -408,6 +413,24 @@ function turnOf(value: unknown): number | null {
 }
 
 export type Part = Rect & { id: string; box: [number, number, number, number]; key: string; svg?: string | null };
+
+/** The one picture in an object, or null when it has none or several. */
+function photoOf(node: Node, [x, y, width, height]: Part["box"]): Photo | null {
+  const found: { node: Node; turned: boolean }[] = [];
+  const look = (one: Node, turned: boolean) => {
+    const now = turned || Array.isArray(one.transform);
+    if (one.kind === "image") found.push({ node: one, turned: now });
+    if (Array.isArray(one.children)) for (const child of one.children) look(record(child), now);
+  };
+  look(node, false);
+  const only = found.length === 1 ? found[0]! : null;
+  if (!only || typeof only.node.id !== "string" || typeof only.node.picture !== "string" || width <= 0 || height <= 0) return null;
+  const part = (value: number) => Math.round(value * 10_000) / 10_000;
+  return {
+    id: only.node.id, picture: only.node.picture, fit: one(only.node.fit, ["cover", "contain", "fill"], "cover"), own: only.node === node, turned: only.turned,
+    box: [part((num(only.node.x) - x) / width), part((num(only.node.y) - y) / height), part(num(only.node.width) / width), part(num(only.node.height) / height)],
+  };
+}
 
 /** One object of the document as a shape, or null when there is nothing to show or grab. */
 function shapeOf(node: Node, part: Part | undefined): Shape | null {
@@ -455,7 +478,7 @@ function shapeOf(node: Node, part: Part | undefined): Shape | null {
   if (!shape) {
     if (!part) return null;
     const [x, y, width, height] = part.box;
-    shape = newShape("art", { id, x, y, width, height, opacity: base.opacity, shadow: base.shadow, fill: null });
+    shape = newShape("art", { id, x, y, width, height, opacity: base.opacity, shadow: base.shadow, fill: null, photo: photoOf(node, part.box) });
   }
   if (part) {
     const [x, y, width, height] = part.box;
@@ -535,7 +558,7 @@ export function designChanges(there: Known, here: Shape[]): Operation[] {
 
 // ------------------------------------------------------------------------------------------------ the core
 
-const apps = createTaraApps({
+export const designApps = createTaraApps({
   baseUrl: "",
   token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
 });
@@ -553,7 +576,7 @@ export function inRuns<T>(operations: T[], most = 180, bytes = 80_000): T[][] {
   return runs;
 }
 
-const result = async <T>(action: string, input: Record<string, unknown>) => (await apps.run("design", action, input)).result as T;
+const result = async <T>(action: string, input: Record<string, unknown>) => (await designApps.run("design", action, input)).result as T;
 
 export const designClient = {
   list: () => result<{ designs: DesignFile[] }>("list_designs", {}),

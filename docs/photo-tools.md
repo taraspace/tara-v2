@@ -65,7 +65,7 @@ steps and ranges stay fixed, only the recipe is new.
 
 ### B. Browser tools Tara can drive (free, picture never leaves the person's computer)
 
-Same idea as `place_picture`: Tara calls a tool, the open editor runs it on its canvas.
+Same idea as `adjust_picture`: Tara calls a tool, the open editor runs it on its canvas.
 
 - `editor_adjust` (brightness, contrast, saturation, hue, blur, sharpen), `editor_crop`, `editor_shrink`,
   `editor_rotate`, `editor_extend`, `editor_select` (a box), `editor_undo`.
@@ -113,7 +113,7 @@ Free, server (pentool recipes in `crates/design/src/photo.rs`):
 `photo_analyze`, `photo_auto_fix` (levels, white balance, contrast), `photo_restore_faded`, `photo_tone`
 (black and white, sepia, tint), `photo_levels`, `photo_curves`, `photo_before_after`.
 
-Free, browser (device asks like `place_picture`): `editor_adjust`, `editor_crop`, `editor_shrink`, `editor_rotate`,
+Free, browser (like `adjust_picture`): `editor_adjust`, `editor_crop`, `editor_shrink`, `editor_rotate`,
 `editor_extend`, `editor_select`, `editor_undo`, `editor_histogram`, `editor_look` (opt in).
 
 Credit, Gateway (ask first, price shown): `restore_scratches`, `restore_upscale`, `restore_colourise`,

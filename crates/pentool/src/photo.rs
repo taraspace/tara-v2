@@ -1,5 +1,5 @@
 //! Fixed edits of one picture. The same steps on the same picture give the same bytes; no model is asked.
-use std::io::Cursor;
+use std::{collections::HashMap, io::Cursor};
 
 use image::{DynamicImage, ImageDecoder as _, ImageReader, Rgba, RgbaImage, imageops};
 use serde::Deserialize;
@@ -10,7 +10,7 @@ use crate::geometry::Area;
 use crate::{Deadline, Result, limits, scene};
 
 /// The steps' names, in the order a screen lists them.
-pub const STEPS: [&str; 29] = [
+pub const STEPS: [&str; 30] = [
     "crop",
     "rotate",
     "flip",
@@ -40,6 +40,7 @@ pub const STEPS: [&str; 29] = [
     "tint",
     "stroke",
     "descratch",
+    "clear",
 ];
 
 fn full() -> f64 {
@@ -261,6 +262,18 @@ pub enum Step {
         #[serde(default = "descratch_strength")]
         strength: f64,
     },
+    /// Makes one patch of plain colour see-through: the pixels joined to the point (fractions of the picture) that are
+    /// within `tolerance` (0 to 128) of its colour. For what a cut-out left behind, such as the gap in a handle.
+    Clear {
+        x: f64,
+        y: f64,
+        #[serde(default = "clear_tolerance")]
+        tolerance: f64,
+    },
+}
+
+fn clear_tolerance() -> f64 {
+    24.0
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -396,8 +409,10 @@ fn look_of(picture: &RgbaImage) -> (f64, f64, f64, f64) {
 
 /// Makes a before/after comparison picture and measures both pictures. The result is a PNG.
 pub fn compare(before: &[u8], after: &[u8], layout: CompareLayout, deadline: &Deadline) -> Result<Compared> {
-    let before_img = open(before, 640)?;
-    let after_open = open(after, 640)?;
+    let mut before_img = open(before, 640)?;
+    let mut after_open = open(after, 640)?;
+    // A cut-out keeps its old colours under what is see-through, so it must be shown and counted as see-through.
+    let (clear_b, clear_a) = (on_squares(&mut before_img), on_squares(&mut after_open));
     deadline.check()?;
     let (w, h) = before_img.dimensions();
     let after_img = if after_open.dimensions() == (w, h) {
@@ -469,8 +484,8 @@ pub fn compare(before: &[u8], after: &[u8], layout: CompareLayout, deadline: &De
         width: out_w,
         height: out_h,
         metrics: json!({
-            "before": {"meanLuma": mean_b, "contrast": contrast_b, "sharpness": sharp_b, "brightShare": bright_b},
-            "after": {"meanLuma": mean_a, "contrast": contrast_a, "sharpness": sharp_a, "brightShare": bright_a},
+            "before": {"meanLuma": mean_b, "contrast": contrast_b, "sharpness": sharp_b, "brightShare": bright_b, "seeThroughPercent": clear_b},
+            "after": {"meanLuma": mean_a, "contrast": contrast_a, "sharpness": sharp_a, "brightShare": bright_a, "seeThroughPercent": clear_a},
             "changedPercent": changed as f64 / total as f64 * 100.0,
         }),
     })
@@ -632,6 +647,11 @@ pub fn check(steps: &[Step]) -> Result<()> {
             within(*radius, 0.5, 12.0, "descratch radius")?;
             within(*strength, 0.0, 100.0, "descratch strength")
         }
+        Step::Clear { x, y, tolerance } => {
+            within(*x, 0.0, 1.0, "clear x")?;
+            within(*y, 0.0, 1.0, "clear y")?;
+            within(*tolerance, 0.0, 128.0, "clear tolerance")
+        }
         Step::Flip { .. } | Step::Auto | Step::Grayscale | Step::Sepia | Step::Invert => Ok(()),
     })
 }
@@ -692,6 +712,126 @@ pub(crate) fn upright(bytes: &[u8], edge: u32) -> Result<Option<Vec<u8>>> {
     drop(decoder);
     let picture = open(bytes, edge)?;
     encode(picture, if clear { Format::Png } else { Format::Jpeg }, 92, !clear).map(Some)
+}
+
+/// What a picture is, for choosing where it goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Facts {
+    pub width: u32,
+    pub height: u32,
+    /// Some of it really is see-through (a cut-out, a logo), not only able to be.
+    pub see_through: bool,
+    /// Its main colours, most used first, as `#rrggbb`. What is see-through is not counted.
+    pub colors: Vec<String>,
+}
+
+pub fn describe(bytes: &[u8]) -> Result<Facts> {
+    let shown = decoder(bytes)?;
+    let (mut width, mut height) = shown.dimensions();
+    drop(shown);
+    let small = open(bytes, 160)?;
+    // The camera may have been held sideways.
+    if (width > height) != (small.width() > small.height()) && small.width() != small.height() {
+        (width, height) = (height, width);
+    }
+    let clear = small.pixels().filter(|pixel| pixel[3] < 128).count();
+    // Close shades together, each with how often it is there. A soft edge mixes with what is behind it, so only solid pixels count.
+    let mut seen: HashMap<[u8; 3], HashMap<[u8; 3], u64>> = HashMap::new();
+    let mut solid = 0;
+    for pixel in small.pixels().filter(|pixel| pixel[3] >= 250) {
+        let [red, green, blue, _] = pixel.0;
+        *seen
+            .entry([red >> 5, green >> 5, blue >> 5])
+            .or_default()
+            .entry([red, green, blue])
+            .or_default() += 1;
+        solid += 1;
+    }
+    let mut groups: Vec<(u64, [u64; 3])> = seen
+        .into_values()
+        .map(|shades| {
+            let count: u64 = shades.values().sum();
+            let (most, often) = shades
+                .iter()
+                .max_by_key(|(shade, often)| (**often, **shade))
+                .map_or(([0; 3], 0), |(a, b)| (*a, *b));
+            // A flat colour (a logo's) is given exactly; a photo's shades are averaged.
+            let colour = if often * 2 >= count {
+                most.map(u64::from)
+            } else {
+                [0, 1, 2].map(|part| shades.iter().map(|(shade, often)| u64::from(shade[part]) * often).sum::<u64>() / count)
+            };
+            (count, colour)
+        })
+        .collect();
+    groups.sort_unstable_by(|a, b| b.cmp(a));
+    let mut colors: Vec<[u64; 3]> = vec![];
+    for (count, colour) in groups {
+        // A stray speck is not one of its colours.
+        if count * 100 < solid || colors.len() == 5 {
+            break;
+        }
+        // One colour's shades are one colour here.
+        if colors.iter().all(|one| one.iter().zip(colour).map(|(a, b)| a.abs_diff(b)).sum::<u64>() > 90) {
+            colors.push(colour);
+        }
+    }
+    Ok(Facts {
+        width,
+        height,
+        see_through: clear * 100 > (small.width() * small.height()) as usize,
+        colors: colors.iter().map(|[red, green, blue]| format!("#{red:02x}{green:02x}{blue:02x}")).collect(),
+    })
+}
+
+/// A picture for a model to work on: upright, and no side over `edge`.
+pub fn prepare(bytes: &[u8], edge: u32) -> Result<Vec<u8>> {
+    let clear = decoder(bytes)?.color_type().has_alpha();
+    let picture = open(bytes, edge)?;
+    encode(picture, if clear { Format::Png } else { Format::Jpeg }, 92, !clear)
+}
+
+/// A small copy to look at, and how much of the picture is see-through (percent). What is see-through is shown as grey
+/// squares: a viewer that ignores it would show the colours a cut-out still carries there, as if nothing had been cut.
+pub fn preview(bytes: &[u8], edge: u32) -> Result<(Vec<u8>, u32)> {
+    let mut picture = open(bytes, edge)?;
+    let clear = on_squares(&mut picture);
+    Ok((encode(picture, if clear > 0 { Format::Png } else { Format::Jpeg }, 92, true)?, clear))
+}
+
+fn on_squares(picture: &mut RgbaImage) -> u32 {
+    let mut clear = 0u64;
+    for (x, y, pixel) in picture.enumerate_pixels_mut() {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 255 {
+            continue;
+        }
+        clear += u64::from(alpha < 128);
+        let under = if (x / 12 + y / 12) % 2 == 0 { 236 } else { 196 };
+        for part in 0..3 {
+            pixel[part] = ((u32::from(pixel[part]) * alpha + under * (255 - alpha)) / 255) as u8;
+        }
+        pixel[3] = 255;
+    }
+    (clear * 100).div_ceil(u64::from(picture.width()) * u64::from(picture.height())) as u32
+}
+
+/// A mask the size of a picture: white inside `area` (x, y, width, height, as fractions of the picture), black elsewhere.
+pub fn mask(bytes: &[u8], area: [f64; 4]) -> Result<Vec<u8>> {
+    let [x, y, width, height] = area;
+    if area.iter().any(|part| !part.is_finite()) || width <= 0.0 || height <= 0.0 || x >= 1.0 || y >= 1.0 || x + width <= 0.0 || y + height <= 0.0 {
+        return Err("area is x, y, width and height as fractions of the picture, 0 to 1".into());
+    }
+    let (wide, high) = decoder(bytes)?.dimensions();
+    let inside = |at: u32, size: u32, from: f64, long: f64| {
+        let part = (f64::from(at) + 0.5) / f64::from(size);
+        part >= from && part <= from + long
+    };
+    let picture = RgbaImage::from_fn(wide, high, |px, py| {
+        let on = inside(px, wide, x, width) && inside(py, high, y, height);
+        image::Rgba(if on { [255; 4] } else { [0, 0, 0, 255] })
+    });
+    encode(picture, Format::Png, 100, true)
 }
 
 /// Applies the steps in order. A picture larger than `edge` is made smaller first.
@@ -1166,9 +1306,52 @@ fn one(mut picture: RgbaImage, step: &Step, edge: u32) -> Result<RgbaImage> {
                 color: color.as_deref(),
             },
         )?,
+        Step::Clear { x, y, tolerance } => cleared(picture, *x, *y, *tolerance),
         Step::Descratch { threshold, radius, strength } if *strength > 0.0 => descratched(&picture, *threshold as f32, *radius, *strength as f32),
         _ => picture,
     })
+}
+
+fn cleared(mut picture: RgbaImage, x: f64, y: f64, tolerance: f64) -> RgbaImage {
+    let (width, height) = (picture.width() as usize, picture.height() as usize);
+    let spot = |part: f64, side: usize| ((part * side as f64) as usize).min(side - 1);
+    let start = spot(y, height) * width + spot(x, width);
+    let place = |at: usize| ((at % width) as u32, (at / width) as u32);
+    let (sx, sy) = place(start);
+    let colour = picture.get_pixel(sx, sy).0;
+    let far = |pixel: &Rgba<u8>| (0..3).map(|part| pixel[part].abs_diff(colour[part])).max().unwrap_or(0);
+    let near = |at: usize| {
+        let (x, y) = (at % width, at / width);
+        [
+            (x > 0).then(|| at - 1),
+            (x + 1 < width).then(|| at + 1),
+            (y > 0).then(|| at - width),
+            (y + 1 < height).then(|| at + width),
+        ]
+    };
+    let mut seen = vec![false; width * height];
+    let (mut stack, mut edge) = (vec![start], vec![]);
+    seen[start] = true;
+    while let Some(at) = stack.pop() {
+        let (x, y) = place(at);
+        picture.get_pixel_mut(x, y)[3] = 0;
+        for next in near(at).into_iter().flatten().filter(|next| !std::mem::replace(&mut seen[*next], true)) {
+            let (x, y) = place(next);
+            if f64::from(far(picture.get_pixel(x, y))) <= tolerance {
+                stack.push(next);
+            } else {
+                edge.push(next);
+            }
+        }
+    }
+    // The rim is part patch and part thing: it keeps as much as it differs, so no hard or coloured edge is left.
+    for at in edge {
+        let (x, y) = place(at);
+        let pixel = picture.get_pixel_mut(x, y);
+        let keep = (f64::from(far(pixel)) / (tolerance * 3.0).max(1.0)).min(1.0);
+        pixel[3] = (f64::from(pixel[3]) * keep) as u8;
+    }
+    picture
 }
 
 fn despeckled(picture: &RgbaImage, threshold: f32) -> RgbaImage {

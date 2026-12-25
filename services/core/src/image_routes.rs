@@ -1,4 +1,4 @@
-//! The Images screen's two routes: make a picture and send it back to the person to look at, and keep the one they
+//! The Images screen's routes: make a picture and send it back to the person to look at, and keep the one they
 //! accept in their own Spaces. Signed-in session only (API keys are refused; a program makes pictures at the Gateway's
 //! `/v1/images`). The person's own Space gets a picture only at `keep`, and the picture never goes through a model's
 //! context. Every picture made is also kept for abuse review (`core.image_audit`, the bytes in the Spaces bucket
@@ -103,6 +103,7 @@ pub fn router(auth: Auth, gateway: Arc<Gateway>, spaces: Spaces, db: PgPool) -> 
         .route("/v1/images/edit", post(edit))
         .route("/v1/images/pen", post(pen))
         .route("/v1/images/keep", post(keep))
+        .route("/v1/images/file", get(file))
         .route("/v1/designs/{name}/events", get(design_events))
         .layer(DefaultBodyLimit::max(MAX_PICTURE * 2))
         .with_state(Images {
@@ -134,7 +135,7 @@ async fn make(State(images): State<Images>, headers: HeaderMap, Json(input): Jso
     if !ASPECTS.contains(&aspect.as_str()) {
         return Err(bad("aspectRatio is not one of the offered shapes"));
     }
-    let (format, data) = run(&images, user, json!({"model": MODEL, "prompt": prompt, "aspect_ratio": aspect})).await?;
+    let (format, data) = run(&images.gateway, user, json!({"model": MODEL, "prompt": prompt, "aspect_ratio": aspect})).await?;
     let record = Record {
         account,
         prompt,
@@ -143,13 +144,13 @@ async fn make(State(images): State<Images>, headers: HeaderMap, Json(input): Jso
         tool: None,
         source: None,
     };
-    audit(&images, &record, &format, &data).await;
+    audit(&images.spaces, &images.db, &record, &format, &data).await;
     Ok(Json(json!({"model": MODEL, "format": format, "picture": data})))
 }
 
 /// One Gateway call as the member; the picture comes back as base64 with its format.
-async fn run(images: &Images, user: tara_auth::User, body: Value) -> Result<(String, String)> {
-    let response = tara_gateway::generate_image(images.gateway.clone(), user, body).await?;
+pub(crate) async fn run(gateway: &Arc<Gateway>, user: tara_auth::User, body: Value) -> Result<(String, String)> {
+    let response = tara_gateway::generate_image(gateway.clone(), user, body).await?;
     let bytes = to_bytes(response.into_body(), 32 * 1024 * 1024)
         .await
         .map_err(|_| Error(StatusCode::BAD_GATEWAY, "The picture could not be read".into()))?;
@@ -162,21 +163,21 @@ async fn run(images: &Images, user: tara_auth::User, body: Value) -> Result<(Str
 }
 
 /// What an edit starts from and which tool changes it. The picture and the mask are base64, as the screen draws them.
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Edit {
+pub(crate) struct Edit {
     /// `prompt`, `inpaint`, `erase`, `replace`, `recolor`, `background`, `upscale`, `outpaint` or `sketch`.
-    tool: String,
-    image: String,
+    pub(crate) tool: String,
+    pub(crate) image: String,
     /// A PNG the size of the picture: white where the tool may change it. `inpaint` and `erase` need one.
-    mask: Option<String>,
-    prompt: Option<String>,
+    pub(crate) mask: Option<String>,
+    pub(crate) prompt: Option<String>,
     /// What to find (`replace`, `recolor`).
-    find: Option<String>,
-    left: Option<u32>,
-    right: Option<u32>,
-    up: Option<u32>,
-    down: Option<u32>,
+    pub(crate) find: Option<String>,
+    pub(crate) left: Option<u32>,
+    pub(crate) right: Option<u32>,
+    pub(crate) up: Option<u32>,
+    pub(crate) down: Option<u32>,
 }
 
 const MAX_SOURCE: usize = 5 * 1024 * 1024;
@@ -205,7 +206,7 @@ fn text(value: &Option<String>, what: &str, least: usize, most: usize) -> Result
 }
 
 /// Which model and request a tool means; the rules of each tool live here and nowhere else.
-fn plan(edit: &Edit) -> Result<(&'static str, Value, String)> {
+pub(crate) fn plan(edit: &Edit) -> Result<(&'static str, Value, String)> {
     let image = edit.image.trim();
     let mask = || -> Result<String> {
         let mask = edit.mask.as_deref().ok_or_else(|| bad("Paint the area first: this tool needs a mask"))?;
@@ -296,7 +297,7 @@ async fn edit(State(images): State<Images>, headers: HeaderMap, Json(input): Jso
     }
     let (model, mut body, described) = plan(&input)?;
     body["model"] = json!(model);
-    let (format, data) = run(&images, user, body).await?;
+    let (format, data) = run(&images.gateway, user, body).await?;
     let record = Record {
         account,
         prompt: &described,
@@ -305,7 +306,7 @@ async fn edit(State(images): State<Images>, headers: HeaderMap, Json(input): Jso
         tool: Some(&input.tool),
         source: Some(&source),
     };
-    audit(&images, &record, &format, &data).await;
+    audit(&images.spaces, &images.db, &record, &format, &data).await;
     Ok(Json(json!({"model": model, "tool": input.tool, "format": format, "picture": data})))
 }
 
@@ -332,18 +333,18 @@ async fn pen(State(images): State<Images>, headers: HeaderMap, Json(input): Json
         tool: Some("pen"),
         source: Some(&source),
     };
-    audit(&images, &record, "png", &data).await;
+    audit(&images.spaces, &images.db, &record, "png", &data).await;
     Ok(Json(json!({"model": "pentool", "tool": "pen", "format": "png", "picture": data})))
 }
 
 /// What the audit keeps beside the picture: who, what was asked, and the picture an edit started from.
-struct Record<'a> {
-    account: Uuid,
-    prompt: &'a str,
-    model: &'a str,
-    aspect: &'a str,
-    tool: Option<&'a str>,
-    source: Option<&'a [u8]>,
+pub(crate) struct Record<'a> {
+    pub(crate) account: Uuid,
+    pub(crate) prompt: &'a str,
+    pub(crate) model: &'a str,
+    pub(crate) aspect: &'a str,
+    pub(crate) tool: Option<&'a str>,
+    pub(crate) source: Option<&'a [u8]>,
 }
 
 fn sha_hex(bytes: &[u8]) -> String {
@@ -353,7 +354,7 @@ fn sha_hex(bytes: &[u8]) -> String {
 
 /// Keeps the picture, its prompt and any source for abuse review. The person already has their picture, so a failure
 /// here is logged for staff and does not take it away.
-async fn audit(images: &Images, record: &Record<'_>, format: &str, data: &str) {
+pub(crate) async fn audit(spaces: &Spaces, db: &PgPool, record: &Record<'_>, format: &str, data: &str) {
     use base64::Engine;
     let Ok(picture) = base64::engine::general_purpose::STANDARD.decode(data) else {
         return;
@@ -366,11 +367,11 @@ async fn audit(images: &Images, record: &Record<'_>, format: &str, data: &str) {
         "png"
     };
     let key = format!("image-audit/{account}/{id}.{ext}");
-    let mut stored = images.spaces.keep_record(&key, picture.clone().into()).await.is_ok();
+    let mut stored = spaces.keep_record(&key, picture.clone().into()).await.is_ok();
     let (mut source_key, mut source_sha) = (None, None);
     if let Some(source) = record.source {
         let name = format!("image-audit/{account}/{id}-source");
-        stored &= images.spaces.keep_record(&name, source.to_vec().into()).await.is_ok();
+        stored &= spaces.keep_record(&name, source.to_vec().into()).await.is_ok();
         source_key = Some(name);
         source_sha = Some(sha_hex(source));
     }
@@ -389,11 +390,41 @@ async fn audit(images: &Images, record: &Record<'_>, format: &str, data: &str) {
     .bind(record.tool)
     .bind(source_sha)
     .bind(source_key)
-    .execute(&images.db)
+    .execute(db)
     .await;
     if saved.is_err() || !stored {
         tracing::error!(%id, row = saved.is_ok(), file = stored, "image audit record incomplete");
     }
+}
+
+#[derive(Deserialize)]
+struct Shown {
+    /// As a design names it: `space/file name`, or just the name for the "Sandbox files" Space.
+    picture: String,
+}
+
+/// The bytes of a picture a design shows, so the editor can work on that picture alone. Signed-in session only, and only
+/// from the person's own Spaces: any other Space's address is a 404.
+async fn file(State(images): State<Images>, Query(query): Query<Shown>, headers: HeaderMap) -> Result<impl IntoResponse> {
+    let account = images.auth.session(&headers).await?.id;
+    let (space, name) = query
+        .picture
+        .split_once('/')
+        .map_or((None, query.picture.as_str()), |(space, name)| (Some(space), name));
+    let bytes = images.spaces.read_own_file(account, space, name, MAX_PICTURE).await?;
+    let kind = match bytes.as_slice() {
+        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        _ => return Err(bad("That is not a JPEG, PNG or WebP picture")),
+    };
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, kind),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    ))
 }
 
 #[derive(Deserialize)]

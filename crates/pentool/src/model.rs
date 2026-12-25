@@ -459,6 +459,19 @@ impl Doc {
         value.to_string()
     }
 
+    /// The picture objects of this design, those in groups too: each one's id and the picture it shows.
+    pub fn photos(&self) -> Vec<(String, String)> {
+        let mut found = vec![];
+        for page in &self.pages {
+            page.walk(&mut |node| {
+                if let Shape::Image { picture, .. } = &node.shape {
+                    found.push((node.id.clone(), picture.clone()));
+                }
+            });
+        }
+        found
+    }
+
     /// The names of the pictures this design shows, for the caller to fetch.
     pub fn pictures(&self) -> Vec<String> {
         let mut names = vec![];

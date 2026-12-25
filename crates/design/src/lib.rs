@@ -4,6 +4,7 @@
 //! Edits are free; drawing a finished file costs a little credit. Designs are never logged.
 #![forbid(unsafe_code)]
 
+mod assets;
 mod tools;
 
 use std::collections::HashSet;
@@ -20,6 +21,7 @@ use tara_spaces::Spaces;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+pub use assets::KINDS as ASSET_KINDS;
 pub use pentool::{CompareLayout, Compared, STEPS, Step, limits::STEPS as MAX_STEPS};
 
 /// Drawing at once on one core copy (designs and photos together), and how long one call may take.
@@ -93,6 +95,21 @@ async fn work<T: Send + 'static>(job: impl FnOnce(&Deadline) -> pentool::Result<
 pub async fn edit_photo(source: Vec<u8>, steps: Vec<Step>) -> Result<Vec<u8>> {
     pentool::check_steps(&steps).map_err(|said| bad(&said))?;
     work(move |deadline| pentool::edit_photo(&source, &steps, MAX_EDGE, Format::Png, deadline).map(|done| done.bytes)).await
+}
+
+/// A photo made ready for a model: upright, no side over `edge`.
+pub async fn prepare_photo(source: Vec<u8>, edge: u32) -> Result<Vec<u8>> {
+    work(move |_| pentool::prepare(&source, edge)).await
+}
+
+/// A small copy for a model to look at (see-through parts as grey squares), and the see-through share in percent.
+pub async fn preview_photo(source: Vec<u8>, edge: u32) -> Result<(Vec<u8>, u32)> {
+    work(move |_| pentool::preview(&source, edge)).await
+}
+
+/// A mask the size of the photo, white inside `area` (fractions of the photo).
+pub async fn mask_photo(source: Vec<u8>, area: [f64; 4]) -> Result<Vec<u8>> {
+    work(move |_| pentool::mask(&source, area)).await
 }
 
 /// Whether every step can run, before a picture is at hand.
@@ -225,6 +242,26 @@ impl Design {
             .await
             .map(Arc::new)
             .map_err(|error| Error(error.0, format!("The picture \"{picture}\": {}", error.1)))
+    }
+
+    /// One picture object of a design: its id and the picture's own bytes. Without `id`, the only one there is.
+    pub async fn photo(&self, account: Uuid, name: &str, id: Option<&str>) -> Result<(String, Arc<Vec<u8>>)> {
+        let source = self.read_doc(account, name).await?;
+        let photos = Doc::parse(&source).map_err(|said| bad(&said))?.photos();
+        let found = match id {
+            Some(id) => photos.iter().find(|(one, _)| one == id),
+            None if photos.len() == 1 => photos.first(),
+            None => None,
+        };
+        let Some((id, picture)) = found else {
+            let ids: Vec<&str> = photos.iter().map(|(id, _)| id.as_str()).collect();
+            return Err(bad(&if ids.is_empty() {
+                "That design holds no picture. Put one in with put-image or generate_image first".to_owned()
+            } else {
+                format!("Say which picture, by id: {}", ids.join(", "))
+            }));
+        };
+        Ok((id.clone(), self.fetch(account, picture).await?))
     }
 
     /// The design with the pictures it shows. One that is gone from Spaces is left out, and the engine notes it.

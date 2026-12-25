@@ -198,29 +198,66 @@ impl Spaces {
         if !self.storing() {
             return Err(tara_db::bad("Saving files is not set up on this server"));
         }
-        let space = match space {
-            Some(slug) => data::owned(&self.db, slug, account).await?,
+        match space {
+            Some(slug) => {
+                let space = data::owned(&self.db, slug, account).await?;
+                self.keep_in(&space, account, name, body, once).await
+            }
             None => {
-                let slug: Option<String> =
-                    sqlx::query_scalar("SELECT slug FROM core.space WHERE owner_id = $1 AND name = $2 AND archived_at IS NULL ORDER BY created_at LIMIT 1")
-                        .bind(account)
-                        .bind(SANDBOX_SPACE)
-                        .fetch_optional(&self.db)
-                        .await?;
-                match slug {
-                    Some(slug) => data::owned(&self.db, &slug, account).await?,
+                self.save_named(account, SANDBOX_SPACE, "Files Tara saved from your sandboxes.", name, body, once)
+                    .await
+            }
+        }
+    }
+
+    /// Keeps a file in the person's own Space of that name, a private one made on first use.
+    pub async fn save_named(&self, account: Uuid, space: &str, summary: &str, name: &str, body: &[u8], once: &str) -> tara_db::Result<Value> {
+        if !self.storing() {
+            return Err(tara_db::bad("Saving files is not set up on this server"));
+        }
+        let space = match self.named(account, space).await? {
+            Some(found) => found,
+            None => {
+                // Several files are often saved at once: the first makes the Space, and the others wait for it and use it.
+                let mut turn = self.db.begin().await?;
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+                    .bind(format!("space:{account}:{space}"))
+                    .execute(&mut *turn)
+                    .await?;
+                let made = match self.named(account, space).await? {
+                    Some(found) => found,
                     None => {
                         let new = data::New {
-                            name: SANDBOX_SPACE.into(),
-                            summary: "Files Tara saved from your sandboxes.".into(),
+                            name: space.into(),
+                            summary: summary.into(),
                             ..Default::default()
                         };
                         data::create(&self.db, account, new, None).await?
                     }
-                }
+                };
+                turn.commit().await?;
+                made
             }
         };
-        let file = self.add_file(&space, OWNER, account, name, body, Some(once)).await?;
+        self.keep_in(&space, account, name, body, once).await
+    }
+
+    /// The person's own Space of that name, the first made when there are several.
+    async fn named(&self, account: Uuid, name: &str) -> tara_db::Result<Option<Space>> {
+        let slug: Option<String> =
+            sqlx::query_scalar("SELECT slug FROM core.space WHERE owner_id = $1 AND name = $2 AND archived_at IS NULL ORDER BY created_at LIMIT 1")
+                .bind(account)
+                .bind(name)
+                .fetch_optional(&self.db)
+                .await?;
+        Ok(match slug {
+            Some(slug) => Some(data::owned(&self.db, &slug, account).await?),
+            None => None,
+        })
+    }
+
+    async fn keep_in(&self, space: &Space, account: Uuid, name: &str, body: &[u8], once: &str) -> tara_db::Result<Value> {
+        let file = self.add_file(space, OWNER, account, name, body, Some(once)).await?;
         Ok(json!({"saved": file.name, "fileId": file.id, "size": file.size, "space": space.name, "spaceSlug": space.slug}))
     }
 
@@ -230,17 +267,15 @@ impl Spaces {
         if !self.storing() {
             return Err(tara_db::bad("Files are not set up on this server"));
         }
+        // `space/file` is how a picture is named everywhere else (a design, an asset), so it works here too.
+        let (space, name) = match (space, name.split_once('/')) {
+            (None, Some((slug, file))) => (Some(slug), file),
+            (Some(space), Some((slug, file))) if space == slug => (Some(slug), file),
+            _ => (space, name),
+        };
         let space = match space {
             Some(slug) => data::owned(&self.db, slug, account).await?,
-            None => {
-                let slug: Option<String> =
-                    sqlx::query_scalar("SELECT slug FROM core.space WHERE owner_id = $1 AND name = $2 AND archived_at IS NULL ORDER BY created_at LIMIT 1")
-                        .bind(account)
-                        .bind(SANDBOX_SPACE)
-                        .fetch_optional(&self.db)
-                        .await?;
-                data::owned(&self.db, &slug.ok_or_else(|| tara_db::bad("No such file"))?, account).await?
-            }
+            None => self.named(account, SANDBOX_SPACE).await?.ok_or_else(|| tara_db::bad("No such file"))?,
         };
         let found: Option<(Uuid, i64)> = sqlx::query_as(
             "SELECT id, size FROM core.space_file WHERE space_id = $1 AND name = $2 AND state IN ('shown', 'hidden') ORDER BY created_at DESC LIMIT 1",

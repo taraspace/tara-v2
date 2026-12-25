@@ -11,8 +11,8 @@ processes of its own. What Tara reads about its operations is `crates/pentool/GU
   flip, order, delete, duplicate, rename, arrange, align, groups, set-style, set-canvas, pages and layers. All or none are
   done; an unknown key is refused, and so is anything naming a file or a link. Text `y` is the first line's baseline.
 - **Tools are always offered:** the design tools (`create_design`, `list_designs`, `read_design`, `edit_design`,
-  `undo_design`, `render_design`, `export_design`, `delete_design`) and the Images editor tools (`draw_image`, `edit_image`,
-  `place_picture`, `adjust_picture`) are pinned in `ChatTools::pinned`, so a new reply starts with them instead of
+  `undo_design`, `render_design`, `export_design`, `delete_design`) and the Images editor tools (`generate_image`, `edit_image`,
+  `adjust_picture`) and the asset tools are pinned in `ChatTools::pinned`, so a new reply starts with them instead of
   searching first. Their descriptions name common requests (poster, logo, card, banner) so `search_tools` finds them too.
 - **Two at once:** a write is compare-and-swap (`Files::swap`) and is applied again to what the other side saved, up to 8
   times, so Tara and the person can edit one design together. `GET /v1/designs/{name}/events` (session only) pushes
@@ -22,6 +22,11 @@ processes of its own. What Tara reads about its operations is `crates/pentool/GU
 - `create_design` takes first operations, so describing a design makes, saves and opens it in one step.
 - **Money:** reading and editing are free. `render_design` and `export_design` (PNG, JPG, WebP, SVG, PDF) cost 5 units, held
   first and given back if nothing was drawn. `delete_design` asks first. Designs are never logged.
+- **Assets** (`assets.rs`, `core.design_kit` and `core.design_asset`, `0085_design_assets.sql`): a person's own logos, products and
+  photos in kits (a company, a client, themselves), with colours, fonts and rules. Actions `list_assets`, `see_asset`, `add_asset`,
+  `set_kit` and `delete_asset` (asks first); the Images app uses the same ones. The picture is copied into a private "Assets"
+  Space, so deleting the first file loses nothing; deleting an asset keeps the file, as designs may show it. `create_design`
+  says so when there are kits. Gap: not shared with a team.
 - **Limits:** 100 designs, 4096 px canvas, 200 operations and 500,000 bytes an edit; drawing is 2 at once, 20 s each.
 - Fonts in the engine: Atkinson Hyperlegible, Noto Sans Myanmar, Noto Sans Thai. Words in SVG are saved as outlines, so
   they look the same anywhere but make the file larger.

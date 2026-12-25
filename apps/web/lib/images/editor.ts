@@ -31,6 +31,21 @@ export async function canvasFromBlob(blob: Blob): Promise<HTMLCanvasElement> {
   return canvas;
 }
 
+/** A picture file as a canvas; an SVG (a logo, often) is drawn large and sharp first. */
+export async function canvasFromFile(file: Blob): Promise<HTMLCanvasElement> {
+  if (file.type !== "image/svg+xml") return canvasFromBlob(file);
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await image.decode();
+    const wide = image.naturalWidth || 1024, high = image.naturalHeight || 1024, scale = 1600 / Math.max(wide, high);
+    const canvas = canvasOf(wide * scale, high * scale);
+    context(canvas).drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  } finally { URL.revokeObjectURL(url); }
+}
+
 export const blobOf = (canvas: HTMLCanvasElement, type = "image/png", quality?: number) =>
   new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The picture could not be saved."))), type, quality));
 
@@ -65,6 +80,33 @@ export async function keepBlob(canvas: HTMLCanvasElement, limit = KEEP_LIMIT): P
     if (jpeg.size <= limit) return jpeg;
   }
   throw new Error("This picture is too large to save. Make it smaller first, or export it to your computer.");
+}
+
+/** A PNG that fits what the core keeps, made smaller if it must be: what is see-through stays so. */
+export async function pngBlob(canvas: HTMLCanvasElement, limit = KEEP_LIMIT): Promise<Blob> {
+  for (let now = canvas, tries = 0; tries < 6; tries++, now = scaled(now, 0.75)) {
+    const png = await blobOf(now);
+    if (png.size <= limit) return png;
+  }
+  throw new Error("This picture is too large to keep.");
+}
+
+/** The picture with no side over `edge`. */
+export const within = (canvas: HTMLCanvasElement, edge: number) => {
+  const scale = edge / Math.max(canvas.width, canvas.height);
+  return scale < 1 ? scaled(canvas, scale) : canvas;
+};
+
+/** `made` in the shape of `like` (models round their sizes): the same picture when it has that shape, else cut around its middle. */
+export function shapedLike(made: HTMLCanvasElement, like: { width: number; height: number }, exact = false): HTMLCanvasElement {
+  if (exact ? made.width === like.width && made.height === like.height : Math.abs(made.width / made.height / (like.width / like.height) - 1) < 0.01) return made;
+  const part = exact ? 1 : Math.min(made.width / like.width, made.height / like.height);
+  const out = canvasOf(like.width * part, like.height * part);
+  const scale = Math.max(out.width / made.width, out.height / made.height);
+  const draw = context(out);
+  draw.imageSmoothingQuality = "high";
+  draw.drawImage(made, (out.width - made.width * scale) / 2, (out.height - made.height * scale) / 2, made.width * scale, made.height * scale);
+  return out;
 }
 
 /** A file name from what the person wrote, safe on every system. Letters of any language are kept. */

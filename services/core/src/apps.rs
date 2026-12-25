@@ -629,29 +629,6 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
                 action: None,
             });
         }
-        "draw_image" => {
-            return Some(Show {
-                app: "images",
-                id: format!("draw:{}", arguments["prompt"].as_str()?.chars().take(300).collect::<String>()),
-                action: None,
-            });
-        }
-        // A picture made for the design's frame: the editor makes it on the person's credit and lays it above the photo.
-        "place_picture" => {
-            let number = |key: &str| arguments[key].as_f64().filter(|value| value.is_finite()).map(|value| value.round() as i64);
-            let prompt = arguments["prompt"].as_str()?.chars().take(300).collect::<String>();
-            return Some(Show {
-                app: "images",
-                id: format!(
-                    "place:{},{},{},{}:{prompt}",
-                    number("x")?,
-                    number("y")?,
-                    number("width")?.clamp(16, 4096),
-                    number("height")?.clamp(16, 4096)
-                ),
-                action: None,
-            });
-        }
         // Exact steps for the picture open in the editor, which runs them there.
         "adjust_picture" => {
             let steps = arguments["steps"].as_array().filter(|steps| !steps.is_empty())?;
@@ -661,15 +638,23 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
                 action: None,
             });
         }
-        "edit_image" => {
-            let tool = arguments["tool"].as_str()?;
-            let text = arguments["find"].as_str().or(arguments["prompt"].as_str()).unwrap_or("");
+        // Pictures Tara makes herself show in the reply; one that went into a design shows there, live.
+        "generate_image" | "edit_image" if result["design"].is_string() => {
             return Some(Show {
                 app: "images",
-                id: format!("edit:{tool}:{}", text.chars().take(240).collect::<String>()),
+                id: format!("design:{}", result["design"].as_str()?),
                 action: None,
             });
         }
+        // The picture open in the editor is only there, so the editor runs the tool, as the person, at once.
+        "edit_image" if result["editor"].is_object() => {
+            return Some(Show {
+                app: "images",
+                id: format!("ai:{}", result["editor"]),
+                action: None,
+            });
+        }
+        "generate_image" | "edit_image" => return None,
         "ask_for_secret" => {
             return Some(Show {
                 app: "secrets",
@@ -1156,6 +1141,10 @@ mod tests {
         assert_eq!(show("write_space_page", &json!({"space": "wall"}), &json!({"fileId": "x"})), space("wall"));
         let look = show("adjust_picture", &json!({"steps": [{"op": "exposure", "stops": 0.5}]}), &json!({})).unwrap();
         assert_eq!((look.app, look.id.as_str()), ("images", r#"steps:[{"op":"exposure","stops":0.5}]"#));
+        let ran = show("edit_image", &json!({}), &json!({"editor": {"tool": "background"}})).unwrap();
+        assert_eq!((ran.app, ran.id.as_str()), ("images", r#"ai:{"tool":"background"}"#));
+        assert_eq!(show("generate_image", &json!({}), &json!({"design": "poster"})).unwrap().id, "design:poster");
+        assert_eq!(show("generate_image", &json!({}), &json!({"fileId": "f"})), None, "the reply shows it");
         assert_eq!(show("read_space", &json!({"space": "wall"}), &json!({"slug": "wall"})), None);
         assert_eq!(show("list_spaces", &json!({}), &json!({"spaces": []})), None);
         let thread = Some(Show {

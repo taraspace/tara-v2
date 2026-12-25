@@ -17,3 +17,8 @@ tara-wallet.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+jsonwebtoken.workspace = true
+reqwest.workspace = true
+tara-auth.workspace = true

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowDown, ArrowUp, BoxSelect, Brush, Check, Circle, Crop, Ellipsis, Download, Eraser, Expand, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, ImagePlus, Maximize2, Minimize2, Minus, MousePointer2, Plus,
   PenTool, Redo2, RotateCcw, RotateCw, Save, SlidersHorizontal, Sparkles, Square, Trash2, Type, Undo2, X,
@@ -17,14 +17,16 @@ import { Textarea } from "@tara/ui/ui/textarea";
 import { errorText } from "@/lib/api";
 import { dataBlob, toPicture as chatPicture, type Picture } from "@/lib/pictures";
 import {
-  base64Of, blobOf, canvasFromBlob, downloadBlob, exportBlob, fileNameOf, keepBlob, boxOfRatio, canvasFromBase64, canvasOf, clampZoom, cleared, context, cropped, dragHandle, extended, filled,
-  fitView, flipped, fontOf, forScreen, HANDLES, handleAt, History, inside, kept as keptBox, LARGEST, letterBox, readableOn, lettered, normalised, RATIOS,
+  base64Of, blobOf, canvasFromBlob, canvasFromFile, downloadBlob, exportBlob, fileNameOf, keepBlob, boxOfRatio, canvasFromBase64, canvasOf, clampZoom, cleared, context, cropped, dragHandle, extended, filled,
+  fitView, flipped, fontOf, pngBlob, shapedLike, within, forScreen, HANDLES, handleAt, History, inside, kept as keptBox, LARGEST, letterBox, readableOn, lettered, normalised, RATIOS,
   rotated, scaled, scaleFor, sidesFor, Stroke, toPicture, zoomAt, FONTS, withSteps, plainColour, pdfOf,
   type Box, type ExportFormat, type Handle, type Lettering, type Pt, type View,
 } from "@/lib/images/editor";
 import { changed, describeSteps, doneHere, lookSteps, NEUTRAL, type Look } from "@/lib/images/look";
+import { AssetsPanel } from "@/components/panel/image-assets";
 import { LookPanel, Slide, Swatch } from "@/components/panel/image-look";
 import { imagesClient, type EditInput, type Kept, type PenStep, type Tool } from "@/lib/images/client";
+import { photoBox, placedIn, targetOf, type AiAsk, type Target } from "@/lib/images/target";
 import { useUnsavedWarning } from "@/lib/use-unsaved-warning";
 import { asPaint, boundsOf, boxOf, designChanges, designClient, knownOf, mergeShapes as mergeBoth, wantsArt, watchDesign, type Opened, hit, MAX_SHAPES, NAME, newShape, paint, shiftPath, type DesignFile, type Kind, type Shape } from "@/lib/images/design";
 
@@ -32,13 +34,15 @@ import { asPaint, boundsOf, boxOf, designChanges, designClient, knownOf, mergeSh
 const HOW =
   "To change the picture itself (light, contrast, shadows, colour, one colour range, black and white, sharpen, blur, crop, turn, resize) use adjust_picture with exact steps. " +
   "To draw, add, move or restyle something on top, use edit_design (put-shape, put-path, put-text for new things; set, move, place, rotate, order, delete by id for what is there; read_design gives the ids). " +
+  "For what needs imagination (cut out a background, remove, replace, recolour or add a thing, extend) call edit_image yourself: with design and picture for a picture in the design, with neither for the picture itself or the picture layer I have selected; only that picture changes. " +
+  "For a new picture call generate_image with the design and a box. Run them yourself: never ask me to press or paint anything. " +
   "Never use a sandbox for this. I and anyone watching see each change live, so work in small visible steps.";
 
 /** Steps that change the frame or lie over everything, so the layers go into the picture first. */
 const WHOLE = new Set<PenStep["op"]>(["crop", "rotate", "flip", "resize", "round", "opacity", "text"]);
 
-type Mode = "hand" | "brush" | "eraser" | "select" | "crop" | "text" | "shapes" | "extend" | "shrink" | "adjust" | "ai";
-type ShapeTool = "pick" | Kind;
+type Mode = "move" | "hand" | "brush" | "eraser" | "select" | "crop" | "text" | "shapes" | "extend" | "shrink" | "adjust" | "ai";
+type ShapeTool = Kind;
 type Spec = { id: Tool; label: string; hint: string; prompt?: "needed" | "optional"; find?: string; mask?: boolean };
 
 /** What each AI tool needs from the person. The rules are checked again in the core. */
@@ -54,13 +58,14 @@ const AI: Spec[] = [
 ];
 
 const TOOL_LIST: { id: Mode; label: string; icon: typeof Hand; key: string }[] = [
-  { id: "hand", label: "Move", icon: Hand, key: "H" },
+  { id: "move", label: "Move", icon: MousePointer2, key: "V" },
+  { id: "hand", label: "Hand", icon: Hand, key: "H" },
   { id: "brush", label: "Brush", icon: Brush, key: "B" },
   { id: "eraser", label: "Eraser", icon: Eraser, key: "E" },
-  { id: "select", label: "Select", icon: BoxSelect, key: "M" },
+  { id: "select", label: "Area", icon: BoxSelect, key: "M" },
   { id: "crop", label: "Crop", icon: Crop, key: "C" },
   { id: "text", label: "Text", icon: Type, key: "T" },
-  { id: "shapes", label: "Shapes", icon: PenTool, key: "V" },
+  { id: "shapes", label: "Shapes", icon: PenTool, key: "U" },
   { id: "extend", label: "Extend", icon: Expand, key: "X" },
   { id: "shrink", label: "Resize", icon: Minimize2, key: "R" },
   { id: "adjust", label: "Adjust", icon: SlidersHorizontal, key: "A" },
@@ -68,7 +73,7 @@ const TOOL_LIST: { id: Mode; label: string; icon: typeof Hand; key: string }[] =
 ];
 
 /** On a small screen these wait under More, so the bar holds what is used most. */
-const LESS_USED: Mode[] = ["hand", "select", "extend", "shrink", "ai"];
+const LESS_USED: Mode[] = ["hand", "eraser", "select", "extend", "shrink", "ai"];
 /** One button in the tools: an icon over its name, on every screen. */
 const TOOL = "h-12 min-w-0 flex-1 flex-col gap-0.5 rounded-md px-0.5 text-[11px] font-normal @2xl:min-w-14 @2xl:px-1";
 /** One tap for the usual brush colours; the round well beside them takes any other. */
@@ -84,6 +89,8 @@ type Pic = { id: string; canvas: HTMLCanvasElement; x: number; y: number; width:
 
 /** What lies above the picture in one undo step, and which picture the live design then belonged to. */
 type Layers = { shapes: Shape[]; pics: Pic[]; era: number };
+/** A live design left behind (its picture was flattened or changed size), as it was, so undo can take it up again. */
+type Parked = { name: string; onServer: Map<string, Shape>; known: number; ground: string };
 /** The red shown over the area painted for AI: small, as it is only for show, but drawn on in picture pixels. */
 function tintFor(doc: HTMLCanvasElement) {
   const part = Math.min(1, 1400 / Math.max(doc.width, doc.height));
@@ -99,6 +106,7 @@ const fitted = (canvas: HTMLCanvasElement) => {
 };
 type Drag =
   | { kind: "pic-move"; id: string; last: Pt }
+  | { kind: "pic-size"; id: string; handle: Handle }
   | { kind: "stroke" }
   | { kind: "ink"; id: string }
   | { kind: "mask"; last: Pt }
@@ -135,15 +143,15 @@ const round = (box: Box): Box => ({ x: Math.round(box.x), y: Math.round(box.y), 
  * core only when an AI tool is pressed (credit) or the picture is saved. Pieces are from pentool Studio's photo editor
  * (see `lib/images/editor.ts`). Nothing is saved to Spaces until Save.
  */
-export function ImageEditor({ bar, start, request, opening, placing, tuning, onOpen, onExit, onUnsaved }: {
+export function ImageEditor({ bar, start, request, opening, running, tuning, onOpen, onExit, onUnsaved }: {
   bar: HTMLElement | null;
   start: HTMLCanvasElement;
   /** Tara (or a link) opened an AI tool with words filled in. */
   request: { tool: Tool; text: string; n: number } | null;
   /** Tara drew in this design: open it and keep it live. */
   opening?: { name: string; n: number } | null;
-  /** Tara asked for a generated picture in a box on the design. */
-  placing?: { prompt: string; x: number; y: number; width: number; height: number; n: number } | null;
+  /** Tara runs an AI tool on the picture that is open or chosen (`edit_image`). */
+  running?: { ask: AiAsk; n: number } | null;
   /** Tara turned the Adjust dials (`adjust_picture`). */
   tuning?: { steps: PenStep[]; n: number } | null;
   onOpen: () => void;
@@ -152,7 +160,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   onUnsaved: (unsaved: boolean) => void;
 }) {
   const [doc, setDoc] = useState(start);
-  const [mode, setMode] = useState<Mode>("brush");
+  const [mode, setMode] = useState<Mode>("move");
   /** Little room: the picture gets nearly all of it, and a tool's options show only while that tool is chosen. */
   const [small, setSmall] = useState(false);
   /** On a small screen: the line to ask Tara has taken the place of the tools. */
@@ -174,6 +182,8 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   /** The placed text being changed: hidden while its new words are on the picture. */
   const [textId, setTextId] = useState<string | null>(null);
   const [tab, setTab] = useState<"style" | "layers" | "tara">("style");
+  /** The AI tool takes all of it, painted into one picture, in place of the one chosen. */
+  const [everything, setEverything] = useState(false);
   const [adjust, setAdjust] = useState<Look>(NEUTRAL);
   /** What Tara just did here, shown over the picture for whoever is watching. */
   const [did, setDid] = useState<{ text: string; n: number } | null>(null);
@@ -244,10 +254,17 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   const era = useRef(0);
   const eras = useRef(0);
   const making = useRef<Promise<string> | null>(null);
+  const openedName = useRef<string | null>(null);
+  /** The newest revision of the design seen here, and its background. */
+  const known = useRef(0);
+  const ground = useRef("#ffffff");
+  const parked = useRef(new Map<number, Parked>());
   const saving = useRef<Promise<void>>(Promise.resolve());
   const [retry, setRetry] = useState(0);
   const once = useRef(crypto.randomUUID());
   const spec = AI.find((item) => item.id === ai)!;
+  /** The picture under the layers is one plain colour, as a design's background is. */
+  const plainBase = useMemo(() => mode === "ai" && plainColour(doc) !== null, [mode, doc]);
 
   /** What the pointer handlers and the drawing read; refreshed after every render so they never see stale state. */
   const live = useRef({ doc, mode, view, brush, selection, crop, ratio, ext, lettering, textAt, textId, adjust, ai: spec, painted, shapes, pics, selId, picId, shapeTool, ink, penId, inked: false });
@@ -272,14 +289,10 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
-    let first = true;
     const measure = () => {
       if (!el.clientWidth) return; // Hidden behind another app.
       const now = el.clientWidth < 42 * parseFloat(getComputedStyle(document.documentElement).fontSize);
       setSmall(now);
-      // A phone starts by looking: no options over the picture, and a first touch never paints on it.
-      if (first && now) setMode((was) => (was === "brush" ? "hand" : was));
-      first = false;
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -464,8 +477,6 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       ctx.strokeRect(b.x, b.y, b.width, b.height);
       ctx.setLineDash([]);
     };
-    const chosenPic = L.mode === "shapes" ? L.pics.find((pic) => pic.id === L.picId && pic.visible) : undefined;
-    if (chosenPic) outline(chosenPic);
     const handles = (b: Box) => {
       for (const h of HANDLES) {
         const p = handleAt(b, h);
@@ -476,8 +487,14 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
         ctx.strokeRect(p.x - 5 * px, p.y - 5 * px, 10 * px, 10 * px);
       }
     };
+    const chosenPic = L.mode === "move" || L.mode === "ai" ? L.pics.find((pic) => pic.id === L.picId && pic.visible) : undefined;
+    if (chosenPic) { outline(chosenPic, L.mode === "ai"); if (L.mode === "move") handles(chosenPic); }
+    if (L.mode === "ai") {
+      const photo = L.shapes.find((item) => item.id === L.selId && item.photo);
+      if (photo) outline(boundsOf(photo));
+    }
     if (L.selection) outline(L.selection);
-    const chosen = L.mode === "shapes" ? L.shapes.find((item) => item.id === L.selId) : undefined;
+    const chosen = L.mode === "shapes" || L.mode === "move" ? L.shapes.find((item) => item.id === L.selId) : undefined;
     if (chosen) {
       if (chosen.kind === "line") {
         for (const [px0, py0] of [[chosen.x, chosen.y], [chosen.x + chosen.width, chosen.y + chosen.height]] as const) {
@@ -566,22 +583,37 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   };
   /** Stops keeping a design in step: it belongs to another picture. The file stays as it is. */
   const detach = () => {
+    if (openedName.current) parked.current.set(era.current, { name: openedName.current, onServer: onServer.current, known: known.current, ground: ground.current });
     openedName.current = null;
     onServer.current = new Map();
     dirty.current = false;
     making.current = null;
     setLiveName(null);
   };
+  /** Undo came back to a picture whose design was let go: keeps it in step again. */
+  const attachAgain = () => {
+    const last = parked.current.get(era.current);
+    if (!last) return;
+    openedName.current = last.name;
+    onServer.current = last.onServer;
+    known.current = last.known;
+    ground.current = last.ground;
+    setDesignName(last.name);
+    setLiveName(last.name);
+    pull(last.name);
+  };
   const above = (list: { shapes: Shape[]; pics: Pic[] }) => { setShapes(list.shapes); setPics(list.pics); };
   /** Make `next` the picture, with `layers` above it (those there now if left out): one undo step. A new size refits the view. */
   const commit = (next: HTMLCanvasElement, layers: { shapes: Shape[]; pics: Pic[] } = { shapes: live.current.shapes, pics: live.current.pics }) => {
     const old = live.current.doc;
     settle();
-    if (next.width !== old.width || next.height !== old.height) {
-      refit.current = true;
-      // The design has the old size; the next one Tara needs is made at the new one.
-      era.current = ++eras.current;
+    const resized = next.width !== old.width || next.height !== old.height;
+    if (resized) refit.current = true;
+    // The design has the old size, or its objects were just painted into the picture. Kept in step, the saved design would
+    // lose them all: it is let go as it is, and undo takes it up again.
+    if (resized || (openedName.current && live.current.shapes.length > 0 && layers.shapes.length === 0)) {
       detach();
+      era.current = ++eras.current;
     }
     moved.current = moved.current && !refit.current;
     setDoc(next);
@@ -606,7 +638,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       if (back.canvas.width !== live.current.doc.width || back.canvas.height !== live.current.doc.height) refit.current = true;
       setDoc(back.canvas);
     }
-    if (back.layers.era !== era.current) { era.current = back.layers.era; detach(); }
+    if (back.layers.era !== era.current) { detach(); era.current = back.layers.era; attachAgain(); }
     above(back.layers);
     setPenId(null);
     if (!back.layers.shapes.some((item) => item.id === live.current.selId)) setSelId(null);
@@ -666,7 +698,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
   const finishPen = () => {
     setShapes((list) => list.filter((item) => item.id !== penId || (item.path?.nodes.length ?? 0) >= 2));
     setPenId(null);
-    setShapeTool("pick");
+    setMode("move");
   };
   const edit = (patch: Partial<Shape>) => {
     setInk((old) => ({
@@ -691,7 +723,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     if (!from || from.kind === "art") return;
     const by = Math.max(8, Math.round(doc.width / 50));
     const { id } = newShape(from.kind);
-    addShape({ ...from, id, x: from.x + by, y: from.y + by, path: from.path && shiftPath(from.path, by, by), extra: false, art: null });
+    addShape({ ...from, id, x: from.x + by, y: from.y + by, path: from.path && shiftPath(from.path, by, by), extra: false, art: null, photo: null });
   };
   const reorder = (by: 1 | -1, target: string | null = selId) => {
     setShapes((list) => {
@@ -703,10 +735,6 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       return next;
     });
   };
-  const openedName = useRef<string | null>(null);
-  /** The newest revision of the design seen here, and its background. */
-  const known = useRef(0);
-  const ground = useRef("#ffffff");
   /** The picture that is nothing but the design's background, so a new background may replace it. A photo never is. */
   const blank = useRef<HTMLCanvasElement | null>(null);
   const groundPicture = (opened: Opened) => {
@@ -746,11 +774,12 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       const opened = await designClient.open(name);
       const page = groundPicture(opened);
       settle();
-      era.current = ++eras.current;
       detach();
+      era.current = ++eras.current;
       commit(page, { shapes: opened.shapes, pics: [] });
       setSelId(null);
       setPicId(null);
+      setMode("move");
       setDesignName(name);
       openedName.current = name;
       setLiveName(name);
@@ -810,6 +839,11 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     }
   };
   /** What Tara sees with the next chat message while a design is live: the picture as it is now and where the design is. */
+  const heldNote = () => {
+    const held = shapes.flatMap((item) => (item.photo ? [`"${item.photo.id}"`] : [])).slice(0, 20);
+    const layer = pics.find((pic) => pic.id === picId && !pic.text);
+    return `${held.length ? ` Its pictures, by id: ${held.join(", ")}.` : ""}${layer ? ` I have a picture layer selected ("${layer.label}"), which is only in the editor: edit_image without design works on it.` : ""}`;
+  };
   const snapshot = useRef<() => Promise<{ picture: Picture | null; note: string }>>(async () => ({ picture: null, note: "" }));
   // eslint-disable-next-line react-hooks/refs
   snapshot.current = async () => {
@@ -825,7 +859,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       picture,
       note:
         `[My Images editor has the design "${name}" open, ${doc.width}×${doc.height} px, and the attached picture is what it shows now (${seen} px wide: multiply positions by ${k} for design pixels). ` +
-        `${groundOf(doc) ? "The background is the design's own: change it with edit_design, set-canvas background (a colour or a gradient). " : ""}The design holds only the shapes on top of the picture${selId ? `; I have shape "${selId}" selected, so "this" or "it" means that one` : ""}. ${HOW}]`,
+        `${groundOf(doc) ? "The background is the design's own: change it with edit_design, set-canvas background (a colour or a gradient). " : ""}The design holds only the shapes on top of the picture${selId ? `; I have shape "${selId}" selected, so "this" or "it" means that one` : ""}.${heldNote()} ${HOW}]`,
     };
   };
   useEffect(() => {
@@ -911,28 +945,6 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     void openDesign(opening.name, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening]);
-  // Tara asked for a generated picture in a box: make it as the person (their credit) and lay it above the photo.
-  const placed = useRef(0);
-  useEffect(() => {
-    if (!placing || placed.current === placing.n) return;
-    placed.current = placing.n;
-    setBusy("ai");
-    setProblem(null);
-    void (async () => {
-      try {
-        const made = await imagesClient.make(placing.prompt, placing.width >= placing.height * 1.3 ? "16:9" : placing.height >= placing.width * 1.3 ? "9:16" : "1:1");
-        const canvas = await canvasFromBase64(made.picture, made.format);
-        setPicId(`pic-${placing.n}`);
-        setPics((list) => [...list, { id: `pic-${placing.n}`, canvas, x: placing.x, y: placing.y, width: placing.width, height: placing.height, visible: true, label: placing.prompt.slice(0, 30) }]);
-        setMode("shapes");
-        setShapeTool("pick");
-      } catch (failure) {
-        setProblem(errorText(failure));
-      } finally {
-        setBusy(null);
-      }
-    })();
-  }, [placing]);
   useEffect(() => {
     if (!liveName) return;
     const stop = new AbortController();
@@ -976,8 +988,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     setTextId(null);
     setSelId(null);
     setPicId(made.id);
-    setMode("shapes");
-    setShapeTool("pick");
+    setMode("move");
     setTab("style");
   };
   const editText = (pic: Pic) => {
@@ -1016,9 +1027,11 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       return canvasFromBase64(made.picture, made.format);
     };
     const target = pics.find((item) => item.id === picId);
+    const photo = shapes.find((item) => item.id === selId && item.photo);
     setBusy("ai");
     try {
       if (target) changePic(target.id, await run(target.canvas));
+      else if (photo) await laid({ kind: "photo", id: photo.id }, await run(await sourceOf({ kind: "photo", id: photo.id })));
       else if (steps.some((step) => WHOLE.has(step.op))) commit(await run(flat()), NONE);
       else commit(stepped(await run(doc)));
       setDid((was) => ({ text: describeSteps(steps), n: (was?.n ?? 0) + 1 }));
@@ -1029,15 +1042,21 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     }
   };
   // The newest `takeSteps`, so steps that arrive one after another each start from the last one's picture.
-  const take = useRef(takeSteps);
-  useEffect(() => { take.current = takeSteps; });
+  const take = useRef({ steps: takeSteps, ask: (async () => undefined) as (ask: AiAsk) => Promise<void> });
   const taken = useRef(0);
+  const ran = useRef(0);
   const taking = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!tuning || taken.current === tuning.n) return;
     taken.current = tuning.n;
-    taking.current = taking.current.then(() => take.current(tuning.steps)).then(() => new Promise((done) => setTimeout(done, 60)));
+    taking.current = taking.current.then(() => take.current.steps(tuning.steps)).then(() => new Promise((done) => setTimeout(done, 60)));
   }, [tuning]);
+  // Each ask is run once: it spends credit.
+  useEffect(() => {
+    if (!running || ran.current === running.n) return;
+    ran.current = running.n;
+    taking.current = taking.current.then(() => take.current.ask(running.ask)).then(() => new Promise((done) => setTimeout(done, 60)));
+  }, [running]);
   useEffect(() => {
     if (!did) return;
     const timer = window.setTimeout(() => setDid(null), 7000);
@@ -1067,52 +1086,128 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     if (sides.left + sides.right + sides.up + sides.down === 0) return;
     commit(extended(flat(), sides, withColour ? fill : null), NONE);
   };
-  const runAi = async () => {
+  const unpaint = () => {
+    if (!mask.current || !tint.current) return;
+    context(tint.current).clearRect(0, 0, doc.width, doc.height);
+    const m = context(mask.current);
+    m.fillStyle = "#000";
+    m.fillRect(0, 0, mask.current.width, mask.current.height);
+    setPainted(false);
+    schedule();
+  };
+  /** What may change, white on black, the size of the picture sent: `part` of it, or what is painted (else selected) over its `place`. */
+  const maskFor = (source: HTMLCanvasElement, place: Box | null, part?: Box) => {
+    const out = canvasOf(source.width, source.height);
+    const m = context(out);
+    m.fillStyle = "#000";
+    m.fillRect(0, 0, out.width, out.height);
+    if (part) { m.fillStyle = "#fff"; m.fillRect(part.x * out.width, part.y * out.height, part.width * out.width, part.height * out.height); }
+    else if (place) {
+      m.setTransform(out.width / place.width, 0, 0, out.height / place.height, (-place.x * out.width) / place.width, (-place.y * out.height) / place.height);
+      if (painted && mask.current) m.drawImage(mask.current, 0, 0);
+      else if (selection) { m.fillStyle = "#fff"; m.fillRect(selection.x, selection.y, selection.width, selection.height); }
+    }
+    if (!m.getImageData(0, 0, out.width, out.height).data.some((value, i) => i % 4 === 0 && value > 0)) throw new Error("Nothing is painted over that picture. Paint on the part to change.");
+    const url = out.toDataURL("image/png");
+    return url.slice(url.indexOf(",") + 1);
+  };
+  /** Which picture an AI tool would change now. */
+  const aimed = (tool: Tool, all = everything): Target => targetOf({ tool, everything: all, picId, selId, pics, shapes, plain: (pics.length > 0 || shapes.length > 0) && groundOf(doc) !== null });
+  /** The pixels of a target, whole: for a picture in a design, its own file and not the part that shows. */
+  const sourceOf = async (target: Target): Promise<HTMLCanvasElement> => {
+    if (target.kind === "pic") {
+      const pic = live.current.pics.find((item) => item.id === target.id);
+      if (pic) return pic.canvas;
+    } else if (target.kind === "photo") {
+      const photo = live.current.shapes.find((item) => item.id === target.id)?.photo;
+      if (photo) return canvasFromBlob(await imagesClient.file(photo.picture));
+    } else return target.kind === "flat" ? flat() : doc;
+    throw new Error("That picture is not here any more.");
+  };
+  /** Puts a changed picture where it came from; everything else stays. */
+  const laid = async (target: Target, made: HTMLCanvasElement) => {
+    if (target.kind === "pic") changePic(target.id, made);
+    else if (target.kind === "photo") {
+      const shape = live.current.shapes.find((item) => item.id === target.id);
+      const box = shape && photoBox(shape);
+      if (!shape?.photo || !box) throw new Error("That picture is not here any more.");
+      try {
+        const kept = await imagesClient.keep(await pngBlob(made), `${shape.photo.id}-edited`, crypto.randomUUID());
+        const picture = `${kept.spaceSlug}/${kept.saved}`;
+        setShapes((list) => list.map((item) => (item.id === target.id && item.photo ? { ...item, photo: { ...item.photo, picture } } : item)));
+      } catch (failure) {
+        // It was paid for: show it as a layer rather than lose it.
+        const id = `pic-${crypto.randomUUID().slice(0, 8)}`;
+        setPics((list) => [...list, { id, canvas: shapedLike(made, box), ...box, visible: true, label: "Changed picture" }]);
+        setProblem(`The changed picture could not be put in the design, so it is a layer here instead. ${errorText(failure)}`);
+      }
+    } else if (target.kind === "flat") commit(made, NONE);
+    // Layers above keep their places only over a picture of the same size.
+    else commit(live.current.shapes.length || live.current.pics.length ? shapedLike(made, live.current.doc, true) : made);
+  };
+  /** Where all of a target's pixels lie on the picture, for a mask drawn over it. */
+  const placeOf = (target: Target, source: HTMLCanvasElement): Box => {
+    if (target.kind === "pic") { const { x, y, width, height } = live.current.pics.find((item) => item.id === target.id)!; return { x, y, width, height }; }
+    if (target.kind === "photo") {
+      const shape = live.current.shapes.find((item) => item.id === target.id)!;
+      if (shape.rotate || shape.photo!.turned) throw new Error("That picture is turned, so an area painted over it does not fit. Set its turn to 0 first, or use a tool that needs no painting.");
+      return placedIn(photoBox(shape)!, source, shape.photo!.fit);
+    }
+    return { x: 0, y: 0, width: doc.width, height: doc.height };
+  };
+  /** Runs one AI tool on one picture. `area` is a part of that picture (0 to 1); without it, what is painted or selected. */
+  const perform = async (tool: Tool, input: EditInput, { all, area: part, tara }: { all?: boolean; area?: Box; tara?: boolean } = {}) => {
+    const target = aimed(tool, all ?? everything);
+    if (target.kind === "choose") {
+      setProblem(`There are ${target.count} pictures here. Tap the one to change, then run it again.`);
+      setMode("move");
+      return;
+    }
     setBusy("ai");
     setProblem(null);
     try {
-      const input: EditInput = {};
-      if (spec.prompt && (spec.prompt === "needed" || prompt.trim())) input.prompt = prompt;
-      if (spec.find) input.find = find;
-      if (spec.mask) input.mask = await maskInput();
-      // A copy is sent: if the tool fails, the layers, the mask and the box are still here.
-      const { picture } = await base64Of(ai === "upscale" ? fitted(flat()) : flat());
-      const made = await imagesClient.edit(ai, picture, input);
-      commit(await canvasFromBase64(made.picture, made.format), NONE);
+      const whole = await sourceOf(target);
+      const source = tool === "upscale" ? fitted(whole) : target.kind === "base" || target.kind === "flat" ? whole : within(whole, 2048);
+      const masked = tool === "inpaint" || tool === "erase";
+      const mask = masked ? maskFor(source, part ? null : placeOf(target, source), part) : undefined;
+      const { picture } = await base64Of(source);
+      const made = await imagesClient.edit(tool, picture, { ...input, ...(mask ? { mask } : {}) });
+      const result = await canvasFromBase64(made.picture, made.format);
+      await laid(target, target.kind === "flat" ? result : shapedLike(result, whole));
+      unpaint();
+      if (tara) setDid((was) => ({ text: `${AI.find((item) => item.id === tool)?.label ?? "Changed"}${target.kind === "pic" || target.kind === "photo" ? ", only that picture" : ""}`, n: (was?.n ?? 0) + 1 }));
     } catch (failure) {
       setProblem(errorText(failure));
     } finally {
       setBusy(null);
     }
   };
-  /** Cuts the subject out of the chosen picture layer on the core (Stability), as the person. */
-  const pictureAi = async (id: string) => {
-    const pic = live.current.pics.find((item) => item.id === id);
-    if (!pic) return;
+  const runAi = () => perform(ai, {
+    ...(spec.prompt && (spec.prompt === "needed" || prompt.trim()) ? { prompt } : {}),
+    ...(spec.find ? { find } : {}),
+  });
+  /** What Tara asked for. More picture past the edges is made for all of it, as in Extend. */
+  const runAsk = async ({ tool, area: part, ...input }: AiAsk) => {
+    if ((tool === "inpaint" || tool === "erase") && !part) return;
+    await perform(tool, input, tool === "outpaint" ? { all: true, tara: true } : { all: false, area: part, tara: true });
+  };
+  useEffect(() => { take.current = { steps: takeSteps, ask: runAsk }; });
+  /** A free change of the chosen picture, made in the browser. */
+  const changeChosen = async (target: Target, change: (canvas: HTMLCanvasElement) => HTMLCanvasElement) => {
     setBusy("ai");
     setProblem(null);
-    try {
-      const { picture } = await base64Of(pic.canvas);
-      const made = await imagesClient.edit("background", picture, {});
-      changePic(id, await canvasFromBase64(made.picture, made.format));
-    } catch (failure) {
-      setProblem(errorText(failure));
-    } finally {
-      setBusy(null);
-    }
+    try { await laid(target, change(await sourceOf(target))); } catch (failure) { setProblem(errorText(failure)); } finally { setBusy(null); }
   };
-  /** Free, in the browser: makes the plain colour around the edges see-through. */
-  const pictureClear = (id: string, tolerance: number) => {
-    const pic = live.current.pics.find((item) => item.id === id);
-    if (!pic) return;
-    const w = pic.canvas.width, h = pic.canvas.height;
+  /** Makes the plain colour around the edges see-through. */
+  const clearEdges = (source: HTMLCanvasElement) => {
+    const w = source.width, h = source.height;
     const copy = canvasOf(w, h);
-    context(copy).drawImage(pic.canvas, 0, 0);
+    context(copy).drawImage(source, 0, 0);
     const image = context(copy).getImageData(0, 0, w, h);
     const d = image.data;
     const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + w - 1) * 4];
     const base = [0, 1, 2].map((k) => Math.round(corners.reduce((sum, at) => sum + d[at + k]!, 0) / 4));
-    const near = (at: number) => d[at + 3]! < 8 || Math.hypot(d[at]! - base[0]!, d[at + 1]! - base[1]!, d[at + 2]! - base[2]!) <= tolerance;
+    const near = (at: number) => d[at + 3]! < 8 || Math.hypot(d[at]! - base[0]!, d[at + 1]! - base[1]!, d[at + 2]! - base[2]!) <= 40;
     const seen = new Uint8Array(w * h);
     const stack: number[] = [];
     for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
@@ -1129,45 +1224,25 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       if (at < (h - 1) * w) stack.push(at + w);
     }
     context(copy).putImageData(image, 0, 0);
-    changePic(id, copy);
+    return copy;
   };
+  /** A picture on top, half the size of this one at most, chosen so it can be placed at once. */
+  const addPicture = (canvas: HTMLCanvasElement, name: string) => {
+    const scale = Math.min(1, (doc.width * 0.5) / canvas.width, (doc.height * 0.5) / canvas.height);
+    const width = Math.round(canvas.width * scale), height = Math.round(canvas.height * scale);
+    const id = `pic-${crypto.randomUUID().slice(0, 8)}`;
+    setPics((list) => [...list, { id, canvas, x: Math.round((doc.width - width) / 2), y: Math.round((doc.height - height) / 2), width, height, visible: true, label: name.slice(0, 30) }]);
+    setPicId(id);
+    setSelId(null);
+    setMode("move");
+    setTab("style");
+  };
+  const dropPic = (id: string) => { setPics((list) => list.filter((pic) => pic.id !== id)); setPicId((was) => (was === id ? null : was)); };
   const resizePic = (id: string, factor: number) => setPics((list) => list.map((pic) => {
     if (pic.id !== id) return pic;
     const width = Math.max(8, Math.round(pic.width * factor)), height = Math.max(8, Math.round(pic.height * factor));
     return { ...pic, x: Math.round(pic.x + (pic.width - width) / 2), y: Math.round(pic.y + (pic.height - height) / 2), width, height };
   }));
-  const flipPic = (id: string) => {
-    const pic = live.current.pics.find((item) => item.id === id);
-    if (!pic) return;
-    const out = canvasOf(pic.canvas.width, pic.canvas.height);
-    const c = context(out);
-    c.translate(out.width, 0);
-    c.scale(-1, 1);
-    c.drawImage(pic.canvas, 0, 0);
-    changePic(id, out);
-  };
-  /** The painted area, or else the selection, as a black and white picture the size of the one sent. */
-  const maskInput = async () => {
-    const out = canvasOf(doc.width, doc.height);
-    const m = context(out);
-    if (painted && mask.current) m.drawImage(mask.current, 0, 0);
-    else {
-      m.fillStyle = "#000";
-      m.fillRect(0, 0, out.width, out.height);
-      if (selection) { m.fillStyle = "#fff"; m.fillRect(selection.x, selection.y, selection.width, selection.height); }
-    }
-    const url = out.toDataURL("image/png");
-    return url.slice(url.indexOf(",") + 1);
-  };
-  const unpaint = () => {
-    if (!mask.current || !tint.current) return;
-    context(tint.current).clearRect(0, 0, doc.width, doc.height);
-    const m = context(mask.current);
-    m.fillStyle = "#000";
-    m.fillRect(0, 0, mask.current.width, mask.current.height);
-    setPainted(false);
-    schedule();
-  };
 
   const save = async () => {
     setBusy("keep");
@@ -1288,10 +1363,15 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     } else if (L.mode === "extend" && L.ext) {
       const h = hitHandle(L.ext, p, touch);
       if (h) drag.current = { kind: "handle", handle: h, of: "extend" };
-    } else if (L.mode === "shapes") {
+    } else if (L.mode === "move") {
       const slop = (touch ? 16 : 7) / L.view.zoom;
       const chosen = L.shapes.find((item) => item.id === L.selId);
-      if (L.shapeTool === "pick") {
+      const layer = L.pics.find((item) => item.id === L.picId && item.visible);
+      if (layer) {
+        const h = hitHandle(layer, p, touch);
+        if (h) { drag.current = { kind: "pic-size", id: layer.id, handle: h }; schedule(); return; }
+      }
+      {
         if (chosen?.kind === "line") {
           const a = { x: chosen.x, y: chosen.y };
           const b = { x: chosen.x + chosen.width, y: chosen.y + chosen.height };
@@ -1309,13 +1389,19 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           const under = [...L.pics].reverse().find((pic) => pic.visible && p.x >= pic.x && p.x <= pic.x + pic.width && p.y >= pic.y && p.y <= pic.y + pic.height);
           setPicId(under?.id ?? null);
           if (under) drag.current = { kind: "pic-move", id: under.id, last: p };
+          // Nothing there: the view moves, so one finger is enough to look around.
+          else { drag.current = { kind: "pan", from: screen, view: L.view }; moved.current = true; }
         }
-      } else if (L.shapeTool === "path") {
+        setEverything(false);
+      }
+    } else if (L.mode === "shapes") {
+      const slop = (touch ? 16 : 7) / L.view.zoom;
+      if (L.shapeTool === "path") {
         const pending = L.shapes.find((item) => item.id === L.penId);
         const first = pending?.path?.nodes[0];
         if (pending?.path && first && pending.path.nodes.length >= 3 && Math.hypot(p.x - first.x, p.y - first.y) <= slop * 1.6) {
           setShapes((list) => list.map((item) => (item.id === pending.id ? { ...item, fill: L.ink.fill, path: { ...pending.path!, closed: true } } : item)));
-          setPenId(null); setShapeTool("pick");
+          setPenId(null); setMode("move");
         } else if (pending?.path) {
           const q = { x: p.x, y: p.y, ax: p.x, ay: p.y, bx: p.x, by: p.y };
           setShapes((list) => list.map((item) => (item.id === pending.id ? { ...item, path: { ...pending.path!, nodes: [...pending.path!.nodes, q] } } : item)));
@@ -1325,7 +1411,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           if (addShape(made)) { setPenId(made.id); drag.current = { kind: "pen-handle", id: made.id, index: 0, from: p }; }
         }
       } else if (L.shapeTool === "text") {
-        if (addShape(newShape("text", { x: Math.round(p.x), y: Math.round(p.y), fill: L.ink.fill, fontSize: L.ink.fontSize }))) setShapeTool("pick");
+        if (addShape(newShape("text", { x: Math.round(p.x), y: Math.round(p.y), fill: L.ink.fill, fontSize: L.ink.fontSize }))) setMode("move");
       } else {
         const made = newShape(L.shapeTool, { x: p.x, y: p.y, width: 0, height: 0, fill: L.shapeTool === "line" ? null : L.ink.fill, stroke: L.shapeTool === "line" ? L.ink.stroke : null, strokeWidth: L.shapeTool === "line" ? L.ink.strokeWidth : 0 });
         if (addShape(made)) drag.current = { kind: "shape-make", id: made.id, from: p };
@@ -1431,6 +1517,12 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           setPics((list) => list.map((item) => (item.id === d.id ? { ...item, x: item.x + dx, y: item.y + dy } : item)));
         }
         break;
+      case "pic-size": {
+        const old = L.pics.find((item) => item.id === d.id);
+        // A picture keeps its proportions.
+        if (old) { const b = dragHandle(old, d.handle, p, null, old.width / old.height); setPics((list) => list.map((item) => (item.id === d.id ? { ...item, ...b } : item))); }
+        break;
+      }
       case "shape-move":
         {
           const dx = p.x - d.last.x, dy = p.y - d.last.y;
@@ -1449,7 +1541,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
         break;
       case "shape-size": {
         const old = L.shapes.find((item) => item.id === d.id);
-        if (old) { const b = round(dragHandle(boundsOf(old), d.handle, p, null, null)); setShapes((list) => list.map((item) => (item.id === d.id ? { ...item, ...b } : item))); }
+        if (old) { const b = round(dragHandle(boundsOf(old), d.handle, p, null, old.photo ? old.width / old.height : null)); setShapes((list) => list.map((item) => (item.id === d.id ? { ...item, ...b } : item))); }
         break;
       }
       case "shape-make":
@@ -1487,7 +1579,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
         const b = boundsOf(item);
         return b.width < 3 && b.height < 3 ? { ...item, x: Math.round(item.x), y: Math.round(item.y), width: 160, height: 100 } : { ...item, ...round(b) };
       }));
-      setShapeTool("pick");
+      setMode("move");
     }
     if (d?.kind === "select") setSelection((box) => (box && box.width > 2 && box.height > 2 ? box : null));
     schedule();
@@ -1506,16 +1598,24 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     if (mod && event.key.toLowerCase() === "y") { event.preventDefault(); void travel(1); return; }
     if (event.key === " ") { space.current = true; event.preventDefault(); return; }
     if (penId && (event.key === "Enter" || event.key === "Escape")) { event.preventDefault(); finishPen(); return; }
-    if ((event.key === "Delete" || event.key === "Backspace") && mode === "shapes" && selId) { event.preventDefault(); dropShape(); return; }
+    if ((event.key === "Delete" || event.key === "Backspace") && (mode === "move" || mode === "shapes") && selId) { event.preventDefault(); dropShape(); return; }
     if (busy) return;
-    if ((event.key === "Delete" || event.key === "Backspace") && mode === "shapes" && picId) { event.preventDefault(); setPics((list) => list.filter((pic) => pic.id !== picId)); setPicId(null); return; }
+    if ((event.key === "Delete" || event.key === "Backspace") && mode === "move" && picId) { event.preventDefault(); dropPic(picId); return; }
+    const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key];
+    if (arrow && mode === "move" && (selId || picId)) {
+      event.preventDefault();
+      const [dx, dy] = arrow.map((v) => v * (event.shiftKey ? 10 : 1)) as [number, number];
+      if (selId) setShapes((list) => list.map((item) => (item.id === selId ? { ...item, x: item.x + dx, y: item.y + dy, path: item.path ? shiftPath(item.path, dx, dy) : null } : item)));
+      else setPics((list) => list.map((item) => (item.id === picId ? { ...item, x: item.x + dx, y: item.y + dy } : item)));
+      return;
+    }
     if (event.key === "Enter") {
       if (mode === "crop") applyCrop();
       else if (mode === "text") applyText();
       else if (mode === "adjust") applyAdjust();
       return;
     }
-    if (event.key === "Escape") { setSelection(null); setTextAt(null); if (mode === "crop") setCrop({ x: 0, y: 0, width: doc.width, height: doc.height }); return; }
+    if (event.key === "Escape") { setSelId(null); setPicId(null); setSelection(null); setTextAt(null); if (mode === "crop") setCrop({ x: 0, y: 0, width: doc.width, height: doc.height }); return; }
     if (event.key === "+" || event.key === "=") { nudge(1.25); return; }
     if (event.key === "-") { nudge(0.8); return; }
     if (event.key === "0") { moved.current = false; fit(doc); return; }
@@ -1565,8 +1665,128 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     }
   };
 
+  const freely = (change: (canvas: HTMLCanvasElement) => HTMLCanvasElement) => () => { if (chosenPicture) void changeChosen(chosenPicture, change); };
+  /** The picture chosen on the canvas, for the tools beside it. */
+  const chosenPicture: Target | null = pics.some((item) => item.id === picId && item.visible && !item.text) ? { kind: "pic", id: picId! } : shapes.some((item) => item.id === selId && item.photo) ? { kind: "photo", id: selId! } : null;
+  const pickAi = (tool: Tool) => { setAi(tool); setEverything(false); setMode("ai"); };
+  const pictureTools = <>
+    <Button type="button" size="sm" variant="accent" className="h-10 shrink-0" disabled={busy !== null} title="Uses your credit" onClick={() => void perform("background", {}, { all: false })}><Sparkles aria-hidden="true" />Remove background</Button>
+    {([["erase", "Erase"], ["prompt", "Change"], ["replace", "Replace"], ["recolor", "Recolor"]] as const).map(([tool, label]) => <Button key={tool} type="button" size="sm" variant="outline" className="h-10 shrink-0" disabled={busy !== null} onClick={() => pickAi(tool)}>{label}</Button>)}
+    <Button type="button" size="sm" variant="outline" className="h-10 shrink-0" disabled={busy !== null} title="Uses your credit" onClick={() => void perform("upscale", {}, { all: false })}>Upscale</Button>
+  </>;
+  /** The tools for one chosen object: what it looks like, its order, and for a picture what AI can do to it. */
+  const chosenPanel = () => {
+    const sel = shapes.find((item) => item.id === selId), layer = pics.find((item) => item.id === picId);
+    if (!sel && !layer) return note(small ? "Tap a picture, shape or text to choose it." : "Click a picture, shape or text to choose it, then drag it, or drag a corner to resize. Drag where there is nothing to move the view.");
+    return <>
+      {layer ? <span className="truncate text-xs font-medium">{layer.text ? "Text" : "Picture"}: {layer.label}</span> : null}
+      {layer?.text ? <Button type="button" size="sm" variant="accent" className="h-10 w-fit" onClick={() => editText(layer)}><Type aria-hidden="true" />Edit text</Button> : null}
+      {chosenPicture ? <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="AI tools for this picture">{pictureTools}</div>
+        {note("These change only this picture and use your credit.")}
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Free tools for this picture">
+          <Button type="button" size="sm" variant="outline" className="h-10" disabled={busy !== null} onClick={freely(clearEdges)}>Clear plain edges (free)</Button>
+          <Button type="button" size="sm" variant="outline" className="h-10" disabled={busy !== null} onClick={freely((canvas) => flipped(canvas, "x"))}>Flip</Button>
+        </div>
+      </div> : null}
+      {layer ? <div className="flex flex-wrap gap-1">
+        <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => resizePic(layer.id, 1.15)}>Bigger</Button>
+        <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => resizePic(layer.id, 1 / 1.15)}>Smaller</Button>
+        <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => dropPic(layer.id)}><Trash2 aria-hidden="true" />Delete</Button>
+      </div> : null}
+      {sel ? stylePanel(sel) : null}
+    </>;
+  };
+  const layersPanel = () => (
+          <div className="flex flex-col gap-1">
+            <label className="inline-flex h-10 w-fit cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
+              <ImagePlus aria-hidden="true" className="size-4" />Add a picture
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" hidden onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                void canvasFromFile(file).then((canvas) => addPicture(canvas, file.name), () => setProblem("That file could not be read as a picture."));
+              }} />
+            </label>
+            {pics.length ? (
+              <ul className="flex flex-col gap-1" aria-label="Pictures above the photo">
+                {[...pics].reverse().map((item) => (
+                  <li key={item.id} className="flex items-center gap-1 rounded-md border pl-2">
+                    <button type="button" className={`min-h-10 flex-1 truncate text-left text-sm ${item.id === picId ? "font-medium text-primary" : ""}`} aria-pressed={item.id === picId} onClick={() => { setSelId(null); setPicId(item.id); }}>{item.text ? "Text" : "Picture"}: {item.label}</button>
+                    <Button type="button" size="sm" variant="ghost" className="h-10" onClick={() => setPics((list) => list.map((pic) => (pic.id === item.id ? { ...pic, visible: !pic.visible } : pic)))}>{item.visible ? "Hide" : "Show"}</Button>
+                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Delete picture layer" onClick={() => dropPic(item.id)}><Trash2 aria-hidden="true" /></Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {shapes.length ? (
+              <ul className="flex flex-col gap-1" aria-label="Layers, top first">
+                {[...shapes].reverse().map((item, row, all) => (
+                  <li key={item.id} className={`flex items-center gap-1 rounded-md border pl-2 ${item.id === selId ? "border-primary bg-accent/40" : ""}`}>
+                    <button type="button" className="min-h-10 flex-1 truncate text-left text-sm" aria-pressed={item.id === selId} onClick={() => { setPicId(null); setSelId(item.id); }}>
+                      {item.kind === "text" ? `Text: ${item.text.slice(0, 24) || "(empty)"}` : { rect: "Rectangle", ellipse: "Ellipse", line: "Line", path: "Path", art: item.photo ? `Picture: ${item.photo.id}` : "Group" }[item.kind]}
+                    </button>
+                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Move up" disabled={row === 0} onClick={() => reorder(1, item.id)}><ArrowUp aria-hidden="true" /></Button>
+                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Move down" disabled={row === all.length - 1} onClick={() => reorder(-1, item.id)}><ArrowDown aria-hidden="true" /></Button>
+                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Delete layer" onClick={() => dropShape(item.id)}><Trash2 aria-hidden="true" /></Button>
+                  </li>
+                ))}
+              </ul>
+            ) : pics.length ? null : note("Shapes, text and pictures you or Tara add show here, top first.")}
+            <Button type="button" variant="outline" className="h-10 w-fit" disabled={!shapes.length && !pics.length} onClick={() => mergeShapes()}>Merge into picture</Button>
+            <div className="mt-2 border-t pt-3"><AssetsPanel onUse={addPicture} /></div>
+          </div>
+  );
+  const stylePanel = (sel: Shape | undefined) => <>
+      {sel?.kind !== "line" && sel?.kind !== "art" ? colour("Fill", sel?.fill ?? ink.fill, (value) => edit({ fill: value })) : null}
+      {sel?.kind !== "text" && sel?.kind !== "art" ? <>
+        {colour("Outline", sel?.stroke ?? ink.stroke, (value) => edit({ stroke: value }))}
+        {slider("Outline width", sel?.strokeWidth ?? ink.strokeWidth, 0, 60, (value) => edit({ strokeWidth: value }), `${sel?.strokeWidth ?? ink.strokeWidth} px`)}
+      </> : null}
+      {sel?.kind === "rect" ? slider("Corner radius", sel.radius, 0, Math.max(10, Math.round(Math.min(Math.abs(sel.width), Math.abs(sel.height)) / 2)), (value) => edit({ radius: value }), `${sel.radius} px`) : null}
+      {sel?.kind === "text" ? <>
+        <Textarea rows={2} maxLength={400} value={sel.text} onChange={(event) => edit({ text: event.target.value })} aria-label="Words" />
+        {slider("Size", sel.fontSize, 8, Math.max(200, Math.round(doc.width / 2)), (value) => edit({ fontSize: value }), `${sel.fontSize} px`)}
+        <div className="flex gap-1">{chip("Bold", sel.bold, () => edit({ bold: !sel.bold }))}</div>
+      </> : null}
+      {sel?.kind === "text" ? <div className="flex flex-wrap gap-1" role="group" aria-label="Text style">
+        {chip("Italic", sel.italic, () => edit({ italic: !sel.italic }))}
+        {(["left", "center", "right"] as const).map((align) => chip({ left: "Left", center: "Centre", right: "Right" }[align], sel.align === align, () => edit({ align })))}
+      </div> : null}
+      {sel ? <>
+        {slider("Opacity", Math.round(sel.opacity * 100), 0, 100, (value) => edit({ opacity: value / 100 }), `${Math.round(sel.opacity * 100)}%`)}
+        {sel.kind !== "line" ? slider("Turn", Math.round(sel.rotate), -180, 180, (value) => edit({ rotate: value }), `${Math.round(sel.rotate)}°`) : null}
+        <div className="flex flex-wrap items-center gap-1">
+          {chip("Shadow", !!sel.shadow, () => { const u = Math.max(2, Math.round(doc.width / 200)); edit({ shadow: sel.shadow ? null : { x: 0, y: u, blur: u * 3, color: "#00000080" } }); })}
+          {sel.kind !== "line" && sel.kind !== "art" ? chip("Two colours", !!sel.gradient, () => edit({ gradient: sel.gradient ? null : { angle: 90, from: sel.fill ?? "#e5484d", to: "#0a84ff" } })) : null}
+        </div>
+        {sel.gradient ? <>
+          <div className="flex gap-3">
+            {colour("From", sel.gradient.from.slice(0, 7), (from) => edit({ gradient: { ...sel.gradient!, from } }))}
+            {colour("To", sel.gradient.to.slice(0, 7), (to) => edit({ gradient: { ...sel.gradient!, to } }))}
+          </div>
+          {slider("Direction", Math.round(sel.gradient.angle), 0, 360, (angle) => edit({ gradient: { ...sel.gradient!, angle } }), `${Math.round(sel.gradient.angle)}°`)}
+        </> : null}
+      </> : null}
+      {sel ? <div className="flex flex-wrap gap-1">
+        <Button type="button" size="sm" variant="outline" className="h-10" disabled={sel.kind === "art"} onClick={duplicate}>Duplicate</Button>
+        <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => reorder(1)}>Forward</Button>
+        <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => reorder(-1)}>Back</Button>
+        <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => dropShape()}><Trash2 aria-hidden="true" />Delete</Button>
+      </div> : null}
+  </>;
+
   const panel = (() => {
     switch (mode) {
+      case "move":
+        return <>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Show">
+            {([["style", "Selected"], ["layers", `Layers${shapes.length + pics.length ? ` ${shapes.length + pics.length}` : ""}`]] as const).map(([id, label]) => (
+              <Button key={id} type="button" size="sm" variant={(tab === "layers") === (id === "layers") ? "outline" : "ghost"} aria-pressed={(tab === "layers") === (id === "layers")} className="h-10" onClick={() => setTab(id)}>{label}</Button>
+            ))}
+          </div>
+          {tab === "layers" ? layersPanel() : chosenPanel()}
+        </>;
       case "hand":
         return <>{tip("Drag to move around the picture. Scroll or pinch to zoom. Hold Space with any tool to move.")}</>;
       case "brush":
@@ -1600,7 +1820,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           </div>
           {colour("Fill colour", fill, setFill)}
           <Button type="button" size="sm" variant="outline" className="h-10" disabled={!selection} onClick={() => commit(filled(flat(), selection, fill), NONE)}>Fill it</Button>
-          {tip("A selection also limits the brush, and marks the area for Paint and change, Erase and the other AI tools.")}
+          {tip("To choose a picture or shape, use Move. An area limits the brush, and marks the area for Paint and change, Erase and the other AI tools.")}
         </>;
       case "crop":
         return <>
@@ -1632,124 +1852,22 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           </div>
         </>;
       case "shapes": {
-        const sel = shapes.find((item) => item.id === selId);
-        const tools: [ShapeTool, string, typeof Square][] = [["pick", "Pick", MousePointer2], ["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["line", "Line", Minus], ["path", "Pen (curves)", PenTool]];
+        const tools: [ShapeTool, string, typeof Square][] = [["rect", "Rectangle", Square], ["ellipse", "Ellipse", Circle], ["line", "Line", Minus], ["path", "Pen (curves)", PenTool]];
         return <>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Show">
-            {([["style", "Style"], ["layers", `Layers${shapes.length + pics.length ? ` ${shapes.length + pics.length}` : ""}`], ["tara", "Design"]] as const).map(([id, label]) => (
-              <Button key={id} type="button" size="sm" variant={tab === id ? "outline" : "ghost"} aria-pressed={tab === id} className="h-10" onClick={() => setTab(id)}>{label}</Button>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="Show">
+            {([["style", "Draw"], ["tara", "Design file"]] as const).map(([id, label]) => (
+              <Button key={id} type="button" size="sm" variant={(tab === "tara") === (id === "tara") ? "outline" : "ghost"} aria-pressed={(tab === "tara") === (id === "tara")} className="h-10" onClick={() => setTab(id)}>{label}</Button>
             ))}
           </div>
-          {tab === "style" ? <>
+          {tab !== "tara" ? <>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Shape tool">
             {tools.map(([id, label, Icon]) => (
               <Button key={id} type="button" size="icon" variant={shapeTool === id ? "accent" : "outline"} aria-pressed={shapeTool === id} aria-label={label} title={label} className="size-10" onClick={() => setShapeTool(id)}><Icon aria-hidden="true" /></Button>
             ))}
           </div>
-          {tip(shapeTool === "path" ? "Click to add points; drag to curve. Click the first point to close, or press Enter to finish." : shapeTool === "pick" ? (sel ? "Drag to move; drag a corner to resize. Delete removes it." : "Tap a shape to select it, or pick a shape tool and drag on the picture.") : "Drag on the picture to draw it (a tap makes a standard size).")}
-          {sel?.kind !== "line" ? colour("Fill", sel?.fill ?? ink.fill, (value) => edit({ fill: value })) : null}
-          {sel?.kind !== "text" ? <>
-            {colour("Outline", sel?.stroke ?? ink.stroke, (value) => edit({ stroke: value }))}
-            {slider("Outline width", sel?.strokeWidth ?? ink.strokeWidth, 0, 60, (value) => edit({ strokeWidth: value }), `${sel?.strokeWidth ?? ink.strokeWidth} px`)}
+          {tip(shapeTool === "path" ? "Click to add points; drag to curve. Click the first point to close, or press Enter to finish." : "Drag on the picture to draw it (a tap makes a standard size).")}
+          {stylePanel(undefined)}
           </> : null}
-          {sel?.kind === "rect" ? slider("Corner radius", sel.radius, 0, Math.max(10, Math.round(Math.min(Math.abs(sel.width), Math.abs(sel.height)) / 2)), (value) => edit({ radius: value }), `${sel.radius} px`) : null}
-          {sel?.kind === "text" ? <>
-            <Textarea rows={2} maxLength={400} value={sel.text} onChange={(event) => edit({ text: event.target.value })} aria-label="Words" />
-            {slider("Size", sel.fontSize, 8, Math.max(200, Math.round(doc.width / 2)), (value) => edit({ fontSize: value }), `${sel.fontSize} px`)}
-            <div className="flex gap-1">{chip("Bold", sel.bold, () => edit({ bold: !sel.bold }))}</div>
-          </> : null}
-          {sel?.kind === "text" ? <div className="flex flex-wrap gap-1" role="group" aria-label="Text style">
-            {chip("Italic", sel.italic, () => edit({ italic: !sel.italic }))}
-            {(["left", "center", "right"] as const).map((align) => chip({ left: "Left", center: "Centre", right: "Right" }[align], sel.align === align, () => edit({ align })))}
-          </div> : null}
-          {sel ? <>
-            {slider("Opacity", Math.round(sel.opacity * 100), 0, 100, (value) => edit({ opacity: value / 100 }), `${Math.round(sel.opacity * 100)}%`)}
-            {sel.kind !== "line" ? slider("Turn", Math.round(sel.rotate), -180, 180, (value) => edit({ rotate: value }), `${Math.round(sel.rotate)}°`) : null}
-            <div className="flex flex-wrap items-center gap-1">
-              {chip("Shadow", !!sel.shadow, () => { const u = Math.max(2, Math.round(doc.width / 200)); edit({ shadow: sel.shadow ? null : { x: 0, y: u, blur: u * 3, color: "#00000080" } }); })}
-              {sel.kind !== "line" && sel.kind !== "art" ? chip("Two colours", !!sel.gradient, () => edit({ gradient: sel.gradient ? null : { angle: 90, from: sel.fill ?? "#e5484d", to: "#0a84ff" } })) : null}
-            </div>
-            {sel.gradient ? <>
-              <div className="flex gap-3">
-                {colour("From", sel.gradient.from.slice(0, 7), (from) => edit({ gradient: { ...sel.gradient!, from } }))}
-                {colour("To", sel.gradient.to.slice(0, 7), (to) => edit({ gradient: { ...sel.gradient!, to } }))}
-              </div>
-              {slider("Direction", Math.round(sel.gradient.angle), 0, 360, (angle) => edit({ gradient: { ...sel.gradient!, angle } }), `${Math.round(sel.gradient.angle)}°`)}
-            </> : null}
-          </> : null}
-          <div className="flex flex-wrap gap-1">
-            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel || sel.kind === "art"} onClick={duplicate}>Duplicate</Button>
-            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel} onClick={() => reorder(1)}>Forward</Button>
-            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel} onClick={() => reorder(-1)}>Back</Button>
-            <Button type="button" size="sm" variant="outline" className="h-10" disabled={!sel} onClick={() => dropShape()}><Trash2 aria-hidden="true" />Delete</Button>
-          </div>
-          {(() => {
-            const chosen = pics.find((item) => item.id === picId);
-            if (!chosen) return null;
-            return (
-              <div className="flex flex-col gap-2 rounded-md border border-primary p-2">
-                <span className="truncate text-xs font-medium">{chosen.text ? "Text" : "Picture"}: {chosen.label}</span>
-                <div className="flex flex-wrap gap-1">
-                  {chosen.text ? <Button type="button" size="sm" variant="accent" className="h-10" onClick={() => editText(chosen)}><Type aria-hidden="true" />Edit text</Button> : <>
-                  <Button type="button" size="sm" variant="accent" className="h-10" disabled={busy === "ai"} onClick={() => void pictureAi(chosen.id)}><Sparkles aria-hidden="true" />Remove background</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => pictureClear(chosen.id, 40)}>Clear plain edges (free)</Button>
-                  </>}
-                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => resizePic(chosen.id, 1.15)}>Bigger</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => resizePic(chosen.id, 1 / 1.15)}>Smaller</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => flipPic(chosen.id)}>Flip</Button>
-                  <Button type="button" size="sm" variant="outline" className="h-10" onClick={() => { setPics((list) => list.filter((pic) => pic.id !== chosen.id)); setPicId(null); }}><Trash2 aria-hidden="true" />Delete</Button>
-                </div>
-                {note(chosen.text ? "Drag it on the picture to move it." : "Drag it on the picture to move it. Remove background uses your credit.")}
-              </div>
-            );
-          })()}
-          </> : null}
-          {tab === "layers" ? <div className="flex flex-col gap-1">
-            <label className="inline-flex h-10 w-fit cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
-              <ImagePlus aria-hidden="true" className="size-4" />Add a picture
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (!file) return;
-                void canvasFromBlob(file).then((canvas) => {
-                  const d = live.current.doc;
-                  const scale = Math.min(1, (d.width * 0.5) / canvas.width, (d.height * 0.5) / canvas.height);
-                  const width = Math.round(canvas.width * scale), height = Math.round(canvas.height * scale);
-                  const newId = `pic-${crypto.randomUUID().slice(0, 8)}`;
-                  setPicId(newId);
-                  setPics((list) => [...list, { id: newId, canvas, x: Math.round((d.width - width) / 2), y: Math.round((d.height - height) / 2), width, height, visible: true, label: file.name.slice(0, 30) }]);
-                  setMode("shapes");
-                  setShapeTool("pick");
-                }, () => setProblem("That file could not be read as a picture."));
-              }} />
-            </label>
-            {pics.length ? (
-              <ul className="flex flex-col gap-1" aria-label="Pictures above the photo">
-                {[...pics].reverse().map((item) => (
-                  <li key={item.id} className="flex items-center gap-1 rounded-md border pl-2">
-                    <button type="button" className={`min-h-10 flex-1 truncate text-left text-sm ${item.id === picId ? "font-medium text-primary" : ""}`} aria-pressed={item.id === picId} onClick={() => { setShapeTool("pick"); setSelId(null); setPicId(item.id); }}>{item.text ? "Text" : "Picture"}: {item.label}</button>
-                    <Button type="button" size="sm" variant="ghost" className="h-10" onClick={() => setPics((list) => list.map((pic) => (pic.id === item.id ? { ...pic, visible: !pic.visible } : pic)))}>{item.visible ? "Hide" : "Show"}</Button>
-                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Delete picture layer" onClick={() => setPics((list) => list.filter((pic) => pic.id !== item.id))}><Trash2 aria-hidden="true" /></Button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {shapes.length ? (
-              <ul className="flex flex-col gap-1" aria-label="Layers, top first">
-                {[...shapes].reverse().map((item, row, all) => (
-                  <li key={item.id} className={`flex items-center gap-1 rounded-md border pl-2 ${item.id === selId ? "border-primary bg-accent/40" : ""}`}>
-                    <button type="button" className="min-h-10 flex-1 truncate text-left text-sm" aria-pressed={item.id === selId} onClick={() => { setShapeTool("pick"); setSelId(item.id); }}>
-                      {item.kind === "text" ? `Text: ${item.text.slice(0, 24) || "(empty)"}` : { rect: "Rectangle", ellipse: "Ellipse", line: "Line", path: "Path", art: "Group or picture" }[item.kind]}
-                    </button>
-                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Move up" disabled={row === 0} onClick={() => reorder(1, item.id)}><ArrowUp aria-hidden="true" /></Button>
-                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Move down" disabled={row === all.length - 1} onClick={() => reorder(-1, item.id)}><ArrowDown aria-hidden="true" /></Button>
-                    <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Delete layer" onClick={() => dropShape(item.id)}><Trash2 aria-hidden="true" /></Button>
-                  </li>
-                ))}
-              </ul>
-            ) : pics.length ? null : note("Shapes, text and pictures you or Tara add show here, top first.")}
-            <Button type="button" variant="outline" className="h-10 w-fit" disabled={!shapes.length && !pics.length} onClick={() => mergeShapes()}>Merge into picture</Button>
-          </div> : null}
           {tab === "tara" ? <div className="flex flex-col gap-2">
             <span className="text-xs font-medium">Design file</span>
             <Input value={designName} maxLength={60} onChange={(event) => setDesignName(event.target.value)} placeholder="Name (letters, digits, - _)" aria-label="Design name" className="h-10" />
@@ -1807,6 +1925,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
             {tip(picId ? "Only that picture layer changes." : selection ? `Only the ${selection.width} × ${selection.height} px you selected changes. Drag again to choose another area.` : "Drag a box on the picture to change only that part, or pick a picture layer.")}
             {selection && !picId ? <Button type="button" size="sm" variant="outline" className="h-10 w-fit" onClick={() => setSelection(null)}>Deselect</Button> : null}
           </div>
+          {!picId && shapes.some((item) => item.id === selId && item.photo) ? note("The sliders change the picture under the design. To change only the photo you chose, ask Tara: \"make it warmer\".") : null}
           <LookPanel look={adjust} onLook={setAdjust} onApply={applyAdjust} />
           <div className="flex flex-wrap gap-1" role="group" aria-label="Turn and flip">
             <Button type="button" size="icon" variant="outline" className="size-10" aria-label="Turn left" onClick={() => commit(rotated(flat(), 3), NONE)}><RotateCcw aria-hidden="true" /></Button>
@@ -1820,6 +1939,13 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           <div className="-mx-3 flex gap-1 overflow-x-auto px-3 py-1 [scrollbar-width:none] @2xl:mx-0 @2xl:flex-wrap @2xl:overflow-visible @2xl:p-0" role="radiogroup" aria-label="AI tool">
             {AI.map((item) => <Button key={item.id} type="button" size="sm" variant={item.id === ai ? "accent" : "outline"} role="radio" aria-checked={item.id === ai} className="h-10 shrink-0 rounded-full px-3 @2xl:rounded-md" onClick={() => setAi(item.id)}>{item.label}</Button>)}
           </div>
+          {pics.length || shapes.length ? <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Which picture">
+            {pics.filter((item) => item.visible && !item.text).map((item) => chip(item.label.slice(0, 16) || "Picture", !everything && picId === item.id, () => { setEverything(false); setSelId(null); setPicId(item.id); }))}
+            {shapes.filter((item) => item.photo).map((item) => chip(item.photo!.id.slice(0, 16), !everything && !picId && selId === item.id, () => { setEverything(false); setPicId(null); setSelId(item.id); }))}
+            {!plainBase ? chip("Picture underneath", !everything && !chosenPicture, () => { setEverything(false); setPicId(null); setSelId(null); }) : null}
+            {chip("Everything", everything, () => setEverything(true))}
+          </div> : null}
+          {everything && (pics.length || shapes.length) ? note("Everything is painted into one picture first. A saved design stays as it is; undo brings the layers back.") : null}
           {note(spec.hint)}
           {spec.mask ? <>
             {slider("Pencil size", brush.size, 4, 300, (size) => setBrush({ ...brush, size }), `${brush.size} px`)}
@@ -1833,7 +1959,7 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
     }
   })();
 
-  const cursor = mode === "hand" ? "grab" : mode === "shapes" ? (shapeTool === "pick" ? "default" : "crosshair") : BRUSH_MODES.includes(mode) || (mode === "ai" && spec.mask) ? "none" : mode === "text" ? "text" : "crosshair";
+  const cursor = mode === "hand" ? "grab" : mode === "move" ? "default" : BRUSH_MODES.includes(mode) || (mode === "ai" && spec.mask) ? "none" : mode === "text" ? "text" : "crosshair";
   const percent = Math.round(view.zoom * 100);
 
   // On a small screen these sit in the app's header, so they do not take a row from the picture.
@@ -1881,12 +2007,12 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
       <div inert={busy === "ai"} className={`order-3 shrink-0 px-1 py-1 @2xl:order-none @2xl:flex @2xl:w-[4.5rem] @2xl:flex-col @2xl:gap-0.5 @2xl:overflow-y-auto @2xl:border-r @2xl:p-1 ${talking ? "hidden" : "flex"}`} role="toolbar" aria-label="Tools">
         {TOOL_LIST.map((tool) => {
           const on = tool.id === mode;
-          return <Button key={tool.id} type="button" variant={on ? "accent" : "ghost"} aria-pressed={on} title={`${tool.label} (${tool.key})`} className={`${TOOL} @2xl:flex-none ${LESS_USED.includes(tool.id) ? "hidden @2xl:inline-flex" : ""}`} onClick={() => choose(on && small ? "hand" : tool.id)}>
+          return <Button key={tool.id} type="button" variant={on ? "accent" : "ghost"} aria-pressed={on} title={`${tool.label} (${tool.key})`} className={`${TOOL} @2xl:flex-none ${LESS_USED.includes(tool.id) ? "hidden @2xl:inline-flex" : ""}`} onClick={() => { if (on && small && tool.id === "move") setTab(tab === "layers" ? "style" : "layers"); else choose(on && small ? "move" : tool.id); }}>
             <tool.icon aria-hidden="true" /><span>{tool.label}</span>
           </Button>;
         })}
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button type="button" variant={mode !== "hand" && LESS_USED.includes(mode) ? "accent" : "ghost"} className={`${TOOL} @2xl:hidden`} title="More tools" />}><Ellipsis aria-hidden="true" /><span>More</span></DropdownMenuTrigger>
+          <DropdownMenuTrigger render={<Button type="button" variant={LESS_USED.includes(mode) ? "accent" : "ghost"} className={`${TOOL} @2xl:hidden`} title="More tools" />}><Ellipsis aria-hidden="true" /><span>More</span></DropdownMenuTrigger>
           <DropdownMenuContent align="end" side="top">
             {TOOL_LIST.filter((tool) => LESS_USED.includes(tool.id)).map((tool) => <DropdownMenuItem key={tool.id} className="min-h-10" onClick={() => choose(tool.id)}><tool.icon aria-hidden="true" />{tool.label}</DropdownMenuItem>)}
           </DropdownMenuContent>
@@ -1926,12 +2052,15 @@ export function ImageEditor({ bar, start, request, opening, placing, tuning, onO
           <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Zoom in" onClick={() => nudge(1.25)}><Plus aria-hidden="true" /></Button>
           <Button type="button" size="icon" variant="ghost" className="size-10" aria-label="Fit to window (0)" onClick={() => { moved.current = false; fit(doc); }}><Maximize2 aria-hidden="true" /></Button>
         </div>
+        {mode === "move" && chosenPicture && !small ? <div className="absolute inset-x-1 bottom-1.5 flex justify-center @2xl:bottom-14">
+          <div className="flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-background/95 p-1 shadow-md backdrop-blur [scrollbar-width:none]" role="toolbar" aria-label="Tools for the chosen picture">{pictureTools}</div>
+        </div> : null}
         {did ? <div key={did.n} role="status" className="pointer-events-none absolute inset-x-2 top-11 flex justify-center">
           <span className="flex max-w-full items-start gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm shadow-md animate-in fade-in slide-in-from-top-2"><Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" /><span className="min-w-0 break-words"><span className="font-medium">Tara:</span> {did.text}</span></span>
         </div> : null}
         {busy === "ai" ? <div className="absolute inset-0 grid place-items-center bg-background/50 text-sm backdrop-blur-[1px]" role="status">Working on it…</div> : null}
       </div>
-      <div inert={busy === "ai"} className={`order-2 max-h-[38%] shrink-0 flex-col overflow-hidden border-t @2xl:order-none @2xl:flex @2xl:max-h-none @2xl:w-72 @2xl:border-t-0 @2xl:border-l ${talking || mode === "hand" ? "hidden" : "flex"}`}>
+      <div inert={busy === "ai"} className={`order-2 max-h-[38%] shrink-0 flex-col overflow-hidden border-t @2xl:order-none @2xl:flex @2xl:max-h-none @2xl:w-72 @2xl:border-t-0 @2xl:border-l ${talking || mode === "hand" || (mode === "move" && tab !== "layers" && !selId && !picId) ? "hidden" : "flex"}`}>
       <ScrollArea className="min-h-0 flex-initial @2xl:flex-1">
         <div className="flex flex-col gap-2 px-3 py-2 @2xl:gap-3 @2xl:p-3">
           <h2 className="sr-only text-sm font-medium @2xl:not-sr-only">{TOOL_LIST.find((tool) => tool.id === mode)!.label}</h2>

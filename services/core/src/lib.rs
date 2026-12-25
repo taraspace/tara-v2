@@ -12,6 +12,7 @@ pub mod deployment_routes;
 mod drafts;
 pub mod factory_routes;
 pub mod image_routes;
+mod image_tools;
 pub mod mcp;
 pub mod meet;
 pub mod observe;

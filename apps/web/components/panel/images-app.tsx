@@ -5,6 +5,7 @@ import { ImagePlus, LoaderCircle, Shapes, Sparkles, Square } from "lucide-react"
 
 import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
+import { AssetsPanel } from "@/components/panel/image-assets";
 import { ImageEditor } from "@/components/panel/image-editor";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -12,12 +13,12 @@ import { Textarea } from "@tara/ui/ui/textarea";
 import { errorText } from "@/lib/api";
 import { canvasFromBase64, canvasFromBlob, canvasOf, context } from "@/lib/images/editor";
 import { designClient, type DesignFile } from "@/lib/images/design";
-import { imagesClient, SHAPES, type PenStep, type Shape, type Tool } from "@/lib/images/client";
+import { imagesClient, SHAPES, TOOLS, type PenStep, type Shape, type Tool } from "@/lib/images/client";
+import type { AiAsk } from "@/lib/images/target";
 import { sniff, spacesClient } from "@/lib/spaces/client";
 import { usePanelStore, type ChatPictureSource } from "@/stores/panel-store";
 
 const FILES = "image/png,image/jpeg,image/webp";
-const TOOLS: Tool[] = ["prompt", "inpaint", "erase", "replace", "recolor", "sketch", "outpaint", "background", "upscale"];
 
 async function chatPicture(file: ChatPictureSource): Promise<Blob> {
   if ("blob" in file) return file.blob;
@@ -32,8 +33,8 @@ async function chatPicture(file: ChatPictureSource): Promise<Blob> {
 
 /**
  * Images: make a picture from words, then edit it in a canvas editor that runs in this tab (brush, selection, crop,
- * text, extend, colour, undo: no server). Only the AI tools and Save call the core, and each AI press uses your
- * credit. Nothing goes to your Spaces until Save. Tara's `draw_image` only fills in the description. Every picture
+ * text, extend, colour, undo: no server). Only the AI tools and Save call the core, and each AI run uses your
+ * credit. Nothing goes to your Spaces until Save, but a picture changed inside a design, which is kept there. Every picture
  * made or changed by a model is also kept by the core for abuse review (see docs/areas/images.md).
  */
 export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
@@ -44,7 +45,7 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
   /** The picture being edited, if any. Replacing it starts a fresh editor. */
   const [picture, setPicture] = useState<{ canvas: HTMLCanvasElement; id: number } | null>(null);
   const [request, setRequest] = useState<{ tool: Tool; text: string; n: number } | null>(null);
-  const [placing, setPlacing] = useState<{ prompt: string; x: number; y: number; width: number; height: number; n: number } | null>(null);
+  const [running, setRunning] = useState<{ ask: AiAsk; n: number } | null>(null);
   const [opening, setOpening] = useState<{ name: string; n: number } | null>(null);
   const [tuning, setTuning] = useState<{ steps: PenStep[]; n: number } | null>(null);
   const [recent, setRecent] = useState<DesignFile[]>([]);
@@ -61,7 +62,7 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
     unsaved.current = false;
     setProblem(null);
     setRequest(null);
-    setPlacing(null);
+    setRunning(null);
     setOpening(null);
     setTuning(null);
     setPicture(canvas ? { canvas, id: ++count.current } : null);
@@ -94,10 +95,10 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
 
   useEffect(() => {
     if (!ask || ask.file) return;
-    if (ask.place) {
-      // Tara asked for a picture on the design: the editor makes it and lays it above the photo.
-      setPicture((now) => now ?? { canvas: canvasOf(1024, 1024), id: ++count.current });
-      setPlacing({ prompt: ask.prompt, ...ask.place, n: ++count.current });
+    if (ask.ai) {
+      // Tara runs an AI tool on the picture that is open.
+      if (picture) setRunning({ ask: ask.ai, n: ++count.current });
+      else setProblem("Open or make a picture first, then ask Tara to change it.");
       clear(null);
       return;
     }
@@ -173,7 +174,7 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
         start={picture.canvas}
         request={request}
         opening={opening}
-        placing={placing}
+        running={running}
         tuning={tuning}
         onOpen={() => chooser.current?.click()}
         onExit={() => { void mayDiscard().then((yes) => { if (yes) replace(null); }); }}
@@ -220,6 +221,7 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
         </div>
         <span className="text-xs text-muted-foreground">Painting, text, shapes, cropping and colour run in your browser and cost nothing.</span>
       </div>
+      <div className="border-t pt-6"><AssetsPanel /></div>
       {recent.length ? <div className="flex flex-col gap-3 border-t pt-6">
         <h2 className="text-sm font-medium">Recent designs</h2>
         <ul className="grid gap-1 sm:grid-cols-2">
