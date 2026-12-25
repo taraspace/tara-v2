@@ -4,7 +4,8 @@ import { create } from "zustand";
 import { EMPTY_VIEW, isApp, parseView, type AppId, type OrbitView } from "@/lib/orbit/apps";
 import { isHostedApp } from "@/lib/orbit/hosted";
 import { MAX_PICTURES, type Picture } from "@/lib/pictures";
-import type { PenStep } from "@/lib/images/client";
+import { TOOLS, type PenStep } from "@/lib/images/client";
+import { readAsk, type AiAsk } from "@/lib/images/target";
 
 export type { AppId };
 
@@ -39,8 +40,8 @@ export type PanelState = OrbitView & {
   call: string | null;
   /** A secret Tara asked the person to paste: the vault's form opens filled in. Never saved. */
   secretAsk: { name: string; kind: string } | null;
-  /** A description Tara put in the Images app (`draw_image`); nothing is made until the person presses Make. `file` is a picture in a Space to open. */
-  imageAsk: { prompt: string; at: number; file?: ChatPictureSource; steps?: PenStep[]; tool?: string; design?: string; place?: { x: number; y: number; width: number; height: number } } | null;
+  /** What the Images app was asked to show or do. `ai` is a tool Tara runs on the open picture (`edit_image`); `file` is a picture in a Space to open. */
+  imageAsk: { prompt: string; at: number; file?: ChatPictureSource; steps?: PenStep[]; tool?: string; design?: string; ai?: AiAsk } | null;
   /** A page Tara started on a machine, for the Code app to show. Never saved. */
   preview: { sandboxId: string; port: number } | null;
   setPreview: (preview: { sandboxId: string; port: number } | null) => void;
@@ -299,7 +300,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         // A change Tara made (no `open`) never takes the screen from someone who is looking at an app: the app is added
         // behind it and its list is refreshed, and the note, thread or file being read stays as it is.
         // A form Tara filled in for the person (a picture description, a secret) is what they asked for, so it opens.
-        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("place:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"));
+        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("ai:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"));
         if (!action && !asked && get().active !== null) {
           get().appChanged(app);
           return;
@@ -326,10 +327,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
               if (Array.isArray(steps) && steps.length) set({ imageAsk: { prompt: "", steps: steps as PenStep[], at: Date.now() } });
             } catch { /* cut short on the way: nothing to do */ }
           }
-          else if (app === "images" && id?.startsWith("place:") && id.length <= 360) {
-            const [, box = "", ...rest] = id.split(":");
-            const [x, y, width, height] = box.split(",").map(Number);
-            if ([x, y, width, height].every(Number.isFinite)) set({ imageAsk: { prompt: rest.join(":"), place: { x, y, width, height }, at: Date.now() } });
+          else if (app === "images" && id?.startsWith("ai:") && id.length <= 4100) {
+            const ai = readAsk(id.slice(3), TOOLS);
+            if (ai) set({ imageAsk: { prompt: "", ai, at: Date.now() } });
           }
           else if (app === "images" && id?.startsWith("edit:") && id.length <= 270) {
             const [, tool = "prompt", ...rest] = id.split(":");

@@ -591,3 +591,87 @@ fn burmese_syllables_stand_side_by_side() {
         .count();
     assert!(differ < 20, "{differ} pixels differ");
 }
+
+#[test]
+fn a_mask_is_white_only_inside_its_area() {
+    let mut source = std::io::Cursor::new(vec![]);
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([9, 9, 9, 255]))
+        .write_to(&mut source, image::ImageFormat::Png)
+        .unwrap();
+    let source = source.into_inner();
+    let mask = image::load_from_memory(&pentool::mask(&source, [0.5, 0.0, 0.25, 0.5]).unwrap())
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(mask.dimensions(), (40, 20));
+    assert_eq!(mask.pixels().filter(|pixel| pixel[0] == 255).count(), 100);
+    assert_eq!((mask.get_pixel(20, 0)[0], mask.get_pixel(19, 0)[0], mask.get_pixel(25, 10)[0]), (255, 0, 0));
+    assert!(pentool::mask(&source, [1.5, 0.0, 0.2, 0.2]).is_err());
+    let small = image::load_from_memory(&pentool::prepare(&source, 20).unwrap()).unwrap();
+    assert_eq!((small.width(), small.height()), (20, 10));
+}
+
+#[test]
+fn a_designs_pictures_are_found_inside_groups_and_swapped_in_place() {
+    let mut doc = Doc::new(100, 100).unwrap();
+    let put = |id: &str| json!({"type": "put-image", "id": id, "picture": format!("{id}.png"), "x": 0, "y": 0, "width": 50, "height": 50});
+    let group = json!({"type": "create-group", "id": "g", "ids": ["me"], "clip": true});
+    doc.apply(&[put("me"), put("other"), group], &soon()).unwrap();
+    doc.apply(&[json!({"type": "set", "id": "me", "picture": "abc/me-cut.png"})], &soon()).unwrap();
+    let mut photos = doc.photos();
+    photos.sort();
+    assert_eq!(
+        photos,
+        [("me".to_owned(), "abc/me-cut.png".to_owned()), ("other".to_owned(), "other.png".to_owned())]
+    );
+}
+
+#[test]
+fn a_picture_says_what_it_is() {
+    let picture = image::RgbaImage::from_fn(300, 100, |x, _| match x {
+        0..150 => image::Rgba([200, 16, 46, 255]),
+        150..200 => image::Rgba([255, 255, 255, 255]),
+        _ => image::Rgba([0, 0, 0, 0]),
+    });
+    let mut bytes = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let facts = pentool::describe(&bytes.into_inner()).unwrap();
+    assert_eq!((facts.width, facts.height, facts.see_through), (300, 100, true));
+    assert_eq!(facts.colors, ["#c8102e", "#ffffff"]);
+    assert!(pentool::describe(b"nonsense").is_err());
+}
+
+#[test]
+fn what_is_see_through_is_seen_and_counted() {
+    // A cut-out as the models return it: the old colours are still under what is see-through.
+    let photo = |cut: bool| {
+        let picture = image::RgbaImage::from_fn(100, 100, |x, _| image::Rgba([120, 150, 180, if cut && x < 50 { 0 } else { 255 }]));
+        let mut bytes = std::io::Cursor::new(vec![]);
+        picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        bytes.into_inner()
+    };
+    let (seen, clear) = pentool::preview(&photo(true), 100).unwrap();
+    assert_eq!(clear, 50);
+    let seen = image::load_from_memory(&seen).unwrap().into_rgba8();
+    assert_eq!((seen.get_pixel(2, 2).0, seen.get_pixel(90, 2).0), ([236, 236, 236, 255], [120, 150, 180, 255]));
+    assert_eq!(pentool::preview(&photo(false), 100).unwrap().1, 0);
+    let compared = pentool::compare(&photo(false), &photo(true), pentool::CompareLayout::SideBySide, &soon()).unwrap();
+    assert!(compared.metrics["changedPercent"].as_f64().unwrap() > 45.0);
+    assert_eq!(compared.metrics["after"]["seeThroughPercent"], 50);
+}
+
+#[test]
+fn clear_empties_one_patch_and_nothing_else() {
+    // A red ring on see-through, with grey left in its hole and the same grey far away.
+    let picture = image::RgbaImage::from_fn(100, 100, |x, y| match (x, y) {
+        (40..60, 40..60) | (0..5, 0..5) => image::Rgba([207, 214, 220, 255]),
+        (30..70, 30..70) => image::Rgba([200, 16, 46, 255]),
+        _ => image::Rgba([0, 0, 0, 0]),
+    });
+    let mut bytes = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let step = steps(json!([{"op": "clear", "x": 0.5, "y": 0.5}]));
+    let done = edit_photo(bytes.get_ref(), &step, 4096, Format::Png, &soon()).unwrap();
+    let done = image::load_from_memory(&done.bytes).unwrap().into_rgba8();
+    assert_eq!([(50, 50), (41, 41), (35, 50), (2, 2)].map(|(x, y)| done.get_pixel(x, y)[3]), [0, 0, 255, 255]);
+    assert!(pentool::check_steps(&steps(json!([{"op": "clear", "x": 1.5, "y": 0.5}]))).is_err());
+}

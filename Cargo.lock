@@ -4241,10 +4241,13 @@ name = "tara-design"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "jsonwebtoken",
  "pentool",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
+ "tara-auth",
  "tara-db",
  "tara-files",
  "tara-spaces",

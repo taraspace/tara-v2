@@ -33,6 +33,7 @@ export type PenStep =
   | { op: "despeckle"; threshold?: number }
   | { op: "clarity"; radius?: number; amount: number }
   | { op: "tint"; color: string; amount?: number }
+  | { op: "clear"; x: number; y: number; tolerance?: number }
   | { op: "descratch"; threshold?: number; radius?: number; strength?: number }
   | {
       op: "stroke";
@@ -80,6 +81,12 @@ export const imagesClient = {
     });
     if (!response.ok) throw await failure(response);
     return response.json();
+  },
+  /** The file behind a picture in a design (`space/name`), whole. */
+  file: async (picture: string): Promise<Blob> => {
+    const response = await fetch(`/v1/images/file?picture=${encodeURIComponent(picture)}`, { headers: await authorization() });
+    if (!response.ok) throw await failure(response);
+    return response.blob();
   },
   /** `once` makes a second press keep one file. */
   keep: async (picture: Blob, name: string, once: string): Promise<Kept> => {

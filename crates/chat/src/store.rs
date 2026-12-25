@@ -495,7 +495,7 @@ pub fn draft_left(messages: &[Value]) -> Option<String> {
         let answer: Option<Value> = message["content"].as_str().and_then(|content| serde_json::from_str(content).ok());
         match (name, answer) {
             (Some("edit_picture_file"), Some(answer)) if answer["draft"].is_string() => left = answer["draft"].as_str().map(str::to_owned),
-            (Some("finish_picture"), Some(answer)) if answer["fileId"].is_string() => left = None,
+            (Some("finish_picture" | "edit_image"), Some(answer)) if answer["fileId"].is_string() => left = None,
             _ => {}
         }
     }
@@ -1557,13 +1557,17 @@ fn made_artifacts(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Ve
     made
 }
 
-/// The pictures an assistant message's `finish_picture` calls saved, so the app shows each in the reply: on a phone
+/// The pictures an assistant message's `finish_picture`, `generate_image` and `edit_image` calls saved, so the app shows each in the reply: on a phone
 /// the Spaces app is out of sight. Failed calls answer with plain text and are skipped. `edit_picture_file` saved
 /// files itself until 2026-12-24; its drafts have no file and are never shown.
 fn made_pictures(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
     calls
         .iter()
-        .filter(|call| ["finish_picture", "edit_picture_file"].iter().any(|name| call["function"]["name"] == *name))
+        .filter(|call| {
+            ["finish_picture", "edit_picture_file", "generate_image", "edit_image"]
+                .iter()
+                .any(|name| call["function"]["name"] == *name)
+        })
         .filter_map(|call| {
             let id = call["id"].as_str()?;
             let answer = bodies
@@ -2196,6 +2200,8 @@ mod tests {
             call("c4", "edit_picture_file"),
             call("c5", "edit_picture_file"),
             call("c6", "finish_picture"),
+            call("c7", "generate_image"),
+            call("c8", "edit_image"),
         ];
         let bodies = vec![
             (turn, answer("c1", saved.clone())),
@@ -2205,12 +2211,15 @@ mod tests {
             (Uuid::new_v4(), answer("c4", saved.clone())),
             // A draft is Tara's own work until it is finished.
             (turn, answer("c5", json!({"draft": "draft-1"}).to_string())),
-            (turn, answer("c6", saved)),
+            (turn, answer("c6", saved.clone())),
+            (turn, answer("c7", saved)),
+            // One that went into a design or the open editor shows there, not as a card.
+            (turn, answer("c8", json!({"design": "poster", "id": "photo"}).to_string())),
         ];
         let calls: Vec<&Value> = calls.iter().collect();
         assert_eq!(
             made_pictures(&bodies, &turn, &calls),
-            vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"}); 2]
+            vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"}); 3]
         );
     }
 
