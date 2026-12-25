@@ -630,27 +630,75 @@ pub(crate) async fn set_state(db: &PgPool, space: &Space, who: Standing, id: Uui
             return Err(full());
         }
     }
-    sqlx::query("UPDATE core.space_file SET state = $2, removed_by = NULL WHERE id = $1")
+    // Only as it was just read: a file deleted meanwhile must not come back without its bytes.
+    let changed = sqlx::query("UPDATE core.space_file SET state = $2, removed_by = NULL WHERE id = $1 AND state = $3 AND size > 0")
         .bind(id)
         .bind(state)
+        .bind(&found.state)
         .execute(&mut *tx)
         .await?;
+    if changed.rows_affected() == 0 {
+        return Err(no_file());
+    }
     tx.commit().await?;
     touch(db, space.id).await
 }
 
-/// By the Space's owner, or by whoever uploaded it, even after the door closed on them. The bytes are kept.
-pub(crate) async fn remove(db: &PgPool, space: &Space, id: Uuid, by: Uuid) -> Result<()> {
-    let found = file(db, space, id).await?;
-    if by != space.owner && by != found.uploader {
-        return Err(no_file());
-    }
-    sqlx::query("UPDATE core.space_file SET state = 'removed', removed_by = $2 WHERE id = $1 AND state NOT IN ('removed', 'storing')")
-        .bind(id)
-        .bind(by)
-        .execute(db)
+/// Files whose bytes are deleted at once.
+const DELETES_AT_ONCE: usize = 8;
+
+impl Spaces {
+    /// Deletes files for good: by the Space's owner, or by whoever uploaded them, even after the door closed on them. All
+    /// of them must be theirs, or none is touched. What is left is an empty row, which reports and retries still point at.
+    /// Gives back the files whose bytes could not be deleted: those stay "removed", and can be deleted again.
+    pub(crate) async fn erase(&self, space: &Space, ids: &[Uuid], by: Uuid) -> Result<Vec<Uuid>> {
+        let ids: std::collections::BTreeSet<Uuid> = ids.iter().copied().collect();
+        let ids: Vec<Uuid> = ids.into_iter().collect();
+        let theirs: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM core.space_file WHERE space_id = $1 AND id = ANY($2) AND state <> 'storing' AND ($3 OR uploader_id = $4)")
+                .bind(space.id)
+                .bind(&ids)
+                .bind(by == space.owner)
+                .bind(by)
+                .fetch_one(&self.db)
+                .await?;
+        if theirs != ids.len() as i64 {
+            return Err(no_file());
+        }
+        // Out of sight before the bytes go, and buttons that open them go too.
+        sqlx::query("UPDATE core.space_file SET state = 'removed', removed_by = $2 WHERE id = ANY($1) AND state <> 'removed'")
+            .bind(&ids)
+            .bind(by)
+            .execute(&self.db)
+            .await?;
+        let names: Vec<String> = ids.iter().map(Uuid::to_string).collect();
+        sqlx::query(
+            "UPDATE core.space SET updated_at = now(), actions = COALESCE(
+               (SELECT jsonb_agg(one ORDER BY place) FROM jsonb_array_elements(actions) WITH ORDINALITY AS button(one, place)
+                WHERE NOT (one->>'fileId' = ANY($2))), '[]'::jsonb) WHERE id = $1",
+        )
+        .bind(space.id)
+        .bind(&names)
+        .execute(&self.db)
         .await?;
-    touch(db, space.id).await
+
+        let mut left = Vec::new();
+        for some in ids.chunks(DELETES_AT_ONCE) {
+            let mut deletes = tokio::task::JoinSet::new();
+            for &id in some {
+                let (storage, key) = (self.storage.clone(), format!("spaces/{}/{id}", space.id));
+                deletes.spawn(async move { storage.delete(&key).await.is_ok().then_some(id) });
+            }
+            let gone: Vec<Uuid> = deletes.join_all().await.into_iter().flatten().collect();
+            // The state again: someone may have brought a file back in between, and its bytes are gone.
+            sqlx::query("UPDATE core.space_file SET state = 'removed', removed_by = NULL, size = 0, name = 'deleted' WHERE id = ANY($1)")
+                .bind(&gone)
+                .execute(&self.db)
+                .await?;
+            left.extend(some.iter().copied().filter(|id| !gone.contains(id)));
+        }
+        Ok(left)
+    }
 }
 
 pub(crate) async fn report(db: &PgPool, id: Uuid, reporter: Uuid, reason: &str) -> Result<()> {

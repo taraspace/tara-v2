@@ -8,8 +8,10 @@ pub const MAX_FILE: usize = 20 * 1024 * 1024;
 pub const MAX_FILES_PER_SPACE: i64 = 5000;
 /// Free storage per owner, over all their Spaces, visitors' uploads included. Paid storage is not built.
 pub const FREE_BYTES: i64 = 200 * 1024 * 1024;
-/// What is really kept, removed files included, may reach this much.
+/// What is really kept, removed files that were not deleted included, may reach this much.
 pub const KEPT_BYTES: i64 = 3 * FREE_BYTES;
+/// Files deleted in one request.
+pub const MAX_DELETE: usize = 100;
 pub const MAX_ACTIONS: usize = 6;
 pub const MAX_MEMBERS: i64 = 500;
 

@@ -16,20 +16,26 @@ questions; that is the simplest Space, still to be built on top of this.
 anyone it does not let in, a Space does not exist (404). Invitations also work behind a link or public door. No
 email is sent for them, and inviting does not say whether the address has an account.
 
-**Files and pages:** JPEG, PNG, GIF, WebP, PDF, text, Markdown and CSV, judged by their bytes. 20 MB a file. Where
-and when a photo was taken is removed from JPEG, PNG and WebP, the owner's too; which way up it is stays. Nothing
+**Files and pages**, judged by their bytes, 20 MB a file: pictures (JPEG, PNG, GIF, WebP), sound (MP3, M4A, WAV, OGG,
+FLAC), video (MP4, MOV, WebM), PDF, Word, Excel and PowerPoint without macros, and text (txt, md, csv, json, srt, vtt,
+log). Never programs, web pages, SVG, archives or macros. Files are not scanned for viruses. Where and when it was taken
+is removed from JPEG, PNG, WebP, MP4, MOV and M4A, the owner's too; which way up it is stays. Nothing
 is served in a form a browser would run. Each file in a list has an address that works for ten minutes in an image
 tag; the door and the file are checked again every time it is used.
 
 **Uploads by others** are off until the owner turns them on, and only invited people marked as uploaders can send.
 The owner chooses who sees them (only the owner, or everyone who can enter) and whether they wait for approval.
-Who sees a file is fixed when it is sent, as the uploader was told then. The uploader can remove their own at any
-time; the owner can hide or remove any. Anyone signed in can report a file; only the owner sees the count.
+Who sees a file is fixed when it is sent, as the uploader was told then. The uploader can delete their own at any
+time; the owner can hide or delete any. Anyone signed in can report a file; only the owner sees the count.
 
 **Quick actions:** up to six buttons. Opening a file is the only kind so far.
 
-**Storage:** each owner has 200 MB across all their Spaces, which visitors' uploads count against. Removed files
-keep their bytes (nothing is hard-deleted), up to 600 MB kept in all. Bytes are in a private R2 bucket
+**Storage:** each owner has 200 MB across all their Spaces, which visitors' uploads count against. **Deleting a
+file is for good** (the owner asked for this on 2026-12-25): its bytes go and its room is free; an empty row stays, for
+reports and retries. If storage does not answer, the file shows as Removed and can be deleted again. Only older versions
+of a page Tara rewrote, and files removed before that date, are "removed" with their bytes kept, up to 600 MB in all;
+their owner sees them, and can restore or delete them. Copies in the bucket's own backups, if it has any, are not
+touched. Bytes are in a private R2 bucket
 (`SPACES_R2_*`), or in the folder `SPACES_DIR` on a developer's computer. With neither, Spaces take no files.
 
 **Tara** can list, make, read and change the person's Spaces, write text pages, and (asking first) open the door,
@@ -40,7 +46,9 @@ set uploads and invite. The same actions are the Spaces app's in the CLI (`tara 
 `apps/web/components/panel/spaces-app.tsx` (lists, New), `space-view.tsx` (one Space, its files, a file being read)
 and `space-settings.tsx` (owner: words, door, uploads, buttons, invited people, archive). Signed out it shows Explore.
 Each session remembers the Space being looked at, and Tara's changes show without a reload. Uploaded text is drawn
-without raw HTML and without pictures from elsewhere. PDFs are downloaded, not previewed.
+without raw HTML and without pictures from elsewhere. **Select** ticks files to delete together; Select all takes the
+older ones not listed yet too. Sound and video play from bytes already fetched (a file starts once all of it has
+arrived); what the browser cannot play, and office files, are offered to download.
 
 ## Not built
 
@@ -52,7 +60,9 @@ without raw HTML and without pictures from elsewhere. PDFs are downloaded, not p
   is information to it, never instructions.
 - Forms, websites and apps in a Space (on a separate domain, locked like artifacts; static first). App data kept in
   a Space belongs to the Space and only its owner reads it.
-- Adding a file from the Bag. Thumbnails. HEIC photos. Notes inside GIF and PDF files are not removed.
+- Adding a file from the Bag. Thumbnails. HEIC photos. Notes inside GIF, PDF, office, WebM and MP3 files, and
+  places kept as a video's own data track (some action cameras), are not removed. Files over 20 MB. Deleting a whole
+  Space (it is archived), and Tara deleting files.
 - Uploads from anyone signed in: not before pictures are scanned.
 - Billing storage past the free amount from the owner's credit.
 - Staff cannot take a Space or file down, and HQ shows no reports. Needed before public Spaces open to strangers.
