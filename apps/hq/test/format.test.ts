@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { dollars, millis, units } from "../lib/format.ts";
+import { dollars, millis, price, units } from "../lib/format.ts";
 
 describe("money", () => {
   test("typed dollars become whole units", () => {
@@ -22,4 +22,9 @@ describe("money", () => {
     expect(millis(250)).toBe("250 ms");
     expect(millis(2300)).toBe("2.3 s");
   });
+});
+
+test("a model's price reads per million or per request", () => {
+  expect(price({ input_usd_per_million: "0.6", output_usd_per_million: "2.5", request_units: null })).toBe("$0.6 in, $2.5 out, per million");
+  expect(price({ input_usd_per_million: null, output_usd_per_million: null, request_units: 150 })).toBe("$0.150 per request");
 });

@@ -114,9 +114,23 @@ export type Roles = { roles: Role[]; permissions: { key: Permission; label: stri
 export type Invite = { email: string; link: string; expires_in_minutes: number };
 
 export type ModelRoute = { alias: string; provider: string; upstream_model: string; kind: string; priority: number; enabled: boolean };
+export type ModelPrice = { input_usd_per_million: string | null; output_usd_per_million: string | null; request_units: number | null };
+
 export type ModelSettings = {
   routes: ModelRoute[];
-  prices: { alias: string; input_usd_per_million: string | null; output_usd_per_million: string | null; request_units: number | null }[];
+  prices: ({ alias: string } & ModelPrice)[];
+};
+
+/** One change of a model's price. No actor: it was not changed in HQ. */
+export type PriceEntry = {
+  id: number;
+  at: string;
+  alias: string;
+  change: "start" | "added" | "changed" | "removed";
+  before: ModelPrice | null;
+  after: ModelPrice | null;
+  actor: string | null;
+  reason: string | null;
 };
 
 export type MatchTally = {

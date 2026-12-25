@@ -424,6 +424,85 @@ async fn model_routes_and_prices_are_changed_by_owners_and_recorded() {
         .await
         .unwrap();
     assert_eq!(recorded, 2);
+
+    // The history has HQ's change with its writer, and one made outside HQ without. Saving the same price adds nothing.
+    for units in [40, 40] {
+        sqlx::query("UPDATE core.model_price SET request_units = $2 WHERE alias = $1")
+            .bind(&alias)
+            .bind(units as i64)
+            .execute(&t.db)
+            .await
+            .unwrap();
+    }
+    let path = format!("/hq/models/history?alias={alias}");
+    assert_eq!(t.get(&operations, &path).await.0, StatusCode::FORBIDDEN);
+    let (status, body) = t.get(&owner, &path).await;
+    assert_eq!(status, StatusCode::OK);
+    let seen = body["entries"].as_array().unwrap();
+    assert_eq!(seen.len(), 2, "{body}");
+    assert_eq!((&seen[0]["change"], &seen[0]["actor"]), (&json!("changed"), &Value::Null));
+    assert_eq!(
+        (&seen[0]["before"]["request_units"], &seen[0]["after"]["request_units"]),
+        (&json!(25), &json!(40))
+    );
+    assert_eq!((&seen[1]["change"], &seen[1]["before"]), (&json!("added"), &Value::Null));
+    assert_eq!(
+        (&seen[1]["actor"], &seen[1]["reason"], &seen[1]["after"]["request_units"]),
+        (&json!(owner.email), &json!("new provider price"), &json!(25))
+    );
+    let older = format!("{path}&before={}", seen[0]["id"]);
+    assert_eq!(t.get(&owner, &older).await.1["entries"].as_array().unwrap().len(), 1);
+    for sql in ["UPDATE core.model_price_history SET reason = 'x'", "DELETE FROM core.model_price_history"] {
+        assert!(sqlx::query(sql).execute(&t.db).await.is_err(), "{sql}");
+    }
+}
+
+/// A hold that is mostly given back is neither new credit nor spending beyond what was charged.
+#[tokio::test]
+async fn usage_counts_new_credit_and_real_charges_only() {
+    let Some(t) = setup().await else { return };
+    let owner = t.staff(true, &[]).await;
+    let (member, _) = t.user().await;
+    let (team, _) = t.user().await;
+    for id in [member, team] {
+        sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(id)
+            .execute(&t.db)
+            .await
+            .unwrap();
+    }
+    let credit = async || {
+        let (status, seen) = t.get(&owner, "/hq/usage?days=1").await;
+        assert_eq!(status, StatusCode::OK);
+        seen["credit"].clone()
+    };
+    let start = credit().await;
+    let moved = |now: &Value| ["added", "spent"].map(|k| now[k].as_i64().unwrap() - start[k].as_i64().unwrap());
+
+    // Large, so this member is among the top spenders whatever else is in the database.
+    tara_wallet::grant(&t.db, member, 90_000_000, "g", "polar").await.unwrap();
+    let cheap = tara_wallet::hold(&t.db, member, "a", "ai", 50_000_000, false).await.unwrap();
+    // Still running, so not counted yet.
+    assert_eq!(moved(&credit().await), [90_000_000, 0]);
+    tara_wallet::settle(&t.db, cheap, 20_000_000).await.unwrap();
+    let failed = tara_wallet::hold(&t.db, member, "b", "ai", 30_000_000, false).await.unwrap();
+    tara_wallet::refund(&t.db, failed).await.unwrap();
+    let mut tx = t.db.begin().await.unwrap();
+    // A server that never came up: charged, then given back as a grant.
+    tara_wallet::charge_in(&mut tx, member, 5_000, "s", "server_term").await.unwrap();
+    tara_wallet::grant_in(&mut tx, member, 5_000, "s:refund", "server_refund").await.unwrap();
+    // Credit given to a team only moves.
+    tara_wallet::charge_in(&mut tx, member, 7_000, "t", "team_gift").await.unwrap();
+    tara_wallet::grant_in(&mut tx, team, 7_000, "t", "team_gift").await.unwrap();
+    // What is left of an ended promotion is taken back out of what was added.
+    tara_wallet::grant_in(&mut tx, member, 9_000, "p", "promotion").await.unwrap();
+    tara_wallet::take_back_in(&mut tx, member, 9_000, "p", "p:end", "promotion_end").await.unwrap();
+    tx.commit().await.unwrap();
+
+    let now = credit().await;
+    assert_eq!(moved(&now), [90_000_000, 20_000_000]);
+    let top = now["top"].as_array().unwrap().iter().find(|r| r["id"] == json!(member.to_string())).unwrap();
+    assert_eq!((&top["spent"], &top["balance"]), (&json!(20_000_000), &json!(69_993_000)));
 }
 
 #[tokio::test]
