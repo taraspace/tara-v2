@@ -22,7 +22,7 @@ processes of its own. What Tara reads about its operations is `crates/pentool/GU
 - `create_design` takes first operations, so describing a design makes, saves and opens it in one step.
 - **Money:** reading and editing are free. `render_design` and `export_design` (PNG, JPG, WebP, SVG, PDF) cost 5 units, held
   first and given back if nothing was drawn. `delete_design` asks first. Designs are never logged.
-- **Assets** (`assets.rs`, `core.design_kit` and `core.design_asset`, `0085_design_assets.sql`): a person's own logos, products and
+- **Assets** (`assets.rs`, `core.design_kit` and `core.design_asset`, `0087_design_assets.sql`): a person's own logos, products and
   photos in kits (a company, a client, themselves), with colours, fonts and rules. Actions `list_assets`, `see_asset`, `add_asset`,
   `set_kit` and `delete_asset` (asks first); the Images app uses the same ones. The picture is copied into a private "Assets"
   Space, so deleting the first file loses nothing; deleting an asset keeps the file, as designs may show it. `create_design`
