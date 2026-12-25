@@ -1,25 +1,32 @@
 "use client";
 
-import { Check, Dices } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { Ban, Check, Dices } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 
 import { SectionHeading } from "@/components/settings/section-heading";
+import { ActingBuddy } from "@/components/chat/look-buddy";
+import { changeLook } from "@/components/workspace/look-keys";
 import { Button } from "@tara/ui/ui/button";
+import { Input } from "@tara/ui/ui/input";
+import { BUDDIES, type BuddyKind } from "@/lib/one-look";
 import {
   ACCENT_PRESETS,
   DEFAULT_APPEARANCE,
   BACKDROP_OPTIONS,
   BORDER_OPTIONS,
+  BUDDY_NAME_MAX,
   EXOTIC_PALETTES,
   COMPOSER_SHAPES,
   COMPOSER_SIZES,
   COMPOSER_STYLES,
   LAYOUT_OPTIONS,
   SURFACE_OPTIONS,
+  THROWS_OPTIONS,
   FONT_OPTIONS,
   PALETTE_OPTIONS,
   RADIUS_OPTIONS,
+  freshLook,
   getAppearanceServerSnapshot,
   getAppearanceSnapshot,
   resetStoredAppearance,
@@ -44,6 +51,9 @@ export function AppearanceSection() {
   const { theme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(subscribeTheme, () => true, () => false);
   const appearance = useSyncExternalStore(subscribeAppearance, getAppearanceSnapshot, getAppearanceServerSnapshot);
+
+  // Picking one shows what it does.
+  const [acting, setActing] = useState<{ kind: BuddyKind; count: number } | null>(null);
 
   const choose = <K extends keyof Appearance>(key: K, value: Appearance[K]) => {
     setStoredAppearance({ ...appearance, [key]: value });
@@ -97,6 +107,30 @@ export function AppearanceSection() {
       </div>
     </fieldset>
     <fieldset className={fieldset}>
+      <legend className={legend}>Buddy</legend>
+      <p className={hint}>A little friend who sits on your message box. Each does its own thing when poked. It wears your accent color.</p>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+        {(["look", "off", ...BUDDIES] as const).map((id) => <label key={id} className={`flex cursor-pointer flex-col items-center justify-end gap-1.5 rounded-lg border border-border px-1 pt-3 pb-2 ${picked}`}>
+          <input type="radio" name="settings-buddy" value={id} checked={appearance.buddy === id} onChange={() => choose("buddy", id)} onClick={() => { if (id !== "look" && id !== "off") setActing((now) => ({ kind: id, count: (now?.count ?? 0) + 1 })); }} className="sr-only" />
+          {id === "look" ? <Dices className="mb-1 size-6" aria-hidden="true" /> : id === "off" ? <Ban className="mb-1 size-6 text-muted-foreground" aria-hidden="true" /> : <ActingBuddy kind={id} play={acting?.kind === id ? acting.count : 0} className="block w-11" />}
+          <span className="text-center text-xs font-medium capitalize">{id === "look" ? "Surprise" : id === "off" ? "Nobody" : id}</span>
+        </label>)}
+      </div>
+      {appearance.buddy === "look" ? <p className={hint}>Each One of a kind backdrop (Alt+B) brings its own.</p> : null}
+      {appearance.buddy === "off" ? null : <>
+        <label className="block space-y-1.5 pt-1"><span className="block text-[13px] font-medium">Name</span>
+          <Input value={appearance.buddyName} maxLength={BUDDY_NAME_MAX} placeholder="Give it a name" autoComplete="off" onChange={(event) => choose("buddyName", event.target.value)} className="max-w-64" />
+        </label>
+        <p className="pt-1 text-[13px] font-medium">Throws when poked</p>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+          {THROWS_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer items-center justify-center rounded-lg border border-border px-2 py-2.5 ${picked}`}>
+            <input type="radio" name="settings-throws" value={option.id} checked={appearance.buddyThrows === option.id} onChange={() => choose("buddyThrows", option.id)} className="sr-only" />
+            <span className="text-sm font-medium">{option.label}</span>
+          </label>)}
+        </div>
+      </>}
+    </fieldset>
+    <fieldset className={fieldset}>
       <legend className={legend}>Corners</legend>
       <p className={hint}>How round buttons, cards and bubbles are.</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -128,8 +162,12 @@ export function AppearanceSection() {
           <span className="text-[15px] font-medium">{option.label}</span><span className="text-xs text-muted-foreground">{option.hint}</span>
         </label>)}
       </div>
-      <p className="pt-1 text-[13px] font-medium">Backdrop <span className="font-normal text-muted-foreground">(shown behind Glass and Clear; press Alt+B to change it from anywhere)</span></p>
+      <p className="pt-1 text-[13px] font-medium">Backdrop <span className="font-normal text-muted-foreground">(shown behind Glass and Clear; press Alt+B anywhere for one nobody else has)</span></p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <button type="button" aria-pressed={appearance.backdrop === "one"} onClick={() => changeLook(freshLook(appearance))} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${appearance.backdrop === "one" ? "border-ring bg-muted" : "border-border"}`}>
+          <span aria-hidden="true" className="grid size-6 shrink-0 place-items-center rounded-md bg-accent text-accent-foreground"><Dices className="size-4" /></span>
+          <span className="text-sm font-medium">One of a kind</span>
+        </button>
         {BACKDROP_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer items-center gap-2 rounded-lg border border-border px-2.5 py-2 ${picked}`}>
           <input type="radio" name="settings-backdrop" value={option.id} checked={appearance.backdrop === option.id} onChange={() => void choose("backdrop", option.id)} className="sr-only" />
           <span aria-hidden="true" className="size-6 shrink-0 rounded-md border border-border" style={{ background: option.swatch }} />

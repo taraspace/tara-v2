@@ -15,7 +15,7 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { useSidebar } from "@tara/ui/ui/sidebar";
-import { EVERY, SESSION_MODES, fellowsClient, sessionModeLabel, type Fellow, type Fellows, type FellowsClient, type FellowTask, type TaskSessionMode } from "@/lib/fellows/client";
+import { EVERY, SESSION_MODES, fellowsClient, knownFellows, sessionModeLabel, type Fellow, type Fellows, type FellowsClient, type FellowTask, type TaskSessionMode } from "@/lib/fellows/client";
 import { usePings } from "@/lib/live";
 import { MayAct } from "@/components/workspace/fellow-may-act";
 import { usePanelStore } from "@/stores/panel-store";
@@ -61,7 +61,16 @@ export function FellowWorkspace() {
 
 /** Whose the fellow is: looked for where the person is, then in Personal and their teams, for a link opened directly. */
 function FellowFinder({ id }: { id: string }) {
-  const [home, setHome] = useState<{ team: TeamRef | null }>();
+  // The sidebar has nearly always read it already: then the page opens at once.
+  const [home, setHome] = useState<{ team: TeamRef | null } | undefined>(() => {
+    const { place, teams } = useTeamStore.getState();
+    for (const team of [place, null, ...teams]) {
+      const list = knownFellows(team?.id);
+      if (list && pickFrom(list, id).fellow) return { team };
+    }
+  });
+  const [atOnce] = useState(home);
+  useEffect(() => { if (atOnce) useTeamStore.getState().follow(atOnce.team); }, [atOnce]);
   // Until the list of teams is read, a fellow of one of them cannot be found.
   const loaded = useTeamStore((state) => state.loaded);
   const [problem, setProblem] = useState("");
@@ -77,7 +86,7 @@ function FellowFinder({ id }: { id: string }) {
         if (seen.has(team?.id)) return false;
         seen.add(team?.id);
         try {
-          const { fellows, shared } = await fellowsClient(team?.id).list();
+          const { fellows, shared } = await fellowsClient(team?.id).look();
           if (stale || (shared?.id !== id && !fellows.some((fellow) => fellow.id === id))) return stale;
           useTeamStore.getState().follow(team);
           setHome({ team });
@@ -133,7 +142,12 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
     usePanelStore.getState().setOpen(true, false);
   };
   const pings = usePings();
-  const [found, setFound] = useState<ReturnType<typeof pickFrom>>();
+  const [found, setFound] = useState<ReturnType<typeof pickFrom> | undefined>(() => {
+    const list = knownFellows(teamId);
+    const last = list ? pickFrom(list, id) : null;
+    // Missing from an old list proves nothing: the new one says.
+    return last?.fellow ? last : undefined;
+  });
   const { shared = false, manages = true, on = true, every: pace = 0 } = found ?? {};
   const fellow = found?.fellow;
   const choices = EVERY.filter((item) => item.minutes >= pace);
@@ -161,7 +175,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
 
   useEffect(() => {
     let stale = false;
-    const read = () => api.list().then(
+    const read = () => api.look().then(
       (list) => { if (!stale) { setFound(pickFrom(list, id)); setLoadProblem(""); } },
       // A failed request is not proof the Fellow is gone: keep what is on screen and let the person retry.
       (failure) => { if (!stale) setLoadProblem(message(failure, "Could not load this fellow.")); },

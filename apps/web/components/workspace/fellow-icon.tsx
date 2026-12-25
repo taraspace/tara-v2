@@ -2,6 +2,8 @@
 
 import { Bot, CalendarDays, Code2, LineChart, Mail, NotebookPen, Search, Sparkles } from "lucide-react";
 
+import { useOrbitPrefs } from "@/lib/orbit/prefs";
+
 /** The icons a fellow may wear. The core stores the id; the screen draws it with an Orbit-style tile. */
 export const FELLOW_ICONS = [
   { id: "sparkles", label: "Sparkles", icon: Sparkles, tone: "orbit-icon-artifacts" },
@@ -19,9 +21,11 @@ export const DEFAULT_FELLOW_ICON = "sparkles";
 export function FellowIcon({ icon, className = "size-9" }: { icon?: string | null; className?: string }) {
   const found = FELLOW_ICONS.find((item) => item.id === icon) ?? FELLOW_ICONS[0];
   const Glyph = found.icon;
-  return <span className={`orbit-icon grid shrink-0 place-items-center ${found.tone} ${className}`} aria-hidden="true">
+  // Drawn in the icon style chosen for the apps, so the two always match.
+  const { icons } = useOrbitPrefs();
+  return <span data-orbit-icons={icons} className="contents" aria-hidden="true"><span className={`orbit-icon grid shrink-0 place-items-center ${found.tone} ${className}`}>
     <Glyph className="size-[55%]" strokeWidth={2} />
-  </span>;
+  </span></span>;
 }
 
 export function FellowIconPicker({ value, onChange }: { value: string; onChange: (icon: string) => void }) {

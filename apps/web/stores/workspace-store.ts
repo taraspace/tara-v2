@@ -424,9 +424,11 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
         });
         saveSessions(get().sessions);
 
+        // As they were when it was sent: the person may choose another model while it waits for the one before.
+        const picked = { model: get().model, effort: get().effort, genius: get().genius };
         const post = async () => {
           await before;
-          let model = get().model ?? (await models())[0]?.id;
+          let model = picked.model ?? (await models())[0]?.id;
           const only = shown.team ? allowed?.() : null;
           if (model && only && !only.includes(model)) model = (await models()).find((other) => only.includes(other.id))?.id ?? only[0];
           if (!model) throw new Error("No model is available right now.");
@@ -438,10 +440,10 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
             get().setLevels(list);
             levels = get().levels[model];
           }
-          const effort = effortFor(get().effort, levels);
+          const effort = effortFor(picked.effort, levels);
           // The person's computer is not used in a team: the core refuses it.
           const on = shown.team ? undefined : device?.();
-          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(get().genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}), ...(shown.team ? { team: shown.team.id } : {}) };
+          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(picked.genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}), ...(shown.team ? { team: shown.team.id } : {}) };
           try {
             await api.send(id, body);
           } catch (problem) {

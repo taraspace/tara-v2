@@ -69,12 +69,12 @@ export function AccountSection() {
 
   return <section aria-label="Account settings" className="space-y-5">
     <SectionHeading title="Account" description="Your sign-in details." />
-    <div className="flex items-center gap-3">
-      <UserAvatar name={user.name || user.email} image={user.image} className="size-16 text-2xl" />
-      <div className="min-w-0"><p className="truncate font-medium">{user.name}</p><p className="truncate text-sm text-muted-foreground">{user.email}</p></div>
+    <div className="flex items-center gap-3 max-sm:flex-col max-sm:text-center">
+      <UserAvatar name={user.name || user.email} image={user.image} className="size-16 text-2xl max-sm:size-20 max-sm:text-3xl" />
+      <div className="max-w-full min-w-0"><p className="truncate font-medium">{user.name}</p><p className="truncate text-sm text-muted-foreground">{user.email}</p></div>
     </div>
-    <Row title="Profile picture" note="Other members see it next to your name. JPEG, PNG, WebP or GIF; it is cropped to a square.">
-      <div className="flex gap-2">
+    <Row title="Profile picture" note="Other members see it next to your name. Cropped to a square.">
+      <div className="flex shrink-0 gap-2 max-sm:flex-col">
         <input ref={picker} type="file" accept={PICTURE_TYPES} className="sr-only" aria-label="Choose a profile picture" onChange={(event) => void change(event.target.files?.[0])} />
         <Button variant="outline" disabled={saving} onClick={() => picker.current?.click()}><Camera aria-hidden="true" />{saving ? "Saving…" : user.image ? "Change" : "Upload"}</Button>
         {user.image ? <Button variant="ghost" disabled={saving} onClick={() => void remove()}><Trash2 aria-hidden="true" />Remove</Button> : null}
@@ -92,8 +92,8 @@ export function AccountSection() {
 }
 
 function Row({ title, note, children }: { title: string; note: string; children: ReactNode }) {
-  return <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
-    <div><p className="text-sm font-medium">{title}</p><p className="mt-1 text-sm text-muted-foreground">{note}</p></div>
+  return <div className="flex items-center justify-between gap-4 border-t border-border pt-5">
+    <div className="min-w-0"><p className="text-sm font-medium">{title}</p><p className="mt-1 text-sm text-muted-foreground">{note}</p></div>
     {children}
   </div>;
 }

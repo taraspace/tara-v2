@@ -16,6 +16,7 @@ import { OrbitHome } from "@/components/panel/orbit-home";
 import { CreditLine } from "@/components/panel/photo-credit";
 import { ORBIT_APPS, TEAM_APPS, type AppId } from "@/lib/orbit/apps";
 import { stopLinux } from "@/lib/orbit/linux";
+import { swipeDown } from "@/lib/orbit/swipe-down";
 import { useOrbitPrefs, VEILS } from "@/lib/orbit/prefs";
 import type { Picture } from "@/lib/pictures";
 import { isWide, usePanelStore } from "@/stores/panel-store";
@@ -27,9 +28,10 @@ type Layout = { width: number; side: "left" | "right" };
 const LAYOUT_KEY = "tara:v2:panel-layout";
 const MIN = 25;
 const MAX = 75;
-const NORMAL = 44;
+const NORMAL = 38;
 
-const clampWidth = (percent: number) => Math.min(MAX, Math.max(MIN, Math.round(percent)));
+/** To a tenth of a percent, about a pixel, so the edge stays under the pointer. */
+const clampWidth = (percent: number) => Math.min(MAX, Math.max(MIN, Math.round(percent * 10) / 10));
 
 function savedLayout(): Layout {
   try {
@@ -64,7 +66,6 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
   const ownHome = usePanelStore((state) => state.home);
   const teamHome = useTeamStore((state) => state.home);
   const goHome = usePanelStore((state) => state.goHome);
-  const browse = usePanelStore((state) => state.browse);
   const toHome = () => {
     if (team) return teamHome();
     ownHome();
@@ -152,11 +153,13 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
     try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(next)); } catch { /* private mode: keep it for this visit */ }
   };
 
-  // Dragging the edge stretches the panel; the width follows the pointer across the whole chat area.
+  // Dragging the edge stretches the panel; the width follows the pointer across the whole chat area. Until it is let go
+  // only the style changes: drawing the panel and its open apps again at every step made the edge lag behind.
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     // The chat and Orbit together (the panel's own parent has no box of its own).
     const area = event.currentTarget.closest('[data-slot="chat-frame"]')?.getBoundingClientRect();
-    if (!area || event.button !== 0) return;
+    const panel = event.currentTarget.parentElement;
+    if (!area || !panel || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
@@ -165,7 +168,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
     const move = (e: globalThis.PointerEvent) => {
       const px = side === "right" ? area.right - e.clientX : e.clientX - area.left;
       width = clampWidth((px / area.width) * 100);
-      setLayoutState({ width, side });
+      panel.style.setProperty("--panel-w", `${width}%`);
     };
     const end = () => {
       window.removeEventListener("pointermove", move);
@@ -203,17 +206,9 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
     return null;
   }, [show]);
 
-  /** Small screens: pulling the handle down shuts the sheet, and so does tapping it. */
-  const pull = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const from = event.clientY;
-    const end = (e: globalThis.PointerEvent) => {
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-      if (e.type === "pointerup" && e.clientY - from > 40) setOpen(false, false);
-    };
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-  };
+  /** Small screens: the sheet is pulled down with a finger; tapping its handle shuts it too. */
+  const [sheet, setSheet] = useState<HTMLElement | null>(null);
+  useEffect(() => (sheet ? swipeDown(sheet, () => setOpen(false, false)) : undefined), [sheet, setOpen]);
 
   // Closed: only the rail stays, on the side it belongs to. Its planet is the same button that opened Orbit.
   if (!panelOpen) {
@@ -238,9 +233,9 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
 
   return <OrbitMenu.Provider value={orbitMenu}>
   <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" aria-hidden="true" onClick={() => setOpen(false, false)} />
-  <aside aria-label="Orbit" onPointerDownCapture={preloadPressed} data-orbit-icons={prefs.icons} data-orbit-shape={prefs.shape} data-orbit-corners={prefs.corners} data-orbit-glass={prefs.glass} data-orbit-wallpaper={prefs.wallpaper} data-orbit-icon-size={prefs.iconSize} data-orbit-text={prefs.textSize} data-orbit-accent={team ? undefined : prefs.accent} style={{ "--panel-w": `${layout.width}%` } as CSSProperties} className={`isolate fixed inset-x-0 bottom-0 z-50 flex min-h-0 w-full flex-col overflow-hidden bg-background pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] shadow-lg lg:relative lg:inset-auto lg:z-auto lg:h-auto ${focus ? "lg:w-full lg:flex-1" : "lg:w-[var(--panel-w)] lg:max-w-[calc(100%-22.5rem)] lg:shrink-0"} lg:rounded-none lg:border-t-0 lg:p-0 lg:shadow-none ${active ? "h-dvh pt-[env(safe-area-inset-top)]" : "h-[75dvh] rounded-t-3xl border-t border-border"} ${layout.side === "left" ? "lg:order-first lg:border-r lg:border-foreground/15" : "lg:border-l lg:border-foreground/15"}`}>
+  <aside ref={setSheet} aria-label="Orbit" onPointerDownCapture={preloadPressed} data-orbit-icons={prefs.icons} data-orbit-shape={prefs.shape} data-orbit-corners={prefs.corners} data-orbit-glass={prefs.glass} data-orbit-wallpaper={prefs.wallpaper} data-orbit-icon-size={prefs.iconSize} data-orbit-text={prefs.textSize} data-orbit-accent={team ? undefined : prefs.accent} style={{ "--panel-w": `${layout.width}%` } as CSSProperties} className={`isolate fixed inset-x-0 bottom-0 z-50 flex min-h-0 w-full flex-col overflow-hidden bg-background pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] shadow-lg lg:relative lg:inset-auto lg:z-auto lg:h-auto ${focus ? "lg:w-full lg:flex-1" : "lg:w-[var(--panel-w)] lg:max-w-[calc(100%-22.5rem)] lg:shrink-0"} lg:rounded-none lg:border-t-0 lg:p-0 lg:shadow-none ${active ? "h-dvh pt-[env(safe-area-inset-top)]" : "h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] rounded-t-3xl border-t border-border"} ${layout.side === "left" ? "lg:order-first lg:border-r lg:border-foreground/15" : "lg:border-l lg:border-foreground/15"}`}>
     <h2 className="sr-only">{active ? label(active) : teamName ?? "Apps"}</h2>
-    <button type="button" aria-label="Close apps" onClick={() => setOpen(false, false)} onPointerDown={pull} className="flex h-5 shrink-0 touch-none items-center justify-center outline-none focus-visible:bg-muted lg:hidden"><span className="h-1 w-10 rounded-full bg-muted-foreground/40" /></button>
+    <button type="button" data-sheet-grip aria-label="Close apps" onClick={() => setOpen(false, false)} className="flex h-5 shrink-0 touch-none items-center justify-center outline-none focus-visible:bg-muted lg:hidden"><span className="h-1 w-10 rounded-full bg-muted-foreground/40" /></button>
     {/* The wallpaper sits behind the whole panel, so the rail and tab bar can be see-through over it. */}
     {active || prefs.wallpaper === "none" ? null : <div className={`pointer-events-none absolute inset-0 -z-10 bg-cover bg-center ${prefs.wallpaper === "photo" ? "" : `orbit-wallpaper-${prefs.wallpaper}`}`} style={prefs.wallpaper === "photo" && prefs.photo ? { backgroundImage: `url("${prefs.photo}")` } : undefined} aria-hidden="true">
       {prefs.wallpaper === "photo" ? <div className={`absolute inset-0 ${VEILS[prefs.dim]}`} /> : null}
@@ -251,7 +246,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
       aria-label="Resize the apps panel"
       aria-valuemin={MIN}
       aria-valuemax={MAX}
-      aria-valuenow={layout.width}
+      aria-valuenow={Math.round(layout.width)}
       tabIndex={0}
       title="Drag to resize. Double-click to reset."
       onPointerDown={startDrag}
@@ -268,7 +263,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* The shown app's header: its name, then its main buttons and menu. Orbit's own controls are in the rail, and
             on small screens at the end of the ⋯ menu. One row that wraps: views drop to a full row of their own. */}
-        <div data-orbit-header className={`@container relative flex min-h-12 shrink-0 flex-wrap items-center gap-1 px-1.5 py-0.5 ${prefs.railLayout === "tabs" && desktopClaims === 0 ? "lg:hidden" : ""}`}>
+        <div data-orbit-header data-sheet-grip className={`@container relative flex min-h-12 shrink-0 flex-wrap items-center gap-1 px-1.5 py-0.5 ${prefs.railLayout === "tabs" && desktopClaims === 0 ? "lg:hidden" : ""}`}>
           {/* Phones: only a title here. Going to the chat, to all apps and between open ones is in the bar at the bottom. */}
           {active ? (claims ? null : <span className="min-w-0 truncate px-2 text-sm font-medium lg:hidden">{label(active)}</span>) : <span className="flex h-10 items-center px-2 text-sm font-medium lg:hidden">{teamName ?? "Apps"}</span>}
           {active && prefs.railLayout !== "tabs" ? <span className="orbit-current hidden h-5 min-w-0 items-center leading-none lg:flex" aria-current="page">
@@ -280,7 +275,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
         </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {active ? null : <div data-slot="orbit-home" className="relative flex min-h-0 flex-1 flex-col">
-            <div className="relative flex min-h-0 flex-1 flex-col"><OrbitHome team={teamName} apps={team ? TEAM_APPS : undefined} guest={guest} unseen={unseen} tabs={tabs} onLaunch={launch} onText={sayAndShow} onClose={close} onCloseAll={closeEvery} bar={bar} /></div>
+            <div className="relative flex min-h-0 flex-1 flex-col"><OrbitHome team={teamName} apps={team ? TEAM_APPS : undefined} guest={guest} unseen={unseen} tabs={tabs} onLaunch={launch} onText={sayAndShow} onClose={close} onCloseAll={closeEvery} /></div>
             {prefs.wallpaper === "photo" && prefs.credit ? <CreditLine credit={prefs.credit} className="relative px-3 py-1" /> : null}
           </div>}
           {/* Open apps stay alive behind the one shown, so switching loses nothing. */}
@@ -291,7 +286,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
       </div>
     </div>
     {prefs.railLayout === "tabs" && prefs.tabPosition === "bottom" ? <OrbitTabs {...dock} chat={chatToggle} position="bottom" side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} onNewTab={toHome} setTopSlot={setTopSlot} /> : null}
-    <PhoneBar tabs={tabs} active={active} unseen={unseen} onLaunch={launch} onApps={team ? toHome : browse} onChat={() => setOpen(false, false)} />
+    <PhoneBar tabs={tabs} active={active} unseen={unseen} onLaunch={launch} onHome={toHome} onChat={() => setOpen(false, false)} />
   </aside>
   </OrbitMenu.Provider>;
 }

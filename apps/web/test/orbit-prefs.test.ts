@@ -41,6 +41,11 @@ describe("Orbit looks", () => {
     expect(parsePrefs(JSON.stringify({ tabPosition: "side" })).tabPosition).toBe("bottom");
   });
 
+  test("icons start black and white, and someone who chose colour keeps it", () => {
+    expect(DEFAULT_PREFS.icons).toBe("plain");
+    expect(parsePrefs(JSON.stringify({ icons: "colour" })).icons).toBe("colour");
+  });
+
   test("the fun icon styles and accents are kept", () => {
     expect(parsePrefs(JSON.stringify({ icons: "holo", accent: "aqua" }))).toMatchObject({ icons: "holo", accent: "aqua" });
     expect(parsePrefs(JSON.stringify({ icons: "sticker", accent: "lime" }))).toMatchObject({ icons: "sticker", accent: "lime" });

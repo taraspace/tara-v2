@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Archive, EllipsisVertical, ListPlus, Pause, Pencil, Play, Plus, UserRoundCheck } from "lucide-react";
+import { Archive, ChevronDown, EllipsisVertical, ListPlus, Pause, Pencil, Play, Plus, UserRoundCheck } from "lucide-react";
 import type { TeamRef } from "@tara/sdk";
 
 import { Button } from "@tara/ui/ui/button";
@@ -12,12 +12,16 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
 import { DEFAULT_FELLOW_ICON, FellowIcon, FellowIconPicker } from "@/components/workspace/fellow-icon";
-import { EVERY, SESSION_MODES, fellowsClient, sessionModeLabel, type Fellow, type Fellows, type OtherFellow, type TaskSessionMode } from "@/lib/fellows/client";
+import { EVERY, SESSION_MODES, fellowsClient, knownFellows, sessionModeLabel, type Fellow, type Fellows, type OtherFellow, type TaskSessionMode } from "@/lib/fellows/client";
 import { newFellowRun, playFellowChime } from "@/lib/fellow-sound";
 import { usePings } from "@/lib/live";
 import { MayAct } from "@/components/workspace/fellow-may-act";
 import { usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
+
+const FOLDED_KEY = "tara:v2:fellows-folded";
+/** With more than this the rest wait behind "Show more", so the chats stay in reach. */
+const FEW = 5;
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 const nextRun = (value: string | null) => (value ? `Next ${new Date(value).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Done");
@@ -28,8 +32,10 @@ const nextRun = (value: string | null) => (value ? `Next ${new Date(value).toLoc
  */
 export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: TeamRef; activeId?: string; onNavigate: () => void; onDeleted: (id: string) => void }) {
   const pings = usePings();
-  const [found, setFound] = useState<Fellows | null>(null);
   const teamId = team?.id;
+  const [found, setFound] = useState<Fellows | null>(() => knownFellows(teamId));
+  const [folded, setFolded] = useState(() => { try { return localStorage.getItem(FOLDED_KEY) === "yes"; } catch { return false; } });
+  const [all, setAll] = useState(false);
   const api = useMemo(() => fellowsClient(teamId), [teamId]);
   const { shared = null, others = [], on = true, each = null, every: pace = 0, lead = !team } = found ?? {};
   const fellows = [...(shared ? [shared] : []), ...(found?.fellows ?? [])];
@@ -81,7 +87,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
 
   useEffect(() => {
     let stale = false;
-    const read = () => api.list().then(
+    const read = () => api.look().then(
       (next) => { if (!stale) { remember([...(next.shared ? [next.shared] : []), ...next.fellows]); setFound(next); setLoadProblem(""); } },
       (failure) => { if (!stale) setLoadProblem(message(failure, "Could not load fellows")); },
     );
@@ -229,6 +235,16 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
   const hidden = off && !lead && fellows.length === 0;
   if (hidden) return null;
 
+  const count = fellows.length + others.length;
+  // The open one is never hidden behind "Show more".
+  const cut = !all && count > FEW + 1;
+  const listed = folded ? [] : cut ? fellows.filter((fellow, index) => index < FEW || fellow.id === activeId) : fellows;
+  const rest = folded ? [] : cut ? others.slice(0, Math.max(0, FEW - fellows.length)) : others;
+  const fold = () => {
+    setFolded(!folded);
+    try { localStorage.setItem(FOLDED_KEY, folded ? "no" : "yes"); } catch { /* private mode: for this visit */ }
+  };
+
   const subtitle = (fellow: Fellow) => {
     if (off) return "Turned off in this team";
     if (fellow.tasks.length === 0) return "No tasks";
@@ -237,12 +253,15 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
   };
 
   return <section aria-label="Fellows" className="pb-2">
-    <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
-      <h2 className="text-sm font-semibold text-foreground">Fellows</h2>
-      {off || !(mayOwn || mayShare) ? null : <Button type="button" variant="accent" size="sm" className="h-8 gap-1 rounded-full px-2.5 text-xs shadow-sm" title="Create a fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" strokeWidth={2.5} aria-hidden="true" /><span>New<span className="sr-only"> fellow</span></span></Button>}
+    <div className="flex min-h-9 items-center justify-between pl-2">
+      <h2 className="min-w-0 flex-1 text-xs font-medium text-muted-foreground">{count ? <button type="button" aria-expanded={!folded} aria-controls="fellow-rows" onClick={fold} title={folded ? "Show fellows" : "Hide fellows"} className="flex h-9 w-full items-center gap-1 rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        Fellows{folded || count > FEW ? <span className="font-normal tabular-nums">{count}</span> : null}
+        <ChevronDown className={`size-3.5 motion-safe:transition-transform ${folded ? "-rotate-90" : ""}`} aria-hidden="true" />
+      </button> : "Fellows"}</h2>
+      {off || !(mayOwn || mayShare) ? null : <Button type="button" variant="ghost" size="icon-sm" className="size-9 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground sm:size-7" aria-label="New fellow" title="New fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" aria-hidden="true" /></Button>}
     </div>
     {loadProblem ? <p role="alert" className="px-2 pb-1 text-xs text-destructive">{loadProblem}</p> : null}
-    <SidebarMenu>{fellows.map((fellow) => <SidebarMenuItem key={fellow.id} data-active={activeId === fellow.id} className="group/row flex items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
+    <SidebarMenu id="fellow-rows">{listed.map((fellow) => <SidebarMenuItem key={fellow.id} data-active={activeId === fellow.id} className="group/row flex items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
       <SidebarMenuButton className="h-12 min-w-0 flex-1 gap-2.5 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent" render={<Link href={`/fellows/${fellow.id}`} onClick={onNavigate} aria-current={activeId === fellow.id ? "page" : undefined} />}>
         <FellowIcon icon={fellow.icon} className="size-9" />
         <span className="min-w-0 flex-1">
@@ -263,7 +282,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
         </DropdownMenuContent>
       </DropdownMenu> : null}
     </SidebarMenuItem>)}
-    {others.map((fellow) => <SidebarMenuItem key={fellow.id} className="flex h-12 items-center gap-2.5 px-2">
+    {rest.map((fellow) => <SidebarMenuItem key={fellow.id} className="flex h-12 items-center gap-2.5 px-2">
       <FellowIcon icon={fellow.icon} className="size-9 opacity-70" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm">{fellow.name}</span>
@@ -281,8 +300,8 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
         </DropdownMenuContent>
       </DropdownMenu>
     </SidebarMenuItem>)}</SidebarMenu>
-    {off && lead ? <p className="px-2 pb-1 text-xs leading-5 text-muted-foreground">Fellows are off in this team. <button type="button" className="min-h-6 underline underline-offset-2 hover:text-foreground" onClick={() => { onNavigate(); useTeamStore.getState().launch("team-credit"); usePanelStore.getState().setOpen(true, false); }}>Turn them on</button></p>
-      : fellows.length === 0 ? <p className="px-2 pb-1 text-xs leading-5 text-muted-foreground">{team ? "Make a fellow that works in this team on a schedule." : "Make a fellow that works for you on a schedule."}</p> : null}
+    {!folded && count > FEW + 1 ? <button type="button" aria-expanded={all} aria-controls="fellow-rows" onClick={() => setAll(!all)} className="flex min-h-10 w-full items-center rounded-lg px-2 text-xs text-muted-foreground outline-none hover:bg-sidebar-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">{all ? "Show fewer" : `Show ${count - listed.length - rest.length} more`}</button> : null}
+    {off && lead ? <p className="px-2 pb-1 text-xs leading-5 text-muted-foreground">Fellows are off in this team. <button type="button" className="min-h-6 underline underline-offset-2 hover:text-foreground" onClick={() => { onNavigate(); useTeamStore.getState().launch("team-credit"); usePanelStore.getState().setOpen(true, false); }}>Turn them on</button></p> : null}
 
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setError(""); }}>
       <DialogContent className="max-w-sm">
@@ -294,7 +313,8 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
               <input type="radio" name="whose" className="sr-only" checked={forTeam === value} onChange={() => setForTeam(value as boolean)} />{label}
             </label>)}
           </fieldset> : null}
-          {team ? <p className="text-xs text-muted-foreground">{sharing ? "Everyone in the team reads it and talks to it. You and the admins set its tasks." : "Only you talk to it. The team sees its name and what it is for, in the Brain."}</p> : null}
+          {team ? <p className="text-xs text-muted-foreground">{sharing ? "Everyone in the team reads it and talks to it. You and the admins set its tasks." : "Only you talk to it. The team sees its name and what it is for, in the Brain."}</p>
+            : <p className="text-xs text-muted-foreground">A fellow works for you on a schedule, even while you are away.</p>}
           <div className="space-y-1.5">
             <span className="text-xs font-medium text-muted-foreground">Icon</span>
             <FellowIconPicker value={icon} onChange={setIcon} />

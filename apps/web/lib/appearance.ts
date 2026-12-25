@@ -1,9 +1,13 @@
 /** Personal appearance: accent color, corner roundness and font. Stored in this browser only. */
 
+import { BUDDIES, newSeed, oneLook, validLook, type BuddyKind } from "@/lib/one-look";
+
 export const APPEARANCE_KEY = "tara:v2:appearance";
+/** What the one of a kind look sets, worked out, so it can be there before the first paint. */
+const ONE_KEY = "tara:v2:one-look";
 
 export type AccentId =
-  | "default" | "ember" | "blue" | "green" | "violet" | "rose" | "amber"
+  | "one" | "default" | "ember" | "blue" | "green" | "violet" | "rose" | "amber"
   | "lime" | "cyber" | "plasma" | "gold" | "lava" | "ultraviolet" | "seafoam" | "bloodmoon";
 export type PaletteId =
   | "mono" | "cocoa" | "midnight" | "forest" | "dusk" | "ocean" | "clay" | "blossom" | "slate"
@@ -12,19 +16,34 @@ export type RadiusId = "sharp" | "subtle" | "soft" | "round";
 export type FontId = "default" | "system" | "serif";
 
 export type SurfaceId = "solid" | "glass" | "clear";
-export type BackdropId = "aurora" | "dawn" | "ocean" | "forest" | "dusk" | "jet" | "graphite" | "midnight" | "carbon" | "grain" | "dots" | "grid" | "sunset" | "rose" | "mint" | "slate" | "ember" | "mesh";
+export type BackdropId = "one" | "aurora" | "dawn" | "ocean" | "forest" | "dusk" | "jet" | "graphite" | "midnight" | "carbon" | "grain" | "dots" | "grid" | "sunset" | "rose" | "mint" | "slate" | "ember" | "mesh";
 export type BordersId = "none" | "soft" | "strong";
 export type LayoutId = "flat" | "floating";
 
 export type ComposerStyleId = "solid" | "glass" | "clear";
 export type ComposerShapeId = "square" | "soft" | "round";
 export type ComposerSizeId = "compact" | "normal" | "roomy";
-export type Appearance = { accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerShape: ComposerShapeId; composerSize: ComposerSizeId };
+/** `look`: the number behind the one of a kind look, which `backdrop` and `accent` use as "one" (`lib/one-look.ts`). */
+export type Appearance = { look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerShape: ComposerShapeId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId };
+
+/** The little one on the message box: "look" brings whoever belongs to the one of a kind look, a kind stays with any look. */
+export type BuddyChoice = "look" | "off" | BuddyKind;
+export type ThrowsId = "own" | "hearts" | "stars" | "flowers" | "notes";
+export const THROWS_OPTIONS: Array<{ id: ThrowsId; label: string }> = [{ id: "own", label: "Its own" }, { id: "hearts", label: "Hearts" }, { id: "stars", label: "Stars" }, { id: "flowers", label: "Flowers" }, { id: "notes", label: "Music" }];
+export const BUDDY_NAME_MAX = 20;
+
+/** Who is on the message box now, or null for nobody. */
+export function buddyOf({ look, backdrop, buddy, buddyName }: Appearance): { kind: BuddyKind; name: string } | null {
+  const own = look !== null && backdrop === "one" ? oneLook(look).buddy : null;
+  if (buddy === "off" || (buddy === "look" && !own)) return null;
+  const kind = buddy === "look" ? own!.kind : buddy;
+  return { kind, name: buddyName.trim() || own?.name || kind[0].toUpperCase() + kind.slice(1) };
+}
 export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }, { id: "clear", label: "Clear" }];
 export const COMPOSER_SHAPES: Array<{ id: ComposerShapeId; label: string }> = [{ id: "square", label: "Square" }, { id: "soft", label: "Soft" }, { id: "round", label: "Round" }];
 export const COMPOSER_SIZES: Array<{ id: ComposerSizeId; label: string }> = [{ id: "compact", label: "Compact" }, { id: "normal", label: "Normal" }, { id: "roomy", label: "Roomy" }];
 
-export const DEFAULT_APPEARANCE: Appearance = { accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerShape: "soft", composerSize: "normal" };
+export const DEFAULT_APPEARANCE: Appearance = { look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerShape: "soft", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own" };
 
 /** The chat area (sidebar and the chat beside it). Each is one `data-chat-*` attribute on <html>, drawn in globals.css. */
 export const SURFACE_OPTIONS: Array<{ id: SurfaceId; label: string; hint: string }> = [
@@ -59,7 +78,7 @@ export const LAYOUT_OPTIONS: Array<{ id: LayoutId; label: string; hint: string }
 ];
 
 /** `light` is a deeper shade for the light theme, where a neon would be unreadable as text on white. */
-export type AccentPreset = { id: Exclude<AccentId, "default">; label: string; swatch: string; light?: string };
+export type AccentPreset = { id: Exclude<AccentId, "default" | "one">; label: string; swatch: string; light?: string };
 
 export const ACCENT_PRESETS: AccentPreset[] = [
   { id: "ember", label: "Ember", swatch: "#F0A272" },
@@ -154,18 +173,23 @@ const FONT_IDS: FontId[] = FONT_OPTIONS.map((option) => option.id);
 /** Whatever is stored, validated back to something the UI can apply. Never throws. */
 export function parseAppearance(raw: unknown): Appearance {
   const stored = raw as Partial<Appearance> | null;
+  const look = validLook(stored?.look) ? stored.look : null;
   return {
-    accent: stored && ACCENT_IDS.includes(stored.accent as AccentId) ? (stored.accent as AccentId) : DEFAULT_APPEARANCE.accent,
+    look,
+    accent: stored && (ACCENT_IDS.includes(stored.accent as AccentId) || (look !== null && stored.accent === "one")) ? (stored.accent as AccentId) : DEFAULT_APPEARANCE.accent,
     palette: stored && PALETTE_IDS.includes(stored.palette as PaletteId) ? (stored.palette as PaletteId) : DEFAULT_APPEARANCE.palette,
     radius: stored && RADIUS_IDS.includes(stored.radius as RadiusId) ? (stored.radius as RadiusId) : DEFAULT_APPEARANCE.radius,
     font: stored && FONT_IDS.includes(stored.font as FontId) ? (stored.font as FontId) : DEFAULT_APPEARANCE.font,
     surface: stored && SURFACE_OPTIONS.some((o) => o.id === stored.surface) ? (stored.surface as SurfaceId) : DEFAULT_APPEARANCE.surface,
-    backdrop: stored && BACKDROP_OPTIONS.some((o) => o.id === stored.backdrop) ? (stored.backdrop as BackdropId) : DEFAULT_APPEARANCE.backdrop,
+    backdrop: stored && (BACKDROP_OPTIONS.some((o) => o.id === stored.backdrop) || (look !== null && stored.backdrop === "one")) ? (stored.backdrop as BackdropId) : DEFAULT_APPEARANCE.backdrop,
     borders: stored && BORDER_OPTIONS.some((o) => o.id === stored.borders) ? (stored.borders as BordersId) : DEFAULT_APPEARANCE.borders,
     layout: stored && LAYOUT_OPTIONS.some((o) => o.id === stored.layout) ? (stored.layout as LayoutId) : DEFAULT_APPEARANCE.layout,
     composerStyle: stored && COMPOSER_STYLES.some((o) => o.id === stored.composerStyle) ? (stored.composerStyle as ComposerStyleId) : DEFAULT_APPEARANCE.composerStyle,
     composerShape: stored && COMPOSER_SHAPES.some((o) => o.id === stored.composerShape) ? (stored.composerShape as ComposerShapeId) : DEFAULT_APPEARANCE.composerShape,
     composerSize: stored && COMPOSER_SIZES.some((o) => o.id === stored.composerSize) ? (stored.composerSize as ComposerSizeId) : DEFAULT_APPEARANCE.composerSize,
+    buddy: stored && (["look", "off", ...BUDDIES] as unknown[]).includes(stored.buddy) ? (stored.buddy as BuddyChoice) : DEFAULT_APPEARANCE.buddy,
+    buddyName: typeof stored?.buddyName === "string" ? stored.buddyName.slice(0, BUDDY_NAME_MAX) : DEFAULT_APPEARANCE.buddyName,
+    buddyThrows: stored && THROWS_OPTIONS.some((o) => o.id === stored.buddyThrows) ? (stored.buddyThrows as ThrowsId) : DEFAULT_APPEARANCE.buddyThrows,
   };
 }
 
@@ -210,6 +234,8 @@ function persist(next: Appearance) {
   current = next;
   try {
     window.localStorage.setItem(APPEARANCE_KEY, JSON.stringify(next));
+    if (next.look === null) window.localStorage.removeItem(ONE_KEY);
+    else window.localStorage.setItem(ONE_KEY, JSON.stringify(oneVariables(next)));
   } catch {
     /* private mode: the look lasts for this tab only */
   }
@@ -227,6 +253,7 @@ export function resetStoredAppearance() {
   current = DEFAULT_APPEARANCE;
   try {
     window.localStorage.removeItem(APPEARANCE_KEY);
+    window.localStorage.removeItem(ONE_KEY);
   } catch {
     /* ignore */
   }
@@ -235,9 +262,10 @@ export function resetStoredAppearance() {
 }
 
 /** CSS variables for a custom accent, or empty when the themes keep their own. */
-export function accentVariables(id: AccentId): Record<string, string> {
+export function accentVariables(id: AccentId, look: number | null = null): Record<string, string> {
   if (id === "default") return {};
-  const preset = ACCENT_PRESETS.find((each) => each.id === id) ?? ACCENT_PRESETS[0];
+  const own = id === "one" && look !== null ? oneLook(look).accent : null;
+  const preset: Pick<AccentPreset, "light" | "swatch"> = own ? { light: own.light, swatch: own.dark } : ACCENT_PRESETS.find((each) => each.id === id) ?? ACCENT_PRESETS[0];
   // light-dark() follows the color-scheme next-themes sets on <html>.
   const both = (light: string, dark: string) => (light === dark ? dark : `light-dark(${light}, ${dark})`);
   const swatch = both(preset.light ?? preset.swatch, preset.swatch);
@@ -253,6 +281,21 @@ export function accentVariables(id: AccentId): Record<string, string> {
   };
 }
 
+/** Everything the one of a kind look sets on the page; nothing where neither its backdrop nor its colour is in use. */
+function oneVariables(appearance: Appearance): Record<string, string> {
+  if (appearance.look === null) return {};
+  const look = oneLook(appearance.look);
+  return {
+    ...(appearance.backdrop === "one" ? { "--one-backdrop": look.backdrop, "--one-shapes": look.shapes } : {}),
+    ...(appearance.accent === "one" ? accentVariables("one", appearance.look) : {}),
+  };
+}
+
+/** A look nobody has seen: new colours, backdrop and shapes. Everything else the person chose stays. */
+export function freshLook(current: Appearance, look = newSeed()): Appearance {
+  return { ...current, look, backdrop: "one", accent: "one", surface: current.surface === "solid" ? "glass" : current.surface };
+}
+
 function radiusValue(id: RadiusId): string {
   return RADIUS_OPTIONS.find((option) => option.id === id)?.value ?? "0.5rem";
 }
@@ -263,7 +306,7 @@ function fontStack(id: FontId): string | null {
 
 /** Applies the look to the page. Custom choices win over the theme classes; defaults clear them. */
 export function applyAppearance(appearance: Appearance, root: HTMLElement = document.documentElement) {
-  for (const [name, value] of Object.entries(accentVariables(appearance.accent))) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries({ ...accentVariables(appearance.accent, appearance.look), ...oneVariables(appearance) })) root.style.setProperty(name, value);
   if (appearance.accent === "default") {
     for (const name of Object.keys(accentVariables("ember"))) root.style.removeProperty(name);
   }
@@ -286,5 +329,5 @@ export function appearanceBootScript(): string {
   const palettes = PALETTE_IDS.slice(1);
   const radii = Object.fromEntries(RADIUS_OPTIONS.map((option) => [option.id, option.value]));
   const fonts = Object.fromEntries(FONT_OPTIONS.map((option) => [option.id, option.stack]));
-  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var v=accents[a.accent];if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-chat-"+k,a[k])});["composerStyle","composerShape","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
+  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var one=null;if(a.accent==="one"||a.backdrop==="one")one=JSON.parse(localStorage.getItem(${JSON.stringify(ONE_KEY)})||"null");var v=one&&a.accent==="one"?one:accents[a.accent];if(one)for(var o in one)r.style.setProperty(o,one[o]);if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-chat-"+k,a[k])});["composerStyle","composerShape","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
 }

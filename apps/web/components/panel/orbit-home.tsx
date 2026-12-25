@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { ChevronLeft, Orbit, Lock, Pin, PinOff, Search, Sparkles } from "lucide-react";
+import { ChevronLeft, LayoutGrid, Orbit, Lock, Pin, PinOff, Search, Sparkles } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { OpenApps } from "@/components/panel/open-apps";
-import { APP_GROUPS, APP_IDS, DOCK_MAX, ORBIT_APPS, searchApps, type AppId } from "@/lib/orbit/apps";
+import { LetterRail } from "@/components/panel/letter-rail";
+import { APP_LETTERS, appsUnder, APP_GROUPS, APP_IDS, DOCK_MAX, ORBIT_APPS, searchApps, type AppId } from "@/lib/orbit/apps";
 import { setOrbitPrefs, useOrbitPrefs } from "@/lib/orbit/prefs";
 import { usePanelStore } from "@/stores/panel-store";
 
@@ -26,7 +26,7 @@ const SEARCH_KEY = "/";
 const typingSomewhere = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
-type HomeProps = { guest: boolean; unseen: boolean; tabs: AppId[]; onLaunch: (app: AppId) => void; onText: (text: string) => void; onClose: (app: AppId) => void; onCloseAll: () => void; bar: HTMLElement | null; /** A team's name and its apps: only those are offered, and there is no Dock to keep. */ team?: string; apps?: readonly AppId[] };
+type HomeProps = { guest: boolean; unseen: boolean; tabs: AppId[]; onLaunch: (app: AppId) => void; onText: (text: string) => void; onClose: (app: AppId) => void; onCloseAll: () => void; /** A team's name and its apps: only those are offered, and there is no Dock to keep. */ team?: string; apps?: readonly AppId[] };
 
 /** Starter prompts a person can tap to try Tara: they land in the message box. */
 const TRY_PROMPTS = [
@@ -58,7 +58,7 @@ function ForYou({ unseen, tabs, onLaunch, onText }: { guest: boolean; unseen: bo
  * Search first: a search bar at the top, then the apps that are open and a short list of suggestions.
  * Typing filters every app; Enter opens the first match, or asks Tara when nothing matches.
  */
-function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll, onShowAll, team, apps = APP_IDS }: Omit<HomeProps, "bar"> & { onShowAll?: () => void }) {
+function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll, onShowAll, team, apps = APP_IDS }: HomeProps & { onShowAll?: () => void }) {
   const prefs = useOrbitPrefs();
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState(0);
@@ -94,28 +94,34 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
   };
 
   const openApps = tabs.length ? tabs : pinned.slice(0, 4);
-  const suggested = [...pinned, ...apps].filter((app, index, list) => list.indexOf(app) === index && !openApps.includes(app)).slice(0, 6);
+  // Three, so the button to every app is seen without scrolling. A team has no such page: all of its apps are here.
+  const suggested = [...pinned, ...apps].filter((app, index, list) => list.indexOf(app) === index && !openApps.includes(app)).slice(0, team ? 6 : 3);
 
-  return <div className="space-y-6">
+  // Laid out by the panel's own width, not the screen's: it can be dragged very narrow on a wide screen.
+  // The field stays while the rest scrolls under it.
+  return <>
+    <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-1 pb-2 lg:pt-6">
+      <form role="search" className="relative" onSubmit={(event) => { event.preventDefault(); if (found[chosen]) open(found[chosen]); else ask(); }}>
+        <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input
+          ref={input}
+          type="search"
+          aria-label="Search apps or ask Tara"
+          placeholder="Search or ask Tara…"
+          autoComplete="off"
+          value={query}
+          onChange={(event) => { setQuery(event.target.value); setPicked(0); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") { event.preventDefault(); setPicked(Math.min(chosen + 1, Math.max(0, found.length - 1))); }
+            else if (event.key === "ArrowUp") { event.preventDefault(); setPicked(Math.max(chosen - 1, 0)); }
+            else if (event.key === "Escape") { setQuery(""); setPicked(0); }
+          }}
+          className="h-12 rounded-full border-border/70 bg-card pr-4 pl-11 text-sm shadow-sm"
+        />
+      </form>
+    </div>
+    <ScrollArea className="flex-1"><div className="@container mx-auto w-full max-w-2xl space-y-6 p-4">
     {unseen ? <button type="button" onClick={() => onLaunch("artifacts")} className="rounded-full border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring">See what Tara made for you</button> : null}
-    <form role="search" className="relative" onSubmit={(event) => { event.preventDefault(); if (found[chosen]) open(found[chosen]); else ask(); }}>
-      <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-      <Input
-        ref={input}
-        type="search"
-        aria-label="Search apps or ask Tara"
-        placeholder="Search apps, or ask Tara…"
-        autoComplete="off"
-        value={query}
-        onChange={(event) => { setQuery(event.target.value); setPicked(0); }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") { event.preventDefault(); setPicked(Math.min(chosen + 1, Math.max(0, found.length - 1))); }
-          else if (event.key === "ArrowUp") { event.preventDefault(); setPicked(Math.max(chosen - 1, 0)); }
-          else if (event.key === "Escape") { setQuery(""); setPicked(0); }
-        }}
-        className="h-12 rounded-full border-border/70 bg-card pr-4 pl-11 text-sm shadow-sm"
-      />
-    </form>
 
     {text ? <>
       {found.length ? <ul role="listbox" aria-label="Apps" className="space-y-0.5">
@@ -142,30 +148,32 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
       </button>
     </> : <>
       {tabs.length ? <OpenApps tabs={tabs} onLaunch={onLaunch} onClose={onClose} onCloseAll={onCloseAll} /> : <section aria-label="Your apps" className="space-y-3">
-        <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">Your apps</h3><span className="text-xs text-muted-foreground">Tap to open</span></div>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
+        <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">Your apps</h3></div>
+        <div className="grid grid-cols-2 gap-x-2 gap-y-3 @[17rem]:grid-cols-4">
           {openApps.map((app) => {
             const { name, icon: Icon } = ORBIT_APPS[app];
-            return <button key={app} type="button" onClick={() => onLaunch(app)} className="group flex min-w-0 items-center gap-2.5 rounded-xl border border-border bg-card/80 p-3 text-left outline-none transition-colors hover:border-accent/50 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring">
-              <span className={`orbit-icon orbit-icon-${app} grid size-11 shrink-0 place-items-center`}><Icon className="size-5" strokeWidth={1.75} aria-hidden="true" /></span>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{name}</span>
-              {locked(app) ? <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Needs an account" /> : null}
+            return <button key={app} type="button" data-app={app} onClick={() => onLaunch(app)} className="group flex min-w-0 touch-manipulation flex-col items-center gap-2 rounded-xl py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="relative motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:scale-105 motion-safe:group-active:scale-95">
+                <span className={`orbit-icon orbit-icon-${app} grid size-14 place-items-center`}><Icon className="size-6" strokeWidth={1.75} aria-hidden="true" /></span>
+                {locked(app) ? <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border border-border bg-card text-muted-foreground"><Lock className="size-3" aria-label="Needs an account" /></span> : null}
+              </span>
+              <span className="max-w-full truncate text-xs text-foreground">{name}</span>
             </button>;
           })}
         </div>
       </section>}
 
       {suggested.length ? <section aria-label={team ? "More" : "Suggested"} className="space-y-2">
-        <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">{team ? `More in ${team}` : "Suggested"}</h3>{team ? null : <span className="text-xs text-muted-foreground">Apps to try</span>}</div>
+        <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">{team ? `More in ${team}` : "Suggested"}</h3>{team ? null : <span className="hidden text-xs text-muted-foreground @[17rem]:inline">Apps to try</span>}</div>
         <ul className="space-y-0.5">
           {suggested.map((app) => {
             const { name, note, icon: Icon } = ORBIT_APPS[app];
             return <li key={app}>
               <button type="button" data-app={app} onClick={() => onLaunch(app)} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground"><Icon className="size-4" strokeWidth={1.75} aria-hidden="true" /></span>
+                <span className={`orbit-icon orbit-icon-${app} grid size-9 shrink-0 place-items-center`}><Icon className="size-4" strokeWidth={1.75} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-foreground">{name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{note}</span>
+                  <span className="hidden truncate text-xs text-muted-foreground @[17rem]:block">{note}</span>
                 </span>
                 {locked(app) ? <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-label="Needs an account" /> : null}
               </button>
@@ -175,21 +183,21 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
       </section> : null}
       {team ? <p className="text-center text-xs leading-5 text-muted-foreground">Everyone in {team} shares these. Your own apps are in Personal.</p> : null}
 
-      {onShowAll ? <div className="flex justify-center">
-        <Button type="button" variant="ghost" size="sm" onClick={onShowAll} className="gap-1.5 text-muted-foreground"><Orbit className="size-4" aria-hidden="true" />All apps</Button>
-      </div> : null}
+      {onShowAll ? <Button type="button" variant="accent" onClick={onShowAll} className="h-12 w-full gap-2 rounded-full text-sm">
+        <LayoutGrid className="size-4" aria-hidden="true" />See all {apps.length} apps
+      </Button> : null}
     </>}
-  </div>;
+    </div></ScrollArea>
+  </>;
 }
 
 /**
  * Orbit's start screen, like a Mac: a Dock of the apps the person keeps, every other app one tile away in All apps,
  * grouped, and search on one key. Nothing is folded away and nothing is a wall of icons.
  */
-export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll, bar, team, apps }: HomeProps) {
-  // Opened from the phone's Apps button: start on All apps, and only this once.
-  const [view, setView] = useState<"dock" | "all">(() => (!team && usePanelStore.getState().startAll ? "all" : "dock"));
-  useEffect(() => { if (!team && usePanelStore.getState().startAll) usePanelStore.setState({ startAll: false }); }, [team]);
+export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll, team, apps }: HomeProps) {
+  const [view, setView] = useState<"dock" | "all">("dock");
+  const [letter, setLetter] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [searching, setSearching] = useState(false);
   // A long press on a phone starts editing the Dock, as on an iPhone home screen; the tap that ends it opens nothing.
@@ -217,22 +225,14 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
   };
   const pathname = usePathname();
   const prefs = useOrbitPrefs();
-  const allTick = usePanelStore((state) => state.allTick);
   const homeTick = usePanelStore((state) => state.homeTick);
-  const ticked = useRef(allTick);
   const homed = useRef(homeTick);
-  // The Orbit button (and rail home) ask for the All apps grid outright, not the Dock.
-  useEffect(() => {
-    if (team || ticked.current === allTick) return;
-    ticked.current = allTick;
-    usePanelStore.setState({ startAll: false });
-    setView("all");
-  }, [allTick, team]);
-  // The rail's Home button always lands on the Dock (For you), even from All apps.
+  // Home, on the rail or the phone, always lands on the first page, even from All apps.
   useEffect(() => {
     if (homed.current === homeTick) return;
     homed.current = homeTick;
     setView("dock");
+    setLetter(null);
   }, [homeTick]);
   const root = useRef<HTMLDivElement>(null);
   const named = prefs.names === "shown";
@@ -312,24 +312,27 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
   </li>;
 
   const searchFirst = Boolean(team) || prefs.homeLayout === "search";
-  const searchButton = bar && (!searchFirst || view === "all") ? createPortal(
-    <div className="ml-auto flex items-center">
-      <Button type="button" variant="ghost" size="sm" onClick={() => setSearching(true)} aria-label="Search apps" aria-keyshortcuts={SEARCH_KEY} className="gap-2 text-muted-foreground">
-        <Search className="size-4" aria-hidden="true" />
-        <span className="hidden sm:inline">Search</span>
-        <kbd className="hidden rounded border border-border px-1.5 font-mono text-[10px] sm:inline">{SEARCH_KEY}</kbd>
-      </Button>
-    </div>, bar) : null;
+  // The same field, in the same place, as the search-first home; it opens the search over Orbit.
+  const searchField = <button type="button" onClick={() => setSearching(true)} aria-keyshortcuts={SEARCH_KEY} className="flex h-12 w-full items-center gap-3 rounded-full border border-border/70 bg-card px-4 text-left text-sm text-muted-foreground shadow-sm outline-none hover:border-border focus-visible:ring-2 focus-visible:ring-ring">
+    <Search className="size-4 shrink-0" aria-hidden="true" />
+    <span className="flex-1">Search apps</span>
+    <kbd className="hidden rounded border border-border px-1.5 font-mono text-[10px] [@media(hover:hover)]:inline" aria-hidden="true">{SEARCH_KEY}</kbd>
+  </button>;
 
   return <div ref={root} className="relative flex min-h-0 flex-1 flex-col">
-    {searchButton}
-    <ScrollArea className="flex-1">
-      <div className={`mx-auto w-full space-y-6 p-4 pt-6 ${searchFirst && view === "dock" ? "max-w-2xl sm:p-6" : "max-w-md"}`}>
+    {searchFirst && view === "dock"
+      ? <SearchHome guest={guest} unseen={unseen} tabs={tabs} onLaunch={onLaunch} onText={onText} onClose={onClose} onCloseAll={onCloseAll} onShowAll={team ? undefined : () => setView("all")} team={team} apps={apps} />
+      : <>
+    <div className="mx-auto w-full max-w-md shrink-0 px-4 pt-1 pb-2 lg:pt-6">{searchField}</div>
+    {/* Keyed so that each screen opens at its top. */}
+    <div className="@container flex min-h-0 flex-1">
+    {/* As wide as the letters opposite, so the apps stay in the middle; a narrow panel has no room to spare for it. */}
+    {view === "all" ? <span aria-hidden="true" className="hidden w-8 shrink-0 @[26rem]:block" /> : null}
+    <ScrollArea key={`${view}${letter ?? ""}`} className="flex-1">
+      <div className={`mx-auto w-full max-w-md space-y-6 p-4 ${view === "all" ? "pr-0 @[26rem]:pr-4" : ""}`}>
         {/* Wide screens have the open apps, each with its ×, in the tabs or the rail. */}
-        {view === "all" || !searchFirst ? <OpenApps tabs={tabs} onLaunch={onLaunch} onClose={onClose} onCloseAll={onCloseAll} className="lg:hidden" /> : null}
-        {view === "dock" ? (searchFirst
-          ? <SearchHome guest={guest} unseen={unseen} tabs={tabs} onLaunch={onLaunch} onText={onText} onClose={onClose} onCloseAll={onCloseAll} onShowAll={team ? undefined : () => setView("all")} team={team} apps={apps} />
-          : <>
+        {letter ? null : <OpenApps tabs={tabs} onLaunch={onLaunch} onClose={onClose} onCloseAll={onCloseAll} className="lg:hidden" />}
+        {view === "dock" ? <>
           <ForYou guest={guest} unseen={unseen} tabs={tabs} onLaunch={onLaunch} onText={onText} />
           <section aria-label="Dock">
             {grid(dockApps, { pinnable: true }, allTile)}
@@ -338,13 +341,19 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
             <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(false)}>Done</Button>
           </div> : <p className="text-center text-xs leading-5 text-muted-foreground">Tara opens apps here when it has something to show you. <span className="[@media(hover:hover)]:hidden">Hold an app to change the Dock.</span></p>}
           {signIn}
-        </>) : <>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Back to the Dock" onClick={() => { setView("dock"); setEditing(false); }}><ChevronLeft aria-hidden="true" /></Button>
-            <h3 className="flex-1 text-sm font-medium">All apps</h3>
-            <Button type="button" variant={editing ? "secondary" : "ghost"} size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit Dock"}</Button>
+        </> : <>
+          <div className="-ml-2 flex items-center gap-1">
+            <Button type="button" variant="ghost" size="icon-sm" aria-label="Back to Home" onClick={() => { setView("dock"); setLetter(null); setEditing(false); }}><ChevronLeft aria-hidden="true" /></Button>
+            <h3 className="min-w-0 flex-1 truncate text-sm font-medium">All apps</h3>
+            <Button type="button" variant={editing ? "secondary" : "ghost"} size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? "Done" : "Edit"}</Button>
           </div>
-          {APP_GROUPS.map(([group, label]) => {
+          {letter ? <section aria-label={`Apps starting with ${letter}`} className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="text-sm font-semibold text-foreground">{letter}</h4>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setLetter(null)} className="text-muted-foreground">Show all</Button>
+            </div>
+            {grid(appsUnder(letter), { pinnable: true })}
+          </section> : APP_GROUPS.map(([group, label]) => {
             const apps = APP_IDS.filter((app) => ORBIT_APPS[app].group === group);
             return apps.length ? <section key={group} aria-label={label} className="space-y-3">
               <h4 className="text-sm font-semibold text-foreground">{label}</h4>
@@ -355,6 +364,9 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
         </>}
       </div>
     </ScrollArea>
+    {view === "all" ? <LetterRail letters={APP_LETTERS} value={letter} onChange={setLetter} /> : null}
+    </div>
+    </>}
     {searching ? <Spotlight guest={guest} onClose={() => setSearching(false)} onLaunch={(app) => { setSearching(false); onLaunch(app); }} /> : null}
   </div>;
 }

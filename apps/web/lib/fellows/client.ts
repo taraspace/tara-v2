@@ -2,6 +2,7 @@ import { createTaraApps } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
 import { teamsClient } from "@/lib/teams/client";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 
 /** Fellows is a core app (`crates/fellows`): the sidebar runs its actions. */
 const apps = createTaraApps({
@@ -49,12 +50,56 @@ export type Fellows = {
   lead: boolean;
 };
 
+const KNOWN_KEY = "tara:v2:fellows";
+/** The last list read in each place this visit. The key holds the account, so another sign-in never sees it. */
+const known = new Map<string, Fellows>();
+const reading = new Map<string, Promise<Fellows>>();
+const keyOf = (team?: string) => {
+  const { viewer } = useWorkspaceStore.getState();
+  return viewer.status === "user" ? `${KNOWN_KEY}:${viewer.user.id}${team ? `:${team}` : ""}` : null;
+};
+
+/** The last list seen, to paint at once while a new one is read: this visit's, else what this browser kept. */
+export function knownFellows(team?: string): Fellows | null {
+  const key = keyOf(team);
+  if (!key) return null;
+  const seen = known.get(key);
+  if (seen) return seen;
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(key) ?? "null") as Fellows | null;
+    return saved && Array.isArray(saved.fellows) && Array.isArray(saved.others) && saved.fellows.every((one) => typeof one?.id === "string" && Array.isArray(one.tasks)) ? saved : null;
+  } catch { return null; }
+}
+
+/** Kept without the tasks' past sessions, which can be long and are only on a Fellow's own page. */
+function keep(key: string | null, list: Fellows) {
+  if (!key) return;
+  known.set(key, list);
+  const short = (one: Fellow): Fellow => ({ ...one, tasks: one.tasks.map((task) => ({ ...task, sessions: [] })) });
+  try { window.localStorage.setItem(key, JSON.stringify({ ...list, shared: list.shared && short(list.shared), fellows: list.fellows.slice(0, 50).map(short) })); } catch { /* private mode or full: only this visit */ }
+}
+
 type Run = (action: string, input: Record<string, unknown>, yes?: boolean) => Promise<unknown>;
 
 /** Pressing a button is the person's yes. */
-function client(read: () => Promise<Fellows>, run: Run) {
+function client(fetchList: () => Promise<Fellows>, run: Run, team?: string) {
+  const list = async () => {
+    const key = keyOf(team);
+    const next = await fetchList();
+    // Signed out or changed meanwhile: it is not this account's to keep.
+    if (key === keyOf(team)) keep(key, next);
+    return next;
+  };
   return {
-    list: read,
+    /** Always asks again: for after a change. */
+    list,
+    /** For showing: the sidebar and a Fellow's page ask at the same moment, so they share one answer. */
+    look: () => {
+      const key = keyOf(team) ?? "";
+      const now = reading.get(key) ?? list().finally(() => reading.delete(key));
+      reading.set(key, now);
+      return now;
+    },
     /** A fellow may start with no task; it gets more later, each on its own schedule. */
     create: async (fellow: { name: string; brief: string; icon: string; shared?: boolean }, task: { brief: string; rule: Rule; sessionMode?: TaskSessionMode; mayAct?: boolean } | null, tz: string) =>
       (await run("create", { ...fellow, tasks: task ? [{ brief: task.brief, schedule: { rule: task.rule, tz }, sessionMode: task.sessionMode ?? "fresh", ...(task.mayAct ? { mayAct: true } : {}) }] : [] }, true)) as Fellow,
@@ -80,4 +125,4 @@ const personal = client(
 );
 
 /** The person's own Fellows, or those of a team they are in. */
-export const fellowsClient = (team?: string): FellowsClient => (team ? client(() => teamsClient.fellows<Fellows>(team), (action, input) => teamsClient.fellow(team, action, input)) : personal);
+export const fellowsClient = (team?: string): FellowsClient => (team ? client(() => teamsClient.fellows<Fellows>(team), (action, input) => teamsClient.fellow(team, action, input), team) : personal);
