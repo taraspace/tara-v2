@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
-import { memo, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { cacheModels, cachedModels, groupByMaker, listModels, type Model } from "@/lib/chat/models";
 import { useTeamStore } from "@/stores/team-store";
@@ -27,14 +27,35 @@ const remember = (id: string) => {
   try { window.localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readRecent().filter((other) => other !== id)].slice(0, 8))); } catch { /* private mode */ }
 };
 
+/** One model in the whole list. Drawn again only when it changes, so moving over a long list stays quick. */
+const ModelRow = memo(function ModelRow({ option, index, id, active, chosen, compact }: { option: Model; index: number; id: string; active: boolean; chosen: boolean; compact: boolean }) {
+  return <div
+    id={id}
+    role="option"
+    aria-selected={chosen}
+    data-index={index}
+    className={`flex cursor-pointer items-center rounded-lg leading-tight ${compact ? "min-h-8 gap-1.5 px-2 py-1 text-xs" : "min-h-10 gap-2 px-2 py-1.5 text-[13px]"} ${active ? "bg-muted text-foreground" : ""}`}
+  >
+    <span className="min-w-0 flex-1 truncate font-medium">{option.id}</span>
+    <span className="max-w-[42%] shrink-0 truncate text-[11px] text-muted-foreground">{option.owned_by}</span>
+    {chosen ? <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
+  </div>;
+});
+/** The place in the list of the row under the pointer. */
+const rowAt = (target: EventTarget) => {
+  const index = (target as Element).closest<HTMLElement>("[data-index]")?.dataset.index;
+  return index === undefined ? null : Number(index);
+};
+
 /**
  * Chooses which model the next message uses. A short menu above the composer: the
  * default and the models this browser used last (up to four, keys 1-4), then Effort
  * for the current model and "More models" for the whole list with search. Stays visible
  * while the list loads or after it fails: the menu then says so and offers Retry, and
- * a failed load never blocks chatting (the model in use still sends).
+ * a failed load never blocks chatting (the model in use still sends). It opens as the finger or button goes down, with
+ * no fade: this is pressed often. While a reply is written it chooses for the next message; that reply keeps its own.
  */
-export const ModelPicker = memo(function ModelPicker({ disabled, className }: { disabled?: boolean; className?: string }) {
+export const ModelPicker = memo(function ModelPicker({ className }: { className?: string }) {
   const sidebar = useSidebar();
   const compact = !sidebar.isMobile && sidebar.state === "expanded";
   const signedIn = useWorkspaceStore((state) => state.viewer.status === "user");
@@ -47,7 +68,7 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
   const setLevels = useWorkspaceStore((state) => state.setLevels);
   // Paint from the last list this browser saw; the effect below refreshes it in the background.
   const [served, setModels] = useState<Model[]>(cachedModels);
-  const models = only ? served.filter((other) => only.includes(other.id)) : served;
+  const models = useMemo(() => (only ? served.filter((other) => only.includes(other.id)) : served), [only, served]);
   // The person's own choice is kept for elsewhere; here the first allowed one stands in for it.
   const model = only && chosen && !only.includes(chosen) ? (models[0]?.id ?? only[0]) : chosen;
   // Whether the list is being fetched, why the last fetch failed (null when it did not), and a counter Retry bumps to fetch again.
@@ -61,6 +82,9 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
   const [recent, setRecent] = useState<string[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // The press already opened or closed the menu, so the click that ends it does nothing.
+  const pressed = useRef(false);
   const listId = useId();
 
   useEffect(() => {
@@ -98,15 +122,32 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
+  // Keep the menu over the message box: past its edge a narrow column would cut it off. Then the keyboard goes to it.
+  useLayoutEffect(() => {
+    const node = menu.current;
+    if (!open || !node) return;
+    node.style.left = "0px";
+    const edge = node.closest("[data-composer]")?.getBoundingClientRect().right ?? window.innerWidth - 8;
+    const over = node.getBoundingClientRect().right - edge;
+    if (over > 0) node.style.left = `${-over}px`;
+    // It opens upwards: in a short window it is only as tall as the room above the button.
+    node.style.maxHeight = "";
+    const room = (button.current?.getBoundingClientRect().top ?? 0) - 16;
+    if (node.offsetHeight > room) node.style.maxHeight = `${room}px`;
+    if (view !== "more" && !node.contains(document.activeElement)) node.focus();
+  }, [open, view, compact]);
+
+  const flat = useMemo(() => (open && view === "more" ? filtered(models, query) : []), [open, view, models, query]);
+
   if (!signedIn) return null;
   const hasModels = models.length > 0;
   const current = models.find((other) => other.id === model);
-  const flat = filtered(models, query);
   const searchable = models.length > 6;
   // The first model is the default; then the ones used last, then list order, up to four.
   const featured = [...new Set([models[0]?.id, model, ...recent, ...models.map((other) => other.id)])]
     .filter((id): id is string => !!id && models.some((other) => other.id === id)).slice(0, FEATURED)
     .map((id) => models.find((other) => other.id === id)!);
+  const hasMore = models.length > featured.length;
   const levels = current?.efforts?.length
     ? EFFORTS.filter((choice) => choice.value === undefined || current.efforts?.includes(choice.value as ChatEffort)) : [];
   const effective = effortFor(savedEffort, current?.efforts);
@@ -120,14 +161,6 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
     setOpen(true);
   };
   const close = () => { setOpen(false); button.current?.focus(); };
-  // Keep the menu over the message box: past its edge a narrow column would cut it off.
-  const place = (node: HTMLDivElement | null) => {
-    if (!node) return;
-    node.style.left = "0px";
-    const edge = node.closest("[data-composer]")?.getBoundingClientRect().right ?? window.innerWidth - 8;
-    const over = node.getBoundingClientRect().right - edge;
-    if (over > 0) node.style.left = `${-over}px`;
-  };
   const choose = (id: string) => {
     const next = models.find((option) => option.id === id)?.efforts;
     // The saved effort carries over only where the new model takes it; otherwise Auto.
@@ -150,10 +183,13 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
     if (view === "main" && /^[1-4]$/.test(event.key) && featured[Number(event.key) - 1]) {
       event.preventDefault(); choose(featured[Number(event.key) - 1].id); return;
     }
-    const size = view === "more" ? flat.length : view === "effort" ? levels.length : featured.length + (levels.length ? 2 : 1);
+    const size = view === "more" ? flat.length : view === "effort" ? levels.length : featured.length + (levels.length ? 1 : 0) + (hasMore ? 1 : 0);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (size) setActive((at) => (at + (event.key === "ArrowDown" ? 1 : -1) + size) % size);
+      if (!size) return;
+      const next = (active + (event.key === "ArrowDown" ? 1 : -1) + size) % size;
+      setActive(next);
+      if (view === "more") document.getElementById(`${listId}-${flat[next].id}`)?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (event.key !== "Enter") return;
@@ -181,19 +217,22 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
     <button
       ref={button}
       type="button"
-      disabled={disabled || !model}
+      disabled={!model}
       aria-haspopup="menu"
       aria-expanded={open}
       aria-label={current ? `Model: ${current.id} by ${current.owned_by}` : model ? `Model: ${model}` : loading ? "Model: loading" : "Model: none available"}
-      onClick={() => (open ? close() : show())}
-      onKeyDown={(event) => { if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); show(); } }}
+      onPointerDown={(event) => { if (event.button !== 0) return; pressed.current = true; if (open) close(); else show(); }}
+      // Pressing a button would take the keyboard back from the menu that has just opened.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => { if (pressed.current) pressed.current = false; else if (open) close(); else show(); }}
+      onKeyDown={(event) => { pressed.current = false; if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); show(); } }}
       title={model}
       className="flex h-9 pointer-coarse:h-10 max-w-full items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground sm:max-w-60"
     >
       <span className="truncate">{model ?? (loading ? "Loading…" : "No model")}</span>
-      <ChevronDown className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      <ChevronDown className={`size-3.5 shrink-0 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
-    {open ? <div tabIndex={-1} ref={(node) => { place(node); if (node && view !== "more" && !node.contains(document.activeElement)) node.focus(); }} className={`absolute left-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none animate-in fade-in slide-in-from-bottom-1 duration-150 ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
+    {open ? <div tabIndex={-1} ref={menu} className={`absolute left-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
       {status}
       {view === "main" ? <div role="menu" aria-label="Model" className={compact ? "p-1" : "p-1.5"}>
         {featured.map((option, index) => <button
@@ -212,15 +251,15 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
           </span>
         </button>)}
         {hasModels ? <>
-        <div className="my-1 h-px bg-border" />
+        {levels.length || hasMore ? <div className="my-1 h-px bg-border" /> : null}
         {levels.length ? <button type="button" role="menuitem" onClick={() => { setView("effort"); setActive(0); }} onPointerMove={() => setActive(featured.length)} className={row(active === featured.length)}>
           <span className="font-medium">Effort</span>
           <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">{effortLabel}<ChevronRight className="size-4" aria-hidden="true" /></span>
         </button> : null}
-        <button type="button" role="menuitem" onClick={() => { setView("more"); setQuery(""); setActive(0); }} onPointerMove={() => setActive(featured.length + (levels.length ? 1 : 0))} className={row(active === featured.length + (levels.length ? 1 : 0))}>
+        {hasMore ? <button type="button" role="menuitem" onClick={() => { setView("more"); setQuery(""); setActive(0); }} onPointerMove={() => setActive(featured.length + (levels.length ? 1 : 0))} className={row(active === featured.length + (levels.length ? 1 : 0))}>
           <span className="font-medium">More models</span>
           <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />
-        </button>
+        </button> : null}
         </> : null}
       </div> : null}
       {view === "effort" ? <>
@@ -236,7 +275,7 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
             onPointerMove={() => setActive(index)}
             className={row(active === index)}
           >
-            <span className="font-medium">{choice.label}</span>
+            <span className="shrink-0 font-medium">{choice.label}</span>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{choice.hint}</span>
             {effective === choice.value ? <Check className="ml-auto size-4 shrink-0 text-accent" aria-hidden="true" /> : null}
           </button>)}
@@ -259,22 +298,9 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
             className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground ${compact ? "h-8 text-xs" : "h-9 text-base sm:text-sm"}`}
           />
         </label> : null}
-        <ScrollArea className="flex-1" viewportProps={{ id: listId, role: "listbox", "aria-label": "Models", tabIndex: searchable ? -1 : 0, className: "p-1" }}>
+        <ScrollArea className="flex-1" viewportProps={{ id: listId, role: "listbox", "aria-label": "Models", tabIndex: searchable ? -1 : 0, className: "p-1", onPointerMove: (event) => { const at = rowAt(event.target); if (at !== null) setActive(at); }, onClick: (event) => { const at = rowAt(event.target); if (at !== null && flat[at]) choose(flat[at].id); } }}>
           {flat.length === 0 ? <p className={`text-center text-muted-foreground ${compact ? "px-2 py-4 text-xs" : "px-3 py-5 text-sm"}`}>No model matches.</p> : null}
-          {flat.map((option, index) => <div
-            key={option.id}
-            id={`${listId}-${option.id}`}
-            role="option"
-            aria-selected={option.id === model}
-            ref={(node) => { if (node && index === active) node.scrollIntoView({ block: "nearest" }); }}
-            onPointerMove={() => { if (index !== active) setActive(index); }}
-            onClick={() => choose(option.id)}
-            className={`flex cursor-pointer items-center rounded-lg leading-tight ${compact ? "min-h-8 gap-1.5 px-2 py-1 text-xs" : "min-h-10 gap-2 px-2 py-1.5 text-[13px]"} ${index === active ? "bg-muted text-foreground" : ""}`}
-          >
-            <span className="min-w-0 flex-1 truncate font-medium">{option.id}</span>
-            <span className="max-w-[42%] shrink-0 truncate text-[11px] text-muted-foreground">{option.owned_by}</span>
-            {option.id === model ? <Check className="size-3.5 shrink-0 text-accent" aria-hidden="true" /> : null}
-          </div>)}
+          {flat.map((option, index) => <ModelRow key={option.id} option={option} index={index} id={`${listId}-${option.id}`} active={index === active} chosen={option.id === model} compact={compact} />)}
         </ScrollArea>
       </> : null}
     </div> : null}

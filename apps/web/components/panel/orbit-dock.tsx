@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, type KeyboardEvent } from "react";
-import { ArrowLeftRight, Ellipsis, House, LayoutGrid, MessageSquare, Orbit, PanelLeftClose, PanelRightClose, Plus, X } from "lucide-react";
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent } from "react";
+import { ArrowLeftRight, Ellipsis, House, MessageSquare, MessageSquareOff, MessageSquareText, Orbit, PanelLeftClose, PanelRightClose, Plus, X } from "lucide-react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
+import { getAppearanceServerSnapshot, getAppearanceSnapshot, subscribeAppearance } from "@/lib/appearance";
 import { useOrbitPrefs } from "@/lib/orbit/prefs";
 import { stepTo } from "@/lib/roving";
 import { ORBIT_APPS, type AppId } from "@/lib/orbit/apps";
@@ -24,7 +25,8 @@ export type ChatToggle = { hidden: boolean; onToggle: () => void };
 
 function ChatButton({ chat, className, icon }: { chat: ChatToggle; className: string; icon: string }) {
   const label = chat.hidden ? "Show chat" : "Hide chat";
-  return <button type="button" aria-label={label} title={chat.hidden ? "Show chat" : "Hide chat to focus on this app"} aria-pressed={!chat.hidden} onClick={chat.onToggle} className={`${className} ${chat.hidden ? "text-foreground/75 hover:text-foreground" : "text-foreground"}`}><MessageSquare className={icon} strokeWidth={2} aria-hidden="true" /></button>;
+  const Icon = chat.hidden ? MessageSquareOff : MessageSquareText;
+  return <button type="button" aria-label={label} title={chat.hidden ? "Show chat" : "Hide chat to focus on this app"} aria-pressed={!chat.hidden} onClick={chat.onToggle} className={`${className} ${chat.hidden ? "text-foreground/75 hover:text-foreground" : "text-foreground"}`}><Icon className={icon} strokeWidth={2} aria-hidden="true" /></button>;
 }
 
 type RailProps = DockProps & {
@@ -41,21 +43,24 @@ type RailProps = DockProps & {
 
 const RAIL_BUTTON = "grid place-items-center rounded-lg outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
-/** Wide screens: Orbit's own controls, down its side. All apps, the open apps, then moving and hiding Orbit. */
-/** The rail and the tab bar follow the corner setting: with any rounding they float as a rounded bar. */
-function barLook(corners: string, glass: boolean) {
+/** What is behind the bar shows through a little: the wallpaper, or the look of the whole page. */
+const GLASS_BAR = "bg-background/40 backdrop-blur-md";
+/** The rail and the tab bar float as a rounded bar only in the Floating layout (Settings, Appearance); in Flat they sit edge to edge. */
+function useBarLook(corners: string) {
+  const { layout } = useSyncExternalStore(subscribeAppearance, getAppearanceSnapshot, getAppearanceServerSnapshot);
   const radius = { sharp: "0", soft: "0.5rem", round: "1rem", extra: "1.5rem" }[corners] ?? "0.5rem";
-  return { floating: corners !== "sharp", glass, style: { borderRadius: radius } };
+  return { floating: layout === "floating", style: { borderRadius: layout === "floating" ? radius : undefined } };
 }
 
+/** Wide screens: Orbit's own controls, down its side. All apps, the open apps, then moving and hiding Orbit. */
 export function OrbitRail({ tabs, active, unseen, onLaunch, onHome, onCloseAll, side, onClose, onSwap, onHide, chat, expanded = true, onToggle }: RailProps) {
   const toggle = onToggle ?? onHide;
   const prefs = useOrbitPrefs();
-  const bar = barLook(prefs.corners, !active && prefs.wallpaper !== "none");
+  const bar = useBarLook(prefs.corners);
   const size = `${RAIL_BUTTON} size-9`;
   const Hide = side === "right" ? PanelRightClose : PanelLeftClose;
   const quiet = `${size} bg-transparent text-foreground/75 hover:text-foreground`;
-  return <nav data-slot="orbit-bar" aria-label="Open apps" style={bar.style} className={`hidden w-12 shrink-0 flex-col items-center gap-1 ${bar.glass ? "bg-background/40 backdrop-blur-md" : "bg-background"} py-0 lg:flex ${bar.floating ? "m-1.5 h-[calc(100%-0.75rem)] w-11 border border-foreground/15" : ""}`}>
+  return <nav data-slot="orbit-bar" aria-label="Open apps" style={expanded ? bar.style : undefined} className={`hidden w-12 shrink-0 flex-col items-center gap-1 ${expanded ? GLASS_BAR : "h-full"} py-0 lg:flex ${expanded && bar.floating ? "m-1.5 h-[calc(100%-0.75rem)] w-11 border border-foreground/15" : ""}`}>
     <div className="grid h-12 w-full shrink-0 place-items-center">
       <button type="button" aria-label={expanded ? "Hide apps" : "Show apps"} title={expanded ? "Hide apps" : "Show apps"} aria-expanded={expanded} onClick={toggle} className={`${size} bg-transparent ${expanded ? "text-foreground/75 hover:text-foreground" : "text-foreground"}`}><Orbit className="size-[18px] text-current" strokeWidth={2} aria-hidden="true" /></button>
     </div>
@@ -118,7 +123,7 @@ type TabsProps = DockProps & {
 export function OrbitTabs({ scope = "orbit", tabs, active, unseen, onLaunch, onHome, onClose, onCloseAll, onNewTab, setTopSlot, position, side, onSwap, onHide, chat }: TabsProps) {
   const Hide = side === "right" ? PanelRightClose : PanelLeftClose;
   const prefs = useOrbitPrefs();
-  const bar = barLook(prefs.corners, !active && prefs.wallpaper !== "none");
+  const bar = useBarLook(prefs.corners);
   const quiet = "grid size-8 shrink-0 place-items-center rounded-lg bg-transparent text-foreground/75 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
   const shownTab = useRef<HTMLDivElement>(null);
   useEffect(() => { shownTab.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, tabs.length]);
@@ -145,12 +150,12 @@ export function OrbitTabs({ scope = "orbit", tabs, active, unseen, onLaunch, onH
     onLaunch(tabs[next]);
   };
   return <div className={`@container hidden shrink-0 lg:block ${bar.floating ? "m-1.5" : ""}`}>
-  <nav data-slot="orbit-bar" aria-label="Apps" style={bar.style} className={`flex h-10 w-full items-center gap-1 ${bar.glass ? "bg-background/40 backdrop-blur-md" : "bg-background"} px-1.5 ${bar.floating ? "border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
+  <nav data-slot="orbit-bar" aria-label="Apps" style={bar.style} className={`flex h-10 w-full items-center gap-1 ${GLASS_BAR} px-1.5 ${bar.floating ? "border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
     {chat ? <ChatButton chat={chat} className={`${quiet} bg-transparent`} icon="size-4" /> : null}
     <button ref={home} type="button" aria-label="Apps home" title="Apps home" aria-current={!active ? "page" : undefined} onClick={onHome} className={`${quiet} ${!active ? "text-foreground" : ""}`}>
       <House className="size-4" aria-hidden="true" />
     </button>
-    <div role={tabs.length ? "tablist" : undefined} aria-label={tabs.length ? "Open apps" : undefined} onKeyDown={onKeys} className="orbit-tabs-list flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+    <div role={tabs.length ? "tablist" : undefined} aria-label={tabs.length ? "Open apps" : undefined} onKeyDown={onKeys} className="orbit-tabs-list flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overflow-y-hidden">
       {tabs.map((app) => {
         const { name, icon: Icon } = ORBIT_APPS[app];
         const fresh = app === "artifacts" && unseen;
@@ -161,9 +166,9 @@ export function OrbitTabs({ scope = "orbit", tabs, active, unseen, onLaunch, onH
             <span className="orbit-tab-label truncate text-xs">{name}</span>
             {fresh ? <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" /> : null}
           </button>
-          {/* The icon stays 20px; on touch the tab is 40px tall and the hit area is 40px square (the ::before).
+          {/* The icon stays 20px; on touch the tab is 40px tall and the hit area is 40px square (the ::before). Never taller than the tab, or the row scrolls up and down.
               For the pointer only, since a tab list may hold nothing but tabs: Delete and the ⋯ menu close a tab too. */}
-          <button type="button" aria-hidden="true" tabIndex={-1} title={`Close ${name}`} onClick={() => onClose(app)} className={`relative grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none before:absolute before:-inset-2.5 before:content-[''] hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:visible ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
+          <button type="button" aria-hidden="true" tabIndex={-1} title={`Close ${name}`} onClick={() => onClose(app)} className={`relative grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none before:absolute before:-inset-1.5 before:content-[''] [@media(hover:none)]:before:-inset-2.5 hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [@media(hover:none)]:visible ${shown ? "visible" : "invisible group-hover:visible group-focus-within:visible"}`}>
             <X className="size-3" aria-hidden="true" />
           </button>
         </div>;
@@ -191,19 +196,19 @@ export function OrbitTabs({ scope = "orbit", tabs, active, unseen, onLaunch, onH
   </div>;
 }
 
-type PhoneBarProps = Pick<DockProps, "tabs" | "active" | "unseen" | "onLaunch"> & { onApps: () => void; onChat: () => void };
+type PhoneBarProps = Pick<DockProps, "tabs" | "active" | "unseen" | "onLaunch"> & { onHome: () => void; onChat: () => void };
 
 /**
  * Small screens: always at the bottom of the panel, with words. Back to the chat, every app, then the open apps to
  * switch between. It steps aside for the on-screen keyboard.
  */
-export function PhoneBar({ tabs, active, unseen, onLaunch, onApps, onChat }: PhoneBarProps) {
+export function PhoneBar({ tabs, active, unseen, onLaunch, onHome, onChat }: PhoneBarProps) {
   const shownApp = useRef<HTMLButtonElement>(null);
   useEffect(() => { shownApp.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active, tabs.length]);
   const item = (shown: boolean) => `relative flex h-12 min-w-16 max-w-24 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-safe:transition-transform motion-safe:active:scale-95 ${shown ? "bg-muted font-medium text-foreground" : "text-muted-foreground"}`;
   return <nav aria-label="Switch app" className="flex shrink-0 items-center gap-1 border-t border-border bg-background px-2 py-1 lg:hidden [@media(max-height:480px)_and_(max-width:639px)]:hidden">
     <button type="button" onClick={onChat} className={item(false)}><MessageSquare className="size-5" aria-hidden="true" />Chat</button>
-    <button type="button" aria-current={active ? undefined : "page"} onClick={onApps} className={item(!active)}><LayoutGrid className="size-5" aria-hidden="true" />All apps</button>
+    <button type="button" aria-current={active ? undefined : "page"} onClick={onHome} className={item(!active)}><House className="size-5" aria-hidden="true" />Home</button>
     {tabs.length ? <>
       <span aria-hidden="true" className="h-8 w-px shrink-0 bg-border" />
       <ScrollArea orientation="horizontal" className="min-w-0 flex-1">

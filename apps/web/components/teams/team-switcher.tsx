@@ -27,7 +27,6 @@ export function TeamSwitcher({ name, onNavigate }: { name: string; onNavigate: (
   const waiting = useTeamStore((state) => state.waiting.length);
   const go = useTeamStore((state) => state.go);
   const [problem, setProblem] = useState<string | null>(null);
-  const current = teams.find((team) => team.id === place?.id);
 
   const pick = (team: TeamRef | null) => {
     onNavigate();
@@ -48,15 +47,12 @@ export function TeamSwitcher({ name, onNavigate }: { name: string; onNavigate: (
 
   return <div className="px-3 pb-1">
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" aria-label={`You are in ${place ? place.name : "Personal"}${waiting ? `. ${waiting} waiting for you` : ""}. Switch`} className="flex min-h-12 w-full items-center gap-2.5 rounded-xl bg-sidebar-accent/60 px-2.5 py-1.5 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring" />}>
+      <DropdownMenuTrigger render={<button type="button" aria-label={`You are in ${place ? place.name : "Personal"}${waiting ? `. ${waiting} waiting for you` : ""}. Switch`} className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-sidebar-accent" />}>
         <span className="relative">
-          <Crest team={place} name={name} />
+          <Crest team={place} name={name} className="size-6 text-xs" />
           {waiting ? <span className="absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-sidebar bg-accent" /> : null}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm leading-5 font-semibold">{place ? place.name : "Personal"}</span>
-          <span className="block truncate text-xs text-muted-foreground">{place ? (current ? people(current.members) : "Team") : "Only you"}</span>
-        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{place ? place.name : "Personal"}</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">

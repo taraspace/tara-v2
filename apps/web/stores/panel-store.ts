@@ -106,14 +106,9 @@ export type PanelState = OrbitView & {
   appChanged: (app: AppId) => void;
   /** Tara's action says to open this. A narrow screen is not covered: the app is ready when Orbit is opened. */
   reveal: (show: ActionShow, wide: boolean) => void;
-  /** Ticks up whenever something asks Orbit home to show the All apps grid (chat Orbit button, rail home). */
-  allTick: number;
-  openAll: () => void;
-  /** Set when Orbit is opened to browse, so a home screen drawn fresh starts on All apps. */
-  startAll: boolean;
-  /** Opens Orbit on its All apps grid, as the phone's Apps button does. Open apps stay in the switcher. */
+  /** Opens Orbit on its home, as the phone's Apps button does. Open apps stay in the switcher. */
   browse: () => void;
-  /** Ticks up whenever the rail's Home button is pressed: Orbit home shows its Dock (For you), not All apps. */
+  /** Ticks up whenever Home is pressed, on the rail or the phone: Orbit home shows its first page, not All apps. */
   homeTick: number;
   goHome: () => void;
   /** The person's own apps and pictures, put aside while they are in a team. While set, nothing here changes them. */
@@ -160,8 +155,6 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       ...EMPTY_VIEW,
       open: false,
       ready: false,
-      allTick: 0,
-      startAll: false,
       homeTick: 0,
       session: null,
       kept: loadKept(session),
@@ -356,9 +349,8 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         setAttached([]);
         set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, painting: null, hostedPath: "", unseen: false });
       },
-      openAll: () => set((state) => ({ allTick: state.allTick + 1 })),
       browse: () => {
-        set((state) => ({ open: true, active: null, startAll: true, allTick: state.allTick + 1 }));
+        set((state) => ({ open: true, active: null, homeTick: state.homeTick + 1 }));
         quietly(() => local()?.setItem(SEEN_KEY, "yes"));
       },
       goHome: () => set((state) => ({ homeTick: state.homeTick + 1 })),

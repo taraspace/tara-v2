@@ -273,6 +273,32 @@ describe("thinking levels", () => {
     expect(store.getState().levels).toEqual({ k: ["none", "low", "high"], g: [] });
   });
 
+  test("a message waiting behind another keeps the model and level it was sent with", async () => {
+    const { api } = server();
+    const sent: string[] = [];
+    const send = api.send;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    api.send = async (id, message) => { if (!sent.length) await held; sent.push(`${message.text} ${message.model} ${message.effort}`); await send(id, message); };
+    const store = createWorkspaceStore({
+      api,
+      models: async () => [{ id: "a", owned_by: "x", efforts: ["low", "high"] }, { id: "b", owned_by: "x", efforts: ["low", "high"] }],
+      storage: () => undefined,
+      retryMs: 1,
+    });
+    store.getState().setViewer({ status: "user", user });
+    store.getState().setModel("a");
+    store.getState().setEffort("low");
+    const first = store.getState().send(null, "one");
+    const second = store.getState().send(first.id, "two");
+    store.getState().setModel("b");
+    store.getState().setEffort("high");
+    const third = store.getState().send(first.id, "three");
+    release();
+    await Promise.all([first.sent, second.sent, third.sent]);
+    expect(sent).toEqual(["one a low", "two a low", "three b high"]);
+  });
+
   test("a read that brings nothing new changes nothing on screen", async () => {
     const core = server();
     const store = createWorkspaceStore({ api: core.api, models: core.api.models as never, storage: () => undefined });

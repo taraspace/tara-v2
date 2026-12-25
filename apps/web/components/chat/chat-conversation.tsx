@@ -13,6 +13,7 @@ import { isPicture, readTextFiles, withFiles, type TextFile } from "@/lib/chat/f
 import { ChatHeaderActions, CopyConversation } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
+import { LookBuddy } from "@/components/chat/look-buddy";
 import { VoiceButton } from "@/components/chat/voice-button";
 import { useVoicePrefs } from "@/lib/voice/client";
 import { read, stopReading } from "@/lib/voice/speak";
@@ -21,7 +22,7 @@ import { ModelPicker } from "@/components/chat/model-picker";
 import { SignInCard } from "@/components/chat/sign-in-card";
 import { Bubble } from "@tara/ui/chat/thread-message";
 import { addPictureFiles } from "@/components/panel/add-pictures";
-import { AppsButton } from "@/components/panel/orbit-toggle";
+import { AppsButton, AppsIconButton } from "@/components/panel/orbit-toggle";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { TaraLogo } from "@tara/ui/brand/tara-logo";
@@ -122,7 +123,7 @@ ${said.text}` : said.text));
   const openApps = () => {
     setDismissed(true);
     if (inTeam) {
-      // Like `browse`: every app first, those of the team.
+      // Like `browse`: the home page first, the team's.
       useTeamStore.getState().home();
       usePanelStore.getState().setOpen(true, false);
     } else browse();
@@ -297,6 +298,7 @@ ${said.text}` : said.text));
   const disclaimer = <p className="mt-1 truncate text-center text-xs leading-4 text-muted-foreground" title={guest ? undefined : "Replies use your credit and keep running in the background."}>{guest ? null : "Uses credit · "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
   const composerInput = <>
     {query !== undefined ? <MentionMenu found={found} loading={!projects} onPick={pick} /> : null}
+    <LookBuddy />
     <PromptInput data-composer className="rounded-3xl border-border/70 bg-card/85 p-2 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => {
@@ -372,7 +374,8 @@ ${said.text}` : said.text));
       {/* One row at any width: what to add and who answers on the left, speak and send on the right. The model's name shortens first. */}
       <PromptInputActions className="items-center justify-end gap-1 px-0">
         {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user" && !inTeam} />}
-        {recording ? null : <div className="min-w-0 flex-1"><ModelPicker disabled={working} /></div>}
+        {recording ? null : <AppsIconButton onOpen={openApps} title={team ? `Apps in ${team.name}` : undefined} />}
+        {recording ? null : <div className="min-w-0 flex-1"><ModelPicker /></div>}
         {viewer.status === "user" ? <VoiceButton onProblem={setPictureProblem} onRecording={setRecording} onSend={() => {
           // Speaking again cuts off: a reply still being written stops, so this one is answered now.
           stopReading();
@@ -415,7 +418,7 @@ ${said.text}` : said.text));
       </div>
     </ScrollArea>;
   } else if (centered) {
-    main = <div className="flex min-h-0 flex-1 flex-col px-1 sm:px-2">
+    main = <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-8">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
           <h1 className="mb-6 text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl">Where should we start?</h1>

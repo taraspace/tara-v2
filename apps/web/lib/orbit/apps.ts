@@ -131,3 +131,9 @@ export function parseView(saved: unknown): OrbitView {
     note: typeof view.note === "string" && view.note.length <= 36 ? view.note : null,
   };
 }
+
+/** The letter an app is under in A to Z. */
+export const appLetter = (app: AppId) => ORBIT_APPS[app].name.normalize("NFD")[0].toUpperCase();
+/** Every letter that has an app, in order. */
+export const APP_LETTERS = [...new Set(APP_IDS.map(appLetter))].sort();
+export const appsUnder = (letter: string) => APP_IDS.filter((app) => appLetter(app) === letter).sort((a, b) => ORBIT_APPS[a].name.localeCompare(ORBIT_APPS[b].name));

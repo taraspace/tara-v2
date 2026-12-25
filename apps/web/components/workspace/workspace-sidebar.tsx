@@ -16,6 +16,7 @@ import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
+import { openSettings } from "@/lib/settings-address";
 
 export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
   activeId?: string;
@@ -69,7 +70,13 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
           <Network className="size-4 text-accent" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">Brain</span>
         </SidebarMenuButton></SidebarMenuItem>
-        <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label={`${name} profile`} render={<Link href="?settings=account" onClick={navigate} />} tooltip={name}>
+        <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label={`${name} profile`} render={<a href="?settings=account" onClick={(event) => {
+          // A click with a key held opens a new tab, as any link does.
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          openSettings("account");
+          navigate();
+        }} />} tooltip={name}>
           <UserAvatar name={name} image={viewer.status === "user" ? viewer.user.image : null} className="size-6 text-xs" />
           <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">{name}</span>
           <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden="true" />

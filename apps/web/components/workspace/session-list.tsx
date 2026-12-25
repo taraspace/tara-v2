@@ -90,7 +90,7 @@ export function SessionList({ activeId, onNavigate, onDeleted }: { activeId?: st
     {sessions.length === 0 && !sessionsLoaded ? <div role="status" aria-label="Loading conversations" className="space-y-1 px-0.5 py-1">
       {["w-3/4", "w-full", "w-2/3", "w-5/6", "w-3/5", "w-4/5"].map((width, index) => <div key={index} className={`h-10 animate-pulse rounded-lg bg-sidebar-accent/50 sm:h-7 ${width}`} />)}
     </div> : null}
-    {sessions.length === 0 && sessionsLoaded ? <p className="px-2 py-2 text-xs leading-5 text-muted-foreground">Your conversations will appear here.</p> : null}
+    {sessions.length === 0 && sessionsLoaded ? <p className="px-2 py-2 text-xs leading-5 text-muted-foreground">No chats yet</p> : null}
 
     <Dialog open={renaming !== null} onOpenChange={(open) => { if (!open) setRenaming(null); }}>
       <DialogContent className="max-w-sm">

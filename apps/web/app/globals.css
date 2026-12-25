@@ -174,7 +174,7 @@ body.tara-dashboard-shell {
 /* The person's choices, set on Orbit and nowhere else. */
 [data-orbit-icons="colour"] { --orbit-blur: initial; --orbit-image: initial; --orbit-fill: initial; --orbit-ink: initial; --orbit-edge: initial; }
 [data-orbit-icons="accent"] { --orbit-blur: initial; --orbit-image: none; --orbit-fill: var(--accent); --orbit-ink: var(--accent-foreground); --orbit-edge: initial; }
-[data-orbit-icons="plain"] { --orbit-blur: initial; --orbit-image: none; --orbit-fill: var(--muted); --orbit-ink: var(--foreground); --orbit-edge: inset 0 0 0 1px var(--border); }
+[data-orbit-icons="plain"] { --orbit-blur: initial; --orbit-image: none; --orbit-fill: transparent; --orbit-ink: var(--foreground); --orbit-edge: none; }
 /* Liquid glass: each app's colour, see-through, with light caught on the rim. The tint is set on the icon itself. */
 [data-orbit-icons="glass"] {
   --orbit-blur: blur(10px) saturate(180%);
@@ -464,6 +464,35 @@ html:not(.dark)[data-chat-surface="glass"] [data-slot="sidebar-wrapper"], html:n
     backdrop-filter: blur(20px) saturate(1.2);
   }
 }
+/* One of a kind (Alt+B, lib/one-look.ts): its colours are already right for each theme, so less of the page colour has to
+   cover them, and its shapes are drawn on the glass, not under its blur. The amounts are held by test/one-look.test.ts. */
+html[data-chat-backdrop="one"][data-chat-surface] { --chat-glass: 18%; }
+html[data-chat-backdrop="one"][data-chat-surface="clear"] { --chat-glass: 8%; }
+html[data-chat-backdrop="one"]:not([data-chat-surface="solid"]) [data-slot="sidebar-wrapper"] { background: var(--one-backdrop); --muted-foreground: color-mix(in oklab, var(--foreground) 86%, var(--background)); }
+html[data-chat-backdrop="one"]:not([data-chat-surface="solid"]) [data-slot="sidebar-inset"] { background-image: var(--one-shapes) !important; background-size: cover; background-position: center; }
+/* The buddy on the message box is still until it is clicked: then it hops and throws treats. The person asked for that
+   with their click, so it is let past the "no motion anywhere" rule above; nothing else is. */
+.look-act { transform-origin: 50% 100%; animation: var(--move) var(--move-ms) ease-in-out !important; }
+.look-treat { opacity: 0; animation: look-treat 1000ms cubic-bezier(.2,.7,.4,1) var(--wait, 0ms) both !important; }
+@keyframes look-treat { 0% { opacity: 0; transform: scale(.2); } 15%, 65% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--turn)) scale(1.1); } }
+@keyframes look-pounce { 25% { transform: translateX(6px) scale(1.15, .7); } 55% { transform: translate(-26px, -22px) rotate(-14deg) scale(.95, 1.08); } 75% { transform: translateX(-26px) scale(1.12, .85); } }
+@keyframes look-bounce { 10%, 45%, 75% { transform: scale(1.12, .82); } 27% { transform: translateY(-26px) scale(.92, 1.12); } 60% { transform: translateY(-16px) scale(.95, 1.08); } 87% { transform: translateY(-6px); } }
+@keyframes look-vanish { 45% { opacity: 0; transform: translateY(-34px) scale(1.25); } 46%, 60% { opacity: 0; transform: translateY(100%); } 100% { opacity: 1; } }
+@keyframes look-leap { 20% { transform: scale(1.25, .6); } 50% { transform: translateY(-52px) scale(.82, 1.25); } 80% { transform: scale(1.2, .7); } }
+@keyframes look-wobble { 15%, 55% { transform: skewX(16deg) scale(1.06, .94); } 35%, 75% { transform: skewX(-16deg) scale(.94, 1.06); } }
+@keyframes look-hover { 20%, 80% { transform: translateY(-22px) rotate(-10deg); } 40% { transform: translate(-16px, -34px) rotate(12deg); } 60% { transform: translate(14px, -34px) rotate(-12deg); } }
+@keyframes look-tilt { 20%, 45% { transform: rotate(-20deg); } 60%, 85% { transform: rotate(20deg); } }
+@keyframes look-waddle { 12%, 62% { transform: translateX(-8px) rotate(-13deg); } 25% { transform: translateX(-16px) rotate(11deg); } 37% { transform: translateX(-22px) rotate(-11deg); } 50% { transform: translateX(-16px) rotate(13deg); } 80% { transform: translateX(-3px) rotate(9deg); } }
+@keyframes look-roar { 20% { transform: scale(.9, .85); } 35%, 55%, 75% { transform: translateX(3px) rotate(7deg) scale(1.22); } 45%, 65% { transform: translateX(-3px) rotate(3deg) scale(1.22); } }
+@keyframes look-glitch { 0%, 12% { transform: translateX(-7px); } 13%, 28% { transform: translateX(6px) scaleY(.8); } 29%, 45% { transform: translateY(-10px); } 46%, 62% { transform: translateX(-5px) skewX(18deg); } 63%, 80% { transform: translateX(4px) scaleX(1.2); } 81%, 100% { transform: none; } }
+@keyframes look-grow { 20% { transform: scale(1.2, .5); } 50%, 70% { transform: scale(1.5); } 85% { transform: scale(.9); } }
+@keyframes look-dance { 12%, 62% { transform: rotate(-14deg) translateY(-3px); } 37%, 87% { transform: rotate(14deg) translateY(-3px); } 25%, 50%, 75% { transform: scale(1.06, .92); } }
+@keyframes look-creep { 15%, 45% { transform: translateX(-14px) scaleX(1.18); } 30% { transform: translateX(-16px) scaleX(.9); } 60% { transform: translateX(-30px) scaleX(.95); } }
+@keyframes look-spin { 0% { transform: perspective(160px) rotateY(0); } 80%, 100% { transform: perspective(160px) rotateY(360deg); } }
+@keyframes look-dive { 25% { transform: translateY(-20px) rotate(-16deg); } 50%, 60% { transform: translateY(105%) rotate(10deg); } 82% { transform: translateY(-10px); } }
+@keyframes look-pop { 25% { transform: translateY(45%); } 50% { transform: translateY(-46px) rotate(10deg); } 75% { transform: translateY(0) scale(1.1, .86); } }
+/* The new look opens like a drop of paint. */
+html[data-look-changing]::view-transition-old(root), html[data-look-changing]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 /* Orbit's tab strip in a narrow panel: no visible horizontal scrollbar, and tabs become icons so the active one never clips. */
 [data-slot="orbit-bar"] .orbit-tabs-list { scrollbar-width: none; -ms-overflow-style: none; }
 [data-slot="orbit-bar"] .orbit-tabs-list::-webkit-scrollbar { display: none; }
