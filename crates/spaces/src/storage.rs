@@ -106,6 +106,18 @@ impl Storage {
         }
     }
 
+    /// For good. An object that is not there counts as deleted, so trying again is safe.
+    pub async fn delete(&self, key: &str) -> Result<()> {
+        match self {
+            Storage::Off => Err(off()),
+            Storage::Folder(folder) => match tokio::fs::remove_file(folder.join(key)).await {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(failed("delete")),
+                _ => Ok(()),
+            },
+            Storage::R2(r2) => r2.send(reqwest::Method::DELETE, key, Bytes::new()).await.map(drop),
+        }
+    }
+
     pub async fn get(&self, key: &str) -> Result<Bytes> {
         match self {
             Storage::Off => Err(off()),
@@ -300,5 +312,8 @@ mod tests {
         storage.put("check/round-trip", Bytes::from_static(b"tara")).await.unwrap();
         assert_eq!(storage.get("check/round-trip").await.unwrap(), "tara");
         assert!(storage.get("check/not-there").await.is_err());
+        storage.delete("check/round-trip").await.unwrap();
+        assert!(storage.get("check/round-trip").await.is_err());
+        storage.delete("check/round-trip").await.unwrap();
     }
 }

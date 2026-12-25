@@ -140,20 +140,57 @@ export function stopReading() {
   set(false);
 }
 
-const play = (sound: Blob, rate: number) => new Promise<void>((resolve, reject) => {
+/** Phones play sound only if it starts inside a tap, and a reply comes long after one. A player that was started in a tap
+ * may go on playing later, so there is one for the whole visit. */
+let player: HTMLAudioElement | null = null;
+const allowed = { player: false, device: false };
+/** 10 ms of nothing. */
+const SILENCE = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+const BLOCKED = "This device blocked the sound. Press the speaker under the reply to hear it.";
+
+/** Call inside a tap, before anything is waited for: what is read later may then be heard. Outside one it does nothing. */
+export function allowSound(speaker = voicePrefs().speaker) {
+  if (speaking) return;
+  if (speaker) {
+    if (allowed.player) return;
+    player ??= new Audio();
+    player.src = SILENCE;
+    player.play().then(() => { allowed.player = true; }, () => {});
+    return;
+  }
+  const engine = synth();
+  if (!engine || allowed.device) return;
+  const nothing = new SpeechSynthesisUtterance(" ");
+  nothing.volume = 0;
+  nothing.onend = () => { allowed.device = true; };
+  engine.speak(nothing);
+}
+
+export const play = (sound: Blob, rate: number) => new Promise<void>((resolve, reject) => {
   const url = URL.createObjectURL(sound);
-  const audio = new Audio(url);
+  const audio = (player ??= new Audio());
+  // The player is shared: a piece that is over must not touch the one after it.
+  const mine = { audio, done: () => { close(); resolve(); } };
+  const close = () => { if (playing === mine) playing = null; URL.revokeObjectURL(url); };
+  const fail = (problem: unknown) => {
+    close();
+    reject(problem instanceof Error && problem.name === "NotAllowedError" ? new Error(BLOCKED) : new Error("The sound could not be played."));
+  };
+  playing = mine;
+  audio.onended = mine.done;
+  audio.onerror = fail;
+  audio.src = url;
+  // A new source goes back to the default speed.
+  audio.defaultPlaybackRate = rate;
   audio.playbackRate = rate;
-  const done = () => { playing = null; URL.revokeObjectURL(url); resolve(); };
-  audio.onended = done;
-  audio.onerror = () => { playing = null; URL.revokeObjectURL(url); reject(new Error("The sound could not be played.")); };
-  playing = { audio, done };
-  audio.play().catch((problem) => { playing = null; URL.revokeObjectURL(url); reject(problem instanceof Error ? problem : new Error("The sound could not be played.")); });
+  audio.play().catch(fail);
 });
 
 /** A provider reads it, a stretch at a time, the next one fetched while this one plays. */
 async function readBy(text: string, model: string, voice: string, onProblem: (problem: string) => void) {
   stopReading();
+  // When the speaker button was pressed, this is still inside the tap.
+  allowSound(model);
   const mine = turn;
   set(true);
   remember(text);
@@ -252,7 +289,10 @@ export function read(markdown: string, named?: string, onProblem: (problem: stri
     utterance.rate = voicePrefs().rate ?? 1;
     const done = () => { if (mine === turn && at === said.length - 1) set(false); };
     utterance.onend = done;
-    utterance.onerror = done;
+    utterance.onerror = (event) => {
+      if (mine === turn && event.error === "not-allowed") { stopReading(); onProblem(BLOCKED); return; }
+      done();
+    };
     engine.speak(utterance);
   });
   return true;

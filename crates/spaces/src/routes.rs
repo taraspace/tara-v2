@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::{
     Spaces,
     data::{self, File, Space, Viewer},
-    rules::{self, MAX_FILE, Standing},
+    rules::{self, MAX_DELETE, MAX_FILE, Standing},
     storage,
 };
 
@@ -35,6 +35,7 @@ pub fn router(spaces: Spaces) -> Router {
         .route("/v1/spaces/{slug}/members", get(members).post(invite))
         .route("/v1/spaces/{slug}/members/{member}", delete(uninvite))
         .route("/v1/spaces/{slug}/files", get(files).post(upload))
+        .route("/v1/spaces/{slug}/files/delete", post(remove_many))
         .route("/v1/spaces/{slug}/files/{file}", get(content).patch(set_state).delete(remove))
         .route("/v1/spaces/{slug}/files/{file}/report", post(report))
         // Uploads read their own body, with their own limit, only after the uploader is allowed.
@@ -362,9 +363,29 @@ async fn set_state(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id
 async fn remove(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id)): Path<(String, Uuid)>) -> Result<StatusCode> {
     let (account, person) = app.signed_in(&headers).await?;
     let (space, _) = data::find(&app.db, &slug, person.viewer(None)).await.map_err(|_| data::no_file())?;
-    data::remove(&app.db, &space, id, account).await?;
-    tracing::info!(space = %space.id, file = %id, %account, "space file removed");
+    if !app.erase(&space, &[id], account).await?.is_empty() {
+        return Err(Error(StatusCode::BAD_GATEWAY, "The file could not be deleted. Try again shortly.".into()));
+    }
+    tracing::info!(space = %space.id, file = %id, %account, "space file deleted");
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Many {
+    ids: Vec<Uuid>,
+}
+
+/// The same people as `remove`: the owner any file, an uploader their own. One that is not theirs refuses them all.
+async fn remove_many(State(app): State<Spaces>, headers: HeaderMap, Path(slug): Path<String>, Json(input): Json<Many>) -> Result<Json<Value>> {
+    let (account, person) = app.signed_in(&headers).await?;
+    let (space, _) = data::find(&app.db, &slug, person.viewer(None)).await.map_err(|_| data::no_file())?;
+    if input.ids.is_empty() || input.ids.len() > MAX_DELETE {
+        return Err(bad("Delete between 1 and 100 files at a time"));
+    }
+    let failed = app.erase(&space, &input.ids, account).await?;
+    tracing::info!(space = %space.id, files = input.ids.len(), failed = failed.len(), %account, "space files deleted");
+    Ok(Json(json!({ "failed": failed })))
 }
 
 #[derive(Deserialize)]

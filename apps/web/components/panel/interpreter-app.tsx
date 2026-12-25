@@ -10,7 +10,7 @@ import { Textarea } from "@tara/ui/ui/textarea";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
-import { listen, type Listening } from "@/lib/interpreter/listen";
+import { listen, MIC_ENDED, micProblem, type Listening } from "@/lib/interpreter/listen";
 import { hasVoice, lines, say as speak, stop as stopSpeaking, target } from "@/lib/interpreter/speak";
 import { interpreterClient, PAIRS, wav, type Pair, type Piece, type Project, type ProjectSummary } from "@/lib/interpreter/client";
 import { usePanelStore } from "@/stores/panel-store";
@@ -169,12 +169,6 @@ function One({ id, bar, onBack }: Bar & { id: string; onBack: () => void }) {
     });
   };
 
-  const start = () => act(async () => {
-    setHeardProblem(null);
-    rec.current = await listen(sendSegment, (now, _score, loudness) => { setSpeaking(now); setLevel(Math.min(1, loudness * 9)); });
-    setRecording(true);
-  });
-
   const finish = () => {
     rec.current?.stop();
     rec.current = null;
@@ -182,6 +176,13 @@ function One({ id, bar, onBack }: Bar & { id: string; onBack: () => void }) {
     setSpeaking(false);
     setLevel(0);
   };
+
+  const start = () => act(async () => {
+    setHeardProblem(null);
+    rec.current = await listen(sendSegment, (now, _score, loudness) => { setSpeaking(now); setLevel(Math.min(1, loudness * 9)); },
+      { onEnd: () => { finish(); setHeardProblem(MIC_ENDED); } }).catch((problem) => { throw new Error(micProblem(problem)); });
+    setRecording(true);
+  });
 
   /** Reads aloud with the microphone deaf, so the translation is not heard as someone speaking. */
   const voiced = async (text: string, lang: NonNullable<ReturnType<typeof target>>) => {
