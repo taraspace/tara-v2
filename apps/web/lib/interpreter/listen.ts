@@ -16,8 +16,41 @@ const PRE_ROLL = 10;
 const MIN_VOICED = 10;
 const SOFT_CUT_MS = 8_000;
 const MAX_SEGMENT_MS = 15_000;
+/** Without the model: a frame this loud counts as speech. */
+const LOUD = 0.02;
+/** The same for sound the model never got to: a little noise sent is better than words lost. */
+const HELD_LOUD = 0.01;
+/** Frames kept while the model loads or catches up: 32 s. */
+const HELD = 1_000;
+/** How long the model may take before the volume gate stands in, how long the sound may take to start, and how long
+ * the device may keep the microphone from us before we say so. */
+const LOAD_MS = 10_000;
+const START_MS = 4_000;
+const LOST_MS = 5_000;
+
+/** Kept by the browser for a year (`next.config.ts`), so `v` is the start of the file's SHA-256: change the file and
+ * `test/listen.test.ts` asks for the new one. */
+export const FILES = {
+  worklet: "/interpreter-mic-worklet.js?v=bc066816a6",
+  mjs: "/ort/ort-wasm-simd-threaded.mjs?v=30ed0b5cd1",
+  wasm: "/ort/ort-wasm-simd-threaded.wasm?v=4b884c203b",
+  model: "/models/silero_vad.onnx?v=1a153a22f4",
+};
 
 type Ort = typeof import("onnxruntime-web/wasm");
+type Engine = { ort: Ort; session: import("onnxruntime-web/wasm").InferenceSession };
+type Scorer = { probability: (frame: Float32Array) => Promise<number> };
+
+/** The runtime and the model, loaded once a visit; each listening keeps its own state in a `Vad`. */
+let engine: Promise<Engine> | null = null;
+async function openEngine(): Promise<Engine> {
+  const ort = await import("onnxruntime-web/wasm");
+  const here = (path: string) => new URL(path, window.location.origin).href;
+  ort.env.wasm.wasmPaths = { mjs: here(FILES.mjs), wasm: here(FILES.wasm) };
+  ort.env.wasm.numThreads = 1;
+  ort.env.logLevel = "error";
+  return { ort, session: await ort.InferenceSession.create(FILES.model, { executionProviders: ["wasm"] }) };
+}
 
 /** Silero VAD v5: the chance (0 to 1) that a 512-sample frame of 16 kHz sound holds speech. */
 class Vad {
@@ -27,12 +60,15 @@ class Vad {
   private constructor(private ort: Ort, private session: import("onnxruntime-web/wasm").InferenceSession) {}
 
   static async load() {
-    const ort = await import("onnxruntime-web/wasm");
-    ort.env.wasm.wasmPaths = "/ort/";
-    ort.env.wasm.numThreads = 1;
-    ort.env.logLevel = "error";
-    const session = await ort.InferenceSession.create("/models/silero_vad.onnx", { executionProviders: ["wasm"] });
-    return new Vad(ort, session);
+    engine ??= openEngine();
+    try {
+      const { ort, session } = await engine;
+      return new Vad(ort, session);
+    } catch (failure) {
+      // The next press tries again.
+      engine = null;
+      throw failure;
+    }
   }
 
   async probability(frame: Float32Array) {
@@ -110,24 +146,65 @@ export class Segmenter {
 
 /** `flush` hands over what has been said so far and goes on listening. `mute` stops hearing without closing the
  * microphone, for while the device itself is speaking. */
-export type Listening = { stop: () => void; flush: () => void; mute: (muted: boolean) => void; usingModel: boolean };
+export type Listening = { stop: () => void; flush: () => void; mute: (muted: boolean) => void };
 
-/** Opens the microphone. `onSegment` gets each finished stretch of speech as 512-sample frames; `onLevel` the live state. */
+type Options = {
+  cancelAll?: boolean;
+  hangover?: number;
+  /** The device took the microphone away (a call, another app, a permission withdrawn): it has been closed. */
+  onEnd?: () => void;
+  /** How the speech model is loaded; the tests give their own. */
+  load?: () => Promise<Scorer>;
+};
+
+/** What to tell the person when `listen` fails: only a refusal is cured by allowing the site. */
+export function micProblem(failure: unknown): string {
+  switch (failure instanceof Error || failure instanceof DOMException ? failure.name : "") {
+    case "NotAllowedError": return "The microphone is blocked. Allow it for this site in your browser's settings, then try again.";
+    case "NotFoundError": return "No microphone was found on this device.";
+    case "NotReadableError":
+    case "AbortError": return "The microphone could not be used. Another app or a call may have it: close that and try again.";
+    case "NotSupportedError": return "This browser cannot use the microphone here.";
+    default: return "The microphone did not start. Try again.";
+  }
+}
+export const MIC_ENDED = "The microphone was turned off by the device. Press it to go on.";
+
+const loudnessOf = (frame: Float32Array) => {
+  let sum = 0;
+  for (const value of frame) sum += value * value;
+  return Math.sqrt(sum / frame.length);
+};
+const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Opens the microphone, and is done as soon as it hears: the speech model loads behind it, and what is said until then
+ * is held for it. `onSegment` gets each finished stretch of speech as 512-sample frames; `onLevel` the live state. */
 export async function listen(onSegment: (frames: Float32Array[]) => void, onLevel: (speaking: boolean, score: number, loudness: number) => void,
-  { cancelAll = false, hangover }: { cancelAll?: boolean; hangover?: number } = {}): Promise<Listening> {
-  // `cancelAll` asks for everything the computer is playing to be taken out, the device's own reading voice included;
-  // it works the microphone harder, so only for when something is read aloud. A
-  // browser that does not know the word reads it as `true`, ordinary echo cancellation. The type knows only booleans.
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: cancelAll ? "all" as unknown as boolean : true, noiseSuppression: true, autoGainControl: false } });
+  { cancelAll = false, hangover, onEnd, load = Vad.load }: Options = {}): Promise<Listening> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new DOMException("No microphone here", "NotSupportedError");
+  // Phones let sound start only inside the tap itself, so this comes before anything is waited for.
+  let context: AudioContext;
+  try { context = new AudioContext({ sampleRate: 16000 }); } catch { context = new AudioContext(); }
+  let stream: MediaStream | undefined;
   try {
-    let context: AudioContext;
-    try { context = new AudioContext({ sampleRate: 16000 }); } catch { context = new AudioContext(); }
-    await context.audioWorklet.addModule("/interpreter-mic-worklet.js");
-    const source = context.createMediaStreamSource(stream);
+    const worklet = context.audioWorklet.addModule(FILES.worklet);
+    // Waited for below; until then a failure must not count as unhandled.
+    worklet.catch(() => {});
+    void context.resume().catch(() => {});
+    // `cancelAll` asks for everything the computer is playing to be taken out, the device's own reading voice included;
+    // it works the microphone harder, so only for when something is read aloud. A
+    // browser that does not know the word reads it as `true`, ordinary echo cancellation. The type knows only booleans.
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: cancelAll ? "all" as unknown as boolean : true, noiseSuppression: true, autoGainControl: false } });
+    await worklet;
+    const opened = stream;
+    const source = context.createMediaStreamSource(opened);
     const node = new AudioWorkletNode(context, "mic-frames", { numberOfInputs: 1, numberOfOutputs: 0 });
     source.connect(node);
-    await context.resume();
-    const vad = await Vad.load().catch(() => null);
+    // A phone may leave this waiting for ever: then it is a failure, not an endless spinner.
+    if (context.state !== "running") await Promise.race([context.resume(), after(START_MS).then(() => { throw new DOMException("The sound did not start", "InvalidStateError"); })]);
+
+    let vad: Scorer | null = null;
+    let loaded = false;
     const segmenter = new Segmenter(onSegment, hangover);
     const queue: Float32Array[] = [];
     let busy = false;
@@ -136,21 +213,30 @@ export async function listen(onSegment: (frames: Float32Array[]) => void, onLeve
     const pump = async () => {
       busy = true;
       try {
-        while (queue.length && !stopped) {
+        for (let done = 1; queue.length && !stopped; done += 1) {
           // Far behind (the tab slept): drop the oldest so the model catches up.
-          if (queue.length > 300) queue.splice(0, queue.length - 300);
+          if (queue.length > HELD) queue.splice(0, queue.length - HELD);
           const frame = queue.shift()!;
-          let sum = 0;
-          for (const value of frame) sum += value * value;
-          const loudness = Math.sqrt(sum / frame.length);
-          const score = vad ? await vad.probability(frame).catch(() => 0) : loudness > 0.02 ? 1 : 0;
+          const loudness = loudnessOf(frame);
+          const score = vad ? await vad.probability(frame).catch(() => 0) : loudness > LOUD ? 1 : 0;
           if (stopped || muted) break;
           segmenter.push(frame, score);
           onLevel(segmenter.active, score, loudness);
+          // Working through what was held must not freeze the page. (A hidden page has slow timers and nothing to freeze.)
+          if (done % 32 === 0 && queue.length && typeof document !== "undefined" && !document.hidden) await after(0);
         }
       } finally { busy = false; }
     };
-    node.port.onmessage = (event) => { if (muted) return; queue.push(event.data as Float32Array); if (!busy) void pump(); };
+    /** What the model has not scored yet, taken by loudness: the person is done speaking and will not wait for it. */
+    const settle = () => { for (const frame of queue.splice(0)) segmenter.push(frame, loudnessOf(frame) > HELD_LOUD ? 1 : 0); };
+    node.port.onmessage = (event) => {
+      if (muted) return;
+      const frame = event.data as Float32Array;
+      queue.push(frame);
+      if (loaded) { if (!busy) void pump(); return; }
+      if (queue.length > HELD) queue.shift();
+      onLevel(false, 0, loudnessOf(frame));
+    };
     const mute = (next: boolean) => {
       if (next === muted || stopped) return;
       muted = next;
@@ -159,20 +245,48 @@ export async function listen(onSegment: (frames: Float32Array[]) => void, onLeve
       segmenter.drop();
       onLevel(false, 0, 0);
     };
+    const track = opened.getAudioTracks()[0];
+    let lost: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       if (stopped) return;
       stopped = true;
+      clearTimeout(lost);
       node.port.onmessage = null;
+      settle();
       segmenter.finish();
       node.disconnect();
       source.disconnect();
-      stream.getTracks().forEach((track) => track.stop());
+      opened.getTracks().forEach((one) => one.stop());
       void context.close().catch(() => undefined);
     };
-    stream.getAudioTracks()[0]?.addEventListener("ended", stop);
-    return { stop, flush: () => { if (!stopped) segmenter.finish(); }, mute, usingModel: vad !== null };
+    const end = () => {
+      if (stopped) return;
+      stop();
+      onEnd?.();
+    };
+    // A call or another app silences the microphone without ending it. Given back soon, listening goes on by itself.
+    const deaf = () => !!track?.muted || context.state !== "running";
+    const check = () => {
+      clearTimeout(lost);
+      if (stopped || !deaf()) return;
+      void context.resume().catch(() => {});
+      lost = setTimeout(() => { if (deaf()) end(); }, LOST_MS);
+    };
+    track?.addEventListener("ended", end);
+    track?.addEventListener("mute", check);
+    track?.addEventListener("unmute", check);
+    context.addEventListener("statechange", check);
+
+    // Last, so starting the model never holds up the microphone. Too slow or broken: the volume gate stands in.
+    void Promise.race([load().catch(() => null), after(LOAD_MS).then(() => null)]).then((found) => {
+      vad = found;
+      loaded = true;
+      if (queue.length && !busy) void pump();
+    });
+    return { stop, flush: () => { if (stopped) return; settle(); segmenter.finish(); }, mute };
   } catch (failure) {
-    stream.getTracks().forEach((track) => track.stop());
+    stream?.getTracks().forEach((one) => one.stop());
+    void context.close().catch(() => undefined);
     throw failure;
   }
 }
