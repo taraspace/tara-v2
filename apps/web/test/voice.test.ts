@@ -1,6 +1,40 @@
 import { describe, expect, test } from "bun:test";
 
-import { cannot, isEcho, remember, runs, spoken, stretches } from "../lib/voice/speak";
+import { allowSound, cannot, isEcho, play, remember, runs, spoken, stretches } from "../lib/voice/speak";
+
+describe("sound on a phone", () => {
+  test("a player started in a tap reads later; without one the person is told what to press", async () => {
+    let tapping = false;
+    let made = 0;
+    /** As a phone does it: a player may play once it has been started inside a tap. */
+    class Phone {
+      src = "";
+      onended: (() => void) | null = null;
+      trusted = false;
+      constructor() { made += 1; }
+      pause() {}
+      async play() {
+        this.trusted ||= tapping;
+        if (!this.trusted) throw new DOMException("denied", "NotAllowedError");
+        setTimeout(() => this.onended?.(), 0);
+      }
+    }
+    const before = Object.getOwnPropertyDescriptor(globalThis, "Audio");
+    Object.defineProperty(globalThis, "Audio", { value: Phone, configurable: true });
+    try {
+      const refused = await play(new Blob(["a"]), 1).then(() => null, (problem: Error) => problem.message);
+      expect(refused).toContain("Press the speaker");
+      tapping = true;
+      allowSound("gemini-tts");
+      tapping = false;
+      await play(new Blob(["a"]), 1);
+      await play(new Blob(["b"]), 1);
+      expect(made).toBe(1);
+    } finally {
+      if (before) Object.defineProperty(globalThis, "Audio", before); else Reflect.deleteProperty(globalThis, "Audio");
+    }
+  });
+});
 
 describe("telling her own voice from the person's", () => {
   test("what she just said is an echo, something else is not", () => {
