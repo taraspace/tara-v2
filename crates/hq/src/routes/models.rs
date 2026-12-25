@@ -2,7 +2,7 @@
 //! within half a minute. Nothing is deleted: a route is turned off.
 use axum::{
     Json,
-    extract::{Extension, State},
+    extract::{Extension, Query, State},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -46,6 +46,37 @@ pub async fn list(State(hq): State<Hq>) -> Result<Json<Value>> {
         })
         .collect();
     Ok(Json(json!({ "routes": routes, "prices": prices })))
+}
+
+#[derive(Deserialize)]
+pub struct HistoryPage {
+    alias: Option<String>,
+    before: Option<i64>,
+}
+
+/// Every price a model has had, newest first, older than `before` when paging. The database writes these rows
+/// itself, so a price changed outside HQ is here too, without a name.
+pub async fn history(State(hq): State<Hq>, Query(page): Query<HistoryPage>) -> Result<Json<Value>> {
+    let entries: Vec<Value> = sqlx::query(
+        "SELECT id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS at, alias, change, before, after, actor_email, reason
+         FROM core.model_price_history WHERE ($1::text IS NULL OR alias = $1) AND ($2::bigint IS NULL OR id < $2)
+         ORDER BY id DESC LIMIT 100",
+    )
+    .bind(&page.alias)
+    .bind(page.before)
+    .fetch_all(&hq.db)
+    .await?
+    .iter()
+    .map(|r| {
+        json!({
+            "id": r.get::<i64, _>("id"), "at": r.get::<String, _>("at"), "alias": r.get::<String, _>("alias"),
+            "change": r.get::<String, _>("change"), "before": r.get::<Option<Value>, _>("before"),
+            "after": r.get::<Option<Value>, _>("after"), "actor": r.get::<Option<String>, _>("actor_email"),
+            "reason": r.get::<Option<String>, _>("reason"),
+        })
+    })
+    .collect();
+    Ok(Json(json!({ "entries": entries })))
 }
 
 #[derive(Deserialize)]
@@ -158,6 +189,12 @@ pub async fn set_price(
                 "request_units": r.get::<Option<i64>, _>("request_units"),
             })
         });
+    // The price history is written by a trigger, which reads who and why from here; both end with the transaction.
+    sqlx::query("SELECT set_config('tara.price_actor', $1, true), set_config('tara.price_reason', $2, true)")
+        .bind(&by.email)
+        .bind(reason)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(
         "INSERT INTO core.model_price (alias, input_usd_per_million, output_usd_per_million, request_units)
          VALUES ($1, $2, $3, $4)

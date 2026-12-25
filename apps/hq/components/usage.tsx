@@ -47,8 +47,8 @@ export function Usage() {
       </div>
       {data.credit ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Stat label="Paid credit added" value={dollars(data.credit.added)} note="Purchases, grants and refunds" />
-          <Stat label="Paid credit spent" value={dollars(data.credit.spent)} note="Models, sandboxes, servers and the rest" />
+          <Stat label="Paid credit added" value={dollars(data.credit.added)} note="Bought, granted or redeemed; not refunds" />
+          <Stat label="Paid credit spent" value={dollars(data.credit.spent)} note="What people were really charged, after refunds" />
         </div>
       ) : null}
       <Panel title="By day">
