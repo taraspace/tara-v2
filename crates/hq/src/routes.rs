@@ -67,6 +67,8 @@ pub const ROUTES: &[Access] = &[
     // Its credit part needs the money log too, and names need accounts; see `usage`.
     see("/hq/usage", Permission::SeeTraffic),
     see("/hq/models", Permission::SeeTraffic),
+    // Names who changed a price, so it needs the money log.
+    see("/hq/models/history", Permission::SeeMoneyLog),
     see("/hq/gather", Permission::SeeTraffic),
     see("/hq/cloud", Permission::SeeTraffic),
     // Proposes meetings to members now.
@@ -113,6 +115,7 @@ fn handler(access: &Access) -> MethodRouter<Hq> {
         ("GET", "/hq/traffic") => get(traffic::traffic),
         ("GET", "/hq/usage") => get(usage::usage),
         ("GET", "/hq/models") => get(models::list),
+        ("GET", "/hq/models/history") => get(models::history),
         ("GET", "/hq/gather") => get(gather::view),
         ("GET", "/hq/cloud") => get(cloud::view),
         ("POST", "/hq/gather/round") => post(gather::run_round),

@@ -5,8 +5,10 @@ import { useState } from "react";
 import { ChangeDialog } from "@/components/change-dialog";
 import { Loading } from "@/components/loading";
 import { useMe } from "@/components/me";
+import { PriceHistory } from "@/components/price-history";
 import { Badge, Button, Field, Input, Panel, Table } from "@/components/ui";
 import { hq, type ModelRoute, type ModelSettings } from "@/lib/api";
+import { price as pays } from "@/lib/format";
 import { useLoad } from "@/lib/use-load";
 
 /** Chats, embeddings and speech are priced by size; the rest per request. */
@@ -81,6 +83,8 @@ export function Models() {
   const { data, error, reload } = useLoad<ModelSettings>("/models");
   const [route, setRoute] = useState<ModelRoute>();
   const [price, setPrice] = useState<Priced>();
+  const [history, setHistory] = useState<string>();
+  const [changes, setChanges] = useState(0);
   if (!data) return <Loading error={error} retry={reload} />;
 
   const priced: Priced[] = [...new Map(data.routes.map((item) => [item.alias, item.kind]))].map(([alias, kind]) => ({
@@ -88,14 +92,10 @@ export function Models() {
     kind,
     price: data.prices.find((item) => item.alias === alias),
   }));
-  const said = ({ kind, price: set }: Priced) => {
-    if (!set) return <Badge tone="warn">Not priced, not offered</Badge>;
-    if (bySize(kind)) return `$${set.input_usd_per_million} in, $${set.output_usd_per_million} out, per million`;
-    return `$${((set.request_units ?? 0) / 1000).toFixed(3)} per request`;
-  };
   const saved = () => {
     setRoute(undefined);
     setPrice(undefined);
+    setChanges((n) => n + 1);
     reload();
   };
 
@@ -108,8 +108,13 @@ export function Models() {
             <tr key={model.alias}>
               <td className="font-mono">{model.alias}</td>
               <td>{model.kind}</td>
-              <td>{said(model)}</td>
-              <td className="text-right">
+              <td>{model.price ? pays(model.price) : <Badge tone="warn">Not priced, not offered</Badge>}</td>
+              <td className="space-x-2 text-right whitespace-nowrap">
+                {me.can("audit.money") && (
+                  <Button variant="outline" size="sm" onClick={() => setHistory(model.alias)}>
+                    History
+                  </Button>
+                )}
                 {me.owner && (
                   <Button variant="outline" size="sm" onClick={() => setPrice(model)}>
                     Change
@@ -120,6 +125,7 @@ export function Models() {
           ))}
         </Table>
       </Panel>
+      {me.can("audit.money") && <PriceHistory key={`${history ?? ""} ${changes}`} alias={history} onAll={() => setHistory(undefined)} />}
       <Panel title="Routes">
         <Table head={["Model", "Provider", "Upstream model", "Priority", "State", ""]} rows={data.routes.length} empty="No routes yet.">
           {data.routes.map((item) => (

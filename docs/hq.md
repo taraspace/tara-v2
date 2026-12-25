@@ -123,8 +123,8 @@ Request events move from memory into Postgres, so numbers survive a restart and 
 | Accounts, one account | akmrouter accounts, TaraSpace users |
 | Money: purchases, grants, vouchers | akmrouter purchases, TaraSpace economy |
 | Distributor approvals: applications, discounts, stock purchases | **done** (`/hq/distributors`, its own switch; audit category `money`) |
-| Models and routes, off switches | akmrouter models and settings. Routes on/off, priority and prices are **done** (Models, owners only) |
-| Usage: model requests, tokens and cost by day, model and person; paid credit added and spent by kind | **done** (`/hq/usage`, traffic; credit with the money log, names with accounts) |
+| Models and routes, off switches | akmrouter models and settings. Routes on/off, priority and prices are **done** (Models, owners only). Every price a model has had is in `core.model_price_history`, written by a database trigger and read at `/hq/models/history` (money log); it begins with that release, and a change made outside HQ has no name |
+| Usage: model requests, tokens and cost by day, model and person; paid credit added and spent by kind | **done** (`/hq/usage`, traffic; credit with the money log, names with accounts). Added is new credit only; spent is what was charged after holds and refunds, without work still running; gifts to teams are neither |
 | Announcements to every member | **done** (`/hq/announcements`, its own switch; a bar above the chat on the main site, closed per browser; ended, never deleted; audit category `content`) |
 | Cloud: sandboxes, servers, storage, databases, CI runners and Code projects; live and working counts, who holds them, 14 days of making, and what has gone off (stuck, past its end, unbilled) | **done** (`/hq/cloud`, traffic switch; read-only; counts come from our own tables, not the providers, so a machine the provider holds that we do not list is not seen) |
 | Moderation: reported and hidden reviews and projects; hide, restore, keep and clear reports | **done** (`/hq/moderation`; a restore or a clear starts the report count again; audit category `content`) |

@@ -14,6 +14,15 @@ use crate::{
     access::{Permission, Staff},
 };
 
+/// Paid credit that moved for work finished in the window, one row per ledger entry. A hold and what came back of it
+/// belong to one operation, so they sum to what was really charged; work still running is left out. `fresh` is
+/// credit that is new to people: bought, granted or redeemed, less what a promotion took back. A refund paid as a grant
+/// is spending undone, not new credit, and a gift to a team only moves credit, so it is neither.
+const MOVED: &str = "SELECT l.account_id, l.delta,
+        (o.status = 'granted' AND right(o.kind, 7) <> '_refund' AND o.kind <> 'recs') OR o.kind = 'promotion_end' AS fresh
+    FROM core.operation o JOIN core.ledger l ON l.operation_id = o.id
+    WHERE l.pool = 'paid' AND o.status <> 'held' AND o.kind <> 'team_gift' AND o.created_at > now() - make_interval(days => $1)";
+
 #[derive(Deserialize)]
 pub struct Window {
     days: Option<i32>,
@@ -128,22 +137,22 @@ pub async fn usage(State(hq): State<Hq>, Extension(staff): Extension<Staff>, Que
         .bind(days)
         .fetch_all(&hq.db)
         .await?;
-        let ledger = sqlx::query(
-            "SELECT coalesce(sum(delta) FILTER (WHERE delta > 0), 0)::bigint AS added,
-                    coalesce(-sum(delta) FILTER (WHERE delta < 0), 0)::bigint AS spent
-             FROM core.ledger WHERE pool = 'paid' AND created_at > now() - make_interval(days => $1)",
-        )
+        let ledger = sqlx::query(&format!(
+            "SELECT coalesce(sum(delta) FILTER (WHERE fresh), 0)::bigint AS added,
+                    coalesce(-sum(delta) FILTER (WHERE NOT fresh), 0)::bigint AS spent
+             FROM ({MOVED}) moved"
+        ))
         .bind(days)
         .fetch_one(&hq.db)
         .await?;
-        let spenders = sqlx::query(
-            "SELECT l.account_id::text AS id, u.name, u.email, -sum(l.delta)::bigint AS spent,
+        let spenders = sqlx::query(&format!(
+            "SELECT m.account_id::text AS id, u.name, u.email, -sum(m.delta)::bigint AS spent,
                     coalesce(w.paid, 0)::bigint AS balance
-             FROM core.ledger l LEFT JOIN public.\"user\" u ON u.id = l.account_id
-             LEFT JOIN core.wallet w ON w.account_id = l.account_id
-             WHERE l.pool = 'paid' AND l.delta < 0 AND l.created_at > now() - make_interval(days => $1)
-             GROUP BY 1, 2, 3, w.paid ORDER BY spent DESC LIMIT 25",
-        )
+             FROM ({MOVED}) m LEFT JOIN public.\"user\" u ON u.id = m.account_id
+             LEFT JOIN core.wallet w ON w.account_id = m.account_id
+             WHERE NOT m.fresh
+             GROUP BY 1, 2, 3, w.paid HAVING sum(m.delta) < 0 ORDER BY spent DESC LIMIT 25"
+        ))
         .bind(days)
         .fetch_all(&hq.db)
         .await?;
