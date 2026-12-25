@@ -1,6 +1,7 @@
 import { createTaraApps } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
+import { teamsClient } from "@/lib/teams/client";
 
 /** Fellows is a core app (`crates/fellows`): the sidebar runs its actions. */
 const apps = createTaraApps({
@@ -10,7 +11,7 @@ const apps = createTaraApps({
 
 export type FellowTaskSession = { id: string; title: string; turnId?: string | null; status?: string | null; run?: number | null; runAt?: string | null; finishedAt?: string | null; summary?: string | null };
 export type TaskSessionMode = "fresh" | "continuous";
-export type FellowTask = { id: string; chatId?: string | null; brief: string; schedule: unknown; sessionMode?: TaskSessionMode; enabled: boolean; pausedReason: string | null; nextRunAt: string | null; runs: number; lastRunAt?: string | null; sessions?: FellowTaskSession[]; sessionCount?: number };
+export type FellowTask = { id: string; chatId?: string | null; brief: string; schedule: unknown; sessionMode?: TaskSessionMode; mayAct?: boolean; enabled: boolean; pausedReason: string | null; nextRunAt: string | null; runs: number; lastRunAt?: string | null; sessions?: FellowTaskSession[]; sessionCount?: number };
 
 /** How a task uses sessions: fresh keeps context small; continuous keeps one session for ongoing history. */
 export const SESSION_MODES: readonly { value: TaskSessionMode; label: string; hint: string }[] = [
@@ -22,24 +23,61 @@ export type Fellow = { id: string; name: string; brief: string; icon: string; mo
 
 /** What the create form offers; the core takes any schedule, this is the short way. */
 export const EVERY = [
-  { label: "Every 5 minutes", rule: { kind: "every", seconds: 300 } },
-  { label: "Every hour", rule: { kind: "every", seconds: 3600 } },
-  { label: "Every day at 9:00", rule: { kind: "cron", pattern: "0 9 * * *" } },
-  { label: "Weekdays at 9:00", rule: { kind: "cron", pattern: "0 9 * * 1-5" } },
+  { label: "Every 5 minutes", minutes: 5, rule: { kind: "every", seconds: 300 } },
+  { label: "Every 15 minutes", minutes: 15, rule: { kind: "every", seconds: 900 } },
+  { label: "Every hour", minutes: 60, rule: { kind: "every", seconds: 3600 } },
+  { label: "Every day at 9:00", minutes: 1440, rule: { kind: "cron", pattern: "0 9 * * *" } },
+  { label: "Weekdays at 9:00", minutes: 1440, rule: { kind: "cron", pattern: "0 9 * * 1-5" } },
 ] as const;
+type Rule = (typeof EVERY)[number]["rule"];
 
-export const fellowsClient = {
-  list: async () => ((await apps.run("fellows", "list", {})).result as { fellows: Fellow[] }).fellows,
-  /** Pressing the button is the person's yes. A fellow may start with no task; it gets more later, each on its own schedule. */
-  create: async (name: string, brief: string, icon: string, task: { brief: string; rule: (typeof EVERY)[number]["rule"]; sessionMode?: TaskSessionMode } | null, tz: string) =>
-    (await apps.run("fellows", "create", { name, brief, icon, tasks: task ? [{ brief: task.brief, schedule: { rule: task.rule, tz }, sessionMode: task.sessionMode ?? "fresh" }] : [] }, { yes: true })).result as Fellow,
-  update: async (fellowId: string, changes: { name?: string; brief?: string; icon?: string; maxPerDay?: number }) =>
-    (await apps.run("fellows", "update", { fellowId, ...changes })).result as Fellow,
-  pause: async (fellowId: string) => { await apps.run("fellows", "pause", { fellowId }); },
-  resume: async (fellowId: string) => { await apps.run("fellows", "resume", { fellowId }); },
-  /** Pressing Retire and confirming is the person's yes. The fellow leaves the active list; its channel and Brain record stay. */
-  remove: async (fellowId: string) => { await apps.run("fellows", "delete", { fellowId }, { yes: true }); },
-  addTask: async (fellowId: string, brief: string, rule: (typeof EVERY)[number]["rule"], tz: string, sessionMode: TaskSessionMode = "fresh") =>
-    (await apps.run("fellows", "add_task", { fellowId, task: { brief, schedule: { rule, tz }, sessionMode } }, { yes: true })).result as FellowTask,
-  stopTask: async (taskId: string) => { await apps.run("fellows", "stop_task", { taskId }); },
+/** Another member's Fellow, as the owner and admins see it: that it is there, never what it was told. */
+export type OtherFellow = { id: string; name: string; icon: string; enabled: boolean; pausedReason: string | null; maker: string; left: boolean };
+/** A person's Fellows, in Personal or in one team. */
+export type Fellows = {
+  fellows: Fellow[];
+  /** The team's one shared Fellow. */
+  shared: Fellow | null;
+  others: OtherFellow[];
+  /** False while the team has Fellows turned off. */
+  on: boolean;
+  /** How many of their own the person may have here; null is not counted on the screen. */
+  each: number | null;
+  /** A task runs at most once in this many minutes. */
+  every: number;
+  /** May change the shared one and pause others'. */
+  lead: boolean;
 };
+
+type Run = (action: string, input: Record<string, unknown>, yes?: boolean) => Promise<unknown>;
+
+/** Pressing a button is the person's yes. */
+function client(read: () => Promise<Fellows>, run: Run) {
+  return {
+    list: read,
+    /** A fellow may start with no task; it gets more later, each on its own schedule. */
+    create: async (fellow: { name: string; brief: string; icon: string; shared?: boolean }, task: { brief: string; rule: Rule; sessionMode?: TaskSessionMode; mayAct?: boolean } | null, tz: string) =>
+      (await run("create", { ...fellow, tasks: task ? [{ brief: task.brief, schedule: { rule: task.rule, tz }, sessionMode: task.sessionMode ?? "fresh", ...(task.mayAct ? { mayAct: true } : {}) }] : [] }, true)) as Fellow,
+    update: async (fellowId: string, changes: { name?: string; brief?: string; icon?: string; maxPerDay?: number }) =>
+      (await run("update", { fellowId, ...changes })) as Fellow,
+    pause: async (fellowId: string) => { await run("pause", { fellowId }); },
+    resume: async (fellowId: string) => { await run("resume", { fellowId }); },
+    /** The fellow leaves the active list; its channel and Brain record stay. */
+    remove: async (fellowId: string) => { await run("delete", { fellowId }, true); },
+    addTask: async (fellowId: string, brief: string, rule: Rule, tz: string, sessionMode: TaskSessionMode = "fresh", mayAct = false) =>
+      (await run("add_task", { fellowId, task: { brief, schedule: { rule, tz }, sessionMode, ...(mayAct ? { mayAct: true } : {}) } }, true)) as FellowTask,
+    stopTask: async (taskId: string) => { await run("stop_task", { taskId }); },
+    /** In a team: the shared Fellow takes over the tasks of one whose maker left. */
+    adopt: async (fellowId: string) => { await run("adopt", { fellowId }); },
+  };
+}
+
+export type FellowsClient = ReturnType<typeof client>;
+
+const personal = client(
+  async () => ({ ...((await apps.run("fellows", "list", {})).result as { fellows: Fellow[] }), shared: null, others: [], on: true, each: null, every: 0, lead: true }),
+  async (action, input, yes) => (await apps.run("fellows", action, input, yes ? { yes: true } : undefined)).result,
+);
+
+/** The person's own Fellows, or those of a team they are in. */
+export const fellowsClient = (team?: string): FellowsClient => (team ? client(() => teamsClient.fellows<Fellows>(team), (action, input) => teamsClient.fellow(team, action, input)) : personal);

@@ -18,6 +18,7 @@ pub mod observe;
 pub mod public_audit;
 pub mod public_reviews;
 pub mod stream_routes;
+mod team_tools;
 pub mod tools;
 pub mod video_app;
 
@@ -78,6 +79,15 @@ pub fn full_router(
         auth: account.auth.clone(),
     });
     let polar = tara_polar::router(tara_polar::Polar::new(account.db.clone(), account.auth.clone(), web_origin.clone()));
+    let teams = tara_teams::Teams {
+        db: account.db.clone(),
+        auth: account.auth.clone(),
+        realtime: services.live.clone(),
+        notes: services.notes.clone(),
+        people: services.people.clone(),
+        open: tara_teams::Open::from_env(),
+    };
+    let teams = tara_fellows::team_router(teams.clone(), services.fellows.clone()).merge(tara_teams::router(teams));
     let actions = apps::router(app.clone(), account.auth.clone(), services.clone());
     let factory_routes = factory_routes::router(services.factory.clone());
     let agents = mcp::router(app.clone(), account.auth.clone(), services.clone(), web_origin);
@@ -107,6 +117,7 @@ pub fn full_router(
     layered(
         tool_routes(app)
             .merge(actions)
+            .merge(teams)
             .merge(factory_routes)
             .merge(meet)
             .merge(public_reviews)

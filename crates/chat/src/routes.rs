@@ -15,6 +15,7 @@ use axum::{
 use futures_util::stream;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tara_auth::{User, Via};
 use tara_db::{Error, Result, bad};
 use tokio::{
     sync::{broadcast, watch},
@@ -26,6 +27,8 @@ use crate::{Chat, live, profile, store, style};
 
 /// A watcher reconnects after this, which also checks their session again.
 const STREAM_FOR: Duration = Duration::from_secs(600);
+/// How often a team session's stream asks again whether the watcher may still see it.
+const TEAM_RECHECK: Duration = Duration::from_secs(1);
 
 pub fn router(chat: Chat) -> Router {
     Router::new()
@@ -54,18 +57,61 @@ pub fn router(chat: Chat) -> Router {
 struct Search {
     #[serde(default)]
     q: String,
+    /// The person's sessions in this team, in place of their own chats.
+    team: Option<Uuid>,
+}
+
+/// Team sessions are for signed-in people teams are open to; to anyone else they are not there.
+async fn team_door(chat: &Chat, user: &User, team: Option<Uuid>) -> Result<()> {
+    if team.is_some() && (user.via == Via::Key || !chat.teams.allows(&chat.db, user.id).await?) {
+        return Err(Error(StatusCode::NOT_FOUND, "No such session".into()));
+    }
+    Ok(())
+}
+
+/// Who is calling about this chat. Whether it is theirs, the query that follows says.
+async fn chat_caller(chat: &Chat, headers: &HeaderMap, id: Uuid) -> Result<User> {
+    let user = chat.auth.control_caller(headers).await?;
+    team_door(chat, &user, store::team_of_chat(&chat.db, id).await?).await?;
+    Ok(user)
+}
+
+/// The same for a turn.
+async fn turn_caller(chat: &Chat, headers: &HeaderMap, turn: Uuid) -> Result<User> {
+    let user = chat.auth.control_caller(headers).await?;
+    team_door(chat, &user, store::team_of_turn(&chat.db, turn).await?).await?;
+    Ok(user)
+}
+
+/// Tells the team's screens its sessions changed, when this chat is a team's.
+async fn ping_sessions(chat: &Chat, team: Option<Uuid>) {
+    if let Some(team) = team {
+        tara_teams::ping(&chat.db, &chat.realtime, team, "sessions").await;
+    }
 }
 
 async fn list(State(chat): State<Chat>, headers: HeaderMap, Query(search): Query<Search>) -> Result<Json<Value>> {
     let user = chat.auth.control_caller(&headers).await?;
-    Ok(Json(json!({ "chats": store::list(&chat.db, user.id, &search.q).await? })))
+    team_door(&chat, &user, search.team).await?;
+    if let Some(team) = search.team {
+        tara_teams::place(&chat.db, team, user.id).await?;
+    }
+    Ok(Json(json!({ "chats": store::list(&chat.db, user.id, search.team, &search.q).await? })))
 }
 
 async fn read(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
     let user = chat.auth.control_caller(&headers).await?;
-    Ok(Json(
-        store::read(&chat.db, user.id, id, |name, arguments, result| chat.tools.show(name, arguments, result)).await?,
-    ))
+    let team = store::team_of_chat(&chat.db, id).await?;
+    team_door(&chat, &user, team).await?;
+    let place = match team {
+        Some(team) => Some(tara_teams::place(&chat.db, team, user.id).await?),
+        None => None,
+    };
+    let show = |name: &str, arguments: &Value, result: &Value| match &place {
+        Some(place) => chat.tools.show_in(place, name, arguments, result),
+        None => chat.tools.show(name, arguments, result),
+    };
+    Ok(Json(store::read(&chat.db, user.id, id, show).await?))
 }
 
 #[derive(Deserialize)]
@@ -75,7 +121,7 @@ struct ContextQuery {
 
 /// What the chat's next model call will carry, for the Context panel (`report.rs`).
 async fn read_context(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Query(query): Query<ContextQuery>) -> Result<Json<Value>> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     Ok(Json(crate::report::chat_context(&chat, user.id, id, query.model.as_deref()).await?))
 }
 
@@ -86,19 +132,20 @@ struct HistoryQuery {
 
 /// The context over time: one point per model step, with compaction events (`report.rs`).
 async fn read_context_history(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Query(query): Query<HistoryQuery>) -> Result<Json<Value>> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     Ok(Json(crate::report::chat_context_history(&chat, user.id, id, query.limit).await?))
 }
 
-/// "Compact now": summarise older turns into the chat digest at once (one model call, on the person's credit).
+/// "Compact now": summarise older turns into the chat digest at once (one model call, on the person's credit, or
+/// the team's in a team session).
 async fn compact(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     Ok(Json(crate::report::compact_chat(&chat, &user, id).await?))
 }
 
 /// "Continue in a new chat": a fresh session carrying the current chat summary.
 async fn continue_chat(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     Ok(Json(crate::report::continue_chat(&chat, user.id, id).await?))
 }
 
@@ -109,7 +156,7 @@ struct PinInput {
 
 /// Keeps a turn verbatim in the context, or releases it back to auto-summary.
 async fn pin(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<PinInput>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = turn_caller(&chat, &headers, id).await?;
     store::set_pinned(&chat.db, user.id, id, input.pinned).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -120,14 +167,16 @@ struct Rename {
 }
 
 async fn rename(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<Rename>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     store::rename(&chat.db, user.id, id, &input.title).await?;
+    ping_sessions(&chat, store::team_of_chat(&chat.db, id).await?).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn archive(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     store::archive(&chat.db, user.id, id).await?;
+    ping_sessions(&chat, store::team_of_chat(&chat.db, id).await?).await;
     tracing::info!(chat = %id, account = %user.id, "chat archived");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -161,12 +210,12 @@ async fn save_approvals(State(chat): State<Chat>, headers: HeaderMap, Json(input
 }
 
 async fn orbit(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     Ok(Json(json!({ "orbit": store::orbit(&chat.db, user.id, id).await? })))
 }
 
 async fn save_orbit(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Json(view): Json<Value>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = chat_caller(&chat, &headers, id).await?;
     store::save_orbit(&chat.db, user.id, id, &view).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -190,6 +239,8 @@ struct NewMessage {
     /// Genius Mode, opt in: helpers work under contracts the core enforces. Left out, the reply is made as before.
     #[serde(default)]
     genius: bool,
+    /// Start this chat in a team. A chat that is already there stays where it is.
+    team: Option<Uuid>,
 }
 
 /// One attached image: where it is stored, and what the model is shown.
@@ -225,6 +276,34 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
         }
     });
     let device = input.device.as_ref().map(crate::device::checked).transpose().map_err(bad)?;
+    let existing: Option<(Option<Uuid>, bool, String)> =
+        sqlx::query_as("SELECT t.id, c.member_id IS NULL, c.kind FROM core.chat c LEFT JOIN core.team t ON t.id = c.account_id WHERE c.id = $1")
+            .bind(id)
+            .fetch_optional(&chat.db)
+            .await?;
+    let (team, shared, kind) = existing.unwrap_or((input.team, false, "session".into()));
+    if let Some(team) = team {
+        if user.via == Via::Key {
+            return Err(Error(StatusCode::FORBIDDEN, "Sign in to work in a team; API keys cannot".into()));
+        }
+        team_door(&chat, &user, Some(team)).await?;
+        let place = tara_teams::place(&chat.db, team, user.id).await?;
+        if !place.controls.allows_model(&input.model) {
+            return Err(Error(StatusCode::FORBIDDEN, crate::worker::MODEL_OFF.into()));
+        }
+        if device.is_some() {
+            return Err(bad("Tools on your computer cannot be used in a team"));
+        }
+        if kind != "session" && !place.controls.fellows {
+            return Err(Error(StatusCode::FORBIDDEN, "Fellows are turned off in this team".into()));
+        }
+        if shared && kind == "fellow_task" && place.need(tara_teams::Act::Control).is_err() {
+            return Err(Error(
+                StatusCode::FORBIDDEN,
+                "Only the owner or an admin writes in a task. Write in the Fellow's channel.".into(),
+            ));
+        }
+    }
     // While the message is saved and picked up, the connection to the model's provider is opened.
     chat.gateway.warm(&input.model);
     let sent = store::Sent {
@@ -245,28 +324,30 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
         fellow_task: None,
         fellow_session: None,
     };
-    store::send(&chat.db, user.id, id, input.id, &sent).await?;
+    store::send_in(&chat.db, user.id, team, id, input.id, &sent).await?;
     chat.wake.notify_one();
+    ping_sessions(&chat, team).await;
     tracing::info!(turn = %input.id, account = %user.id, "message queued");
     Ok((StatusCode::ACCEPTED, Json(json!({ "turn": input.id }))))
 }
 
 async fn stop(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = turn_caller(&chat, &headers, id).await?;
     store::stop(&chat.db, user.id, id).await?;
+    ping_sessions(&chat, store::team_of_turn(&chat.db, id).await?).await;
     tracing::info!(turn = %id, account = %user.id, "stop asked");
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// The whole of one tool call, where a chat and its events carry only the start of a long one.
 async fn call(State(chat): State<Chat>, headers: HeaderMap, Path((turn, call)): Path<(Uuid, String)>) -> Result<Json<Value>> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = turn_caller(&chat, &headers, turn).await?;
     Ok(Json(store::call(&chat.db, user.id, turn, &call).await?))
 }
 
 /// The person's answer to a question or an approval.
 async fn reply(State(chat): State<Chat>, headers: HeaderMap, Path((turn, call)): Path<(Uuid, String)>, Json(input): Json<store::Reply>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = turn_caller(&chat, &headers, turn).await?;
     let by_key = user.via == tara_auth::Via::Key;
     let kind = store::answer(&chat.db, user.id, turn, &call, &input, by_key).await?;
     chat.wake.notify_one();
@@ -288,6 +369,8 @@ struct Watch {
     chat: Chat,
     account: Uuid,
     turn: Uuid,
+    /// A team session's stream checks access as it goes: the member may be removed while it runs.
+    team: bool,
     after: String,
     ready: VecDeque<(String, String)>,
     checked: Instant,
@@ -382,8 +465,9 @@ impl Drop for Watch {
 /// The reply as it is made: `reasoning`, `text`, `tool`, `agents`, `step` (drop unsaved text), `saved` (read the chat again),
 /// `asks` (the person is asked something) and `end`. A subagent has its own events under its own id.
 async fn events(State(chat): State<Chat>, headers: HeaderMap, Path(turn): Path<Uuid>, Query(query): Query<After>) -> Result<impl IntoResponse> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = turn_caller(&chat, &headers, turn).await?;
     store::status(&chat.db, user.id, turn).await?;
+    let team = store::team_of_turn(&chat.db, turn).await?.is_some();
     let after = query.after.unwrap_or_else(|| "0".into());
     if !cursor(&after) {
         return Err(Error(StatusCode::BAD_REQUEST, "Not an event id".into()));
@@ -396,6 +480,7 @@ async fn events(State(chat): State<Chat>, headers: HeaderMap, Path(turn): Path<U
         chat,
         account: user.id,
         turn,
+        team,
         seen: Seen::new(after != "0"),
         after,
         ready: VecDeque::new(),
@@ -459,6 +544,14 @@ async fn next(mut w: Watch) -> Option<(std::result::Result<Event, Infallible>, W
         w.checked = Instant::now();
     }
     loop {
+        // Personal streams read nothing while pieces flow; a team's asks once a second whether it is still theirs.
+        if w.team && w.checked.elapsed() >= TEAM_RECHECK {
+            if store::status(&w.chat.db, w.account, w.turn).await.is_err() {
+                w.seen.ended = "access";
+                return None;
+            }
+            w.checked = Instant::now();
+        }
         if let Some((id, data)) = w.ready.pop_front() {
             let kind = kind(&data);
             w.seen.count(&id, &kind);
@@ -483,7 +576,11 @@ async fn next(mut w: Watch) -> Option<(std::result::Result<Event, Infallible>, W
         // Push path: the copy's single tailer forwards Redis entries to this broadcast channel.
         // No per-watcher Redis connection and no polling while streaming.
         // Idle safety (missed push / Redis away / expired log) is on-demand only.
-        let wait = idle_timeout(w.started);
+        let wait = if w.team {
+            idle_timeout(w.started).min(TEAM_RECHECK)
+        } else {
+            idle_timeout(w.started)
+        };
         tokio::select! {
             received = w.live_rx.recv() => match received {
                 Ok((id, data)) => {
@@ -568,7 +665,7 @@ async fn next(mut w: Watch) -> Option<(std::result::Result<Event, Infallible>, W
 
 /// What an app measured while it showed one of the person's own replies. Times and counts only.
 async fn save_profile(State(chat): State<Chat>, headers: HeaderMap, Path(turn): Path<Uuid>, Json(body): Json<Value>) -> Result<StatusCode> {
-    let user = chat.auth.control_caller(&headers).await?;
+    let user = turn_caller(&chat, &headers, turn).await?;
     profile::save_client(&chat.db, user.id, turn, body).await?;
     Ok(StatusCode::NO_CONTENT)
 }

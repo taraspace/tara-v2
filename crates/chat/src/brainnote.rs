@@ -106,6 +106,7 @@ async fn embed(chat: &Chat, user: &User, text: &str) -> Option<Vec<f32>> {
         via: Via::Session,
         key_kind: None,
         key_id: None,
+        actor: user.actor,
         scopes: Vec::new(),
     };
     let response = tara_gateway::embed::embeddings(chat.gateway.clone(), caller, body).await.ok()?;
@@ -138,7 +139,8 @@ pub async fn note(chat: &Chat, chat_id: Uuid, force: bool) -> bool {
 async fn try_note(chat: &Chat, chat_id: Uuid, force: bool) -> Result<bool, String> {
     let db = &chat.db;
     let row = sqlx::query(
-        "SELECT c.account_id, c.title, a.role FROM core.chat c JOIN core.account a ON a.id = c.account_id WHERE c.id = $1 AND c.archived_at IS NULL",
+        "SELECT c.account_id, c.member_id, c.title, c.kind, a.role, a.account_kind FROM core.chat c JOIN core.account a ON a.id = c.account_id
+         WHERE c.id = $1 AND c.archived_at IS NULL",
     )
     .bind(chat_id)
     .fetch_optional(db)
@@ -146,14 +148,29 @@ async fn try_note(chat: &Chat, chat_id: Uuid, force: bool) -> Result<bool, Strin
     .map_err(|e| e.to_string())?
     .ok_or("no such chat")?;
     let account: Uuid = row.get("account_id");
+    // A team's Brain shows a Fellow by its name and what it is for, so its many runs are not written up at a cost.
+    if row.get::<String, _>("account_kind") == "team" && row.get::<String, _>("kind") != "session" {
+        return Ok(false);
+    }
     let current: String = row.get("title");
-    let user = User {
-        id: account,
-        role: row.get("role"),
-        via: Via::Session,
-        key_kind: None,
-        key_id: None,
-        scopes: Vec::new(),
+    // A team session's note is paid by the team, only while its member is in it.
+    let (user, place) = match row.get::<Option<Uuid>, _>("member_id") {
+        Some(member) => match tara_teams::place(db, account, member).await {
+            Ok(place) => (worker::team_payer(account, member), Some(place)),
+            Err(_) => return Ok(false),
+        },
+        None => (
+            User {
+                id: account,
+                role: row.get("role"),
+                via: Via::Session,
+                key_kind: None,
+                key_id: None,
+                actor: None,
+                scopes: Vec::new(),
+            },
+            None,
+        ),
     };
     let finished: i64 = sqlx::query_scalar("SELECT count(*) FROM core.turn WHERE chat_id = $1 AND parent_id IS NULL AND status = 'done'")
         .bind(chat_id)
@@ -184,6 +201,9 @@ async fn try_note(chat: &Chat, chat_id: Uuid, force: bool) -> Result<bool, Strin
             .await
             .map_err(|e| e.to_string())?,
     };
+    if place.is_some_and(|place| !place.controls.allows_model(&model)) {
+        return Ok(false);
+    }
     let request = vec![
         json!({"role": "system", "content": BRIEF}),
         json!({"role": "user", "content": format!("The chat:\n{text}")}),

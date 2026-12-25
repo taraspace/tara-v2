@@ -40,6 +40,10 @@ fn task_schema() -> Value {
                 "type": "string",
                 "enum": ["fresh", "continuous"],
                 "description": "Choose based on the task the person described. 'fresh' (default) gives every run a new session, keeping context small and showing only the last few results for continuity; best for research, news, monitoring and heavy tasks. 'continuous' keeps one task session for all runs; best for short recurring tasks that need ongoing state or exact history."
+            },
+            "mayAct": {
+                "type": "boolean",
+                "description": "True when the task itself is to do things that normally need the person's yes (send, post, change, delete, buy, start a server): nobody is there to ask during a run, so without it those are not done. Their yes to this task covers them. Leave it out for tasks that only look, think or write notes. Not used in a team."
             }
         },
         "required": ["brief", "schedule"],
@@ -134,32 +138,11 @@ impl Fellows {
         Ok(match name {
             "create_fellow" => {
                 let input: Create = parse(arguments)?;
-                let new = New {
-                    name: &input.name,
-                    brief: &input.brief,
-                    icon: input.icon.as_deref(),
-                    tasks: input
-                        .tasks
-                        .iter()
-                        .map(|t| NewTask {
-                            brief: &t.brief,
-                            schedule: t.schedule.clone(),
-                            session_mode: t.session_mode,
-                        })
-                        .collect(),
-                    max_per_day: input.max_per_day,
-                };
-                json!(self.create(account, new, Utc::now()).await?)
+                json!(self.create(account, input.new_fellow(), Utc::now()).await?)
             }
             "update_fellow" => {
                 let input: Update = parse(arguments)?;
-                let changes = Changes {
-                    name: input.name.as_deref(),
-                    brief: input.brief.as_deref(),
-                    icon: input.icon.as_deref(),
-                    max_per_day: input.max_per_day,
-                };
-                json!(self.update(account, input.fellow_id, changes).await?)
+                json!(self.update(account, input.fellow_id, input.changes()).await?)
             }
             "delete_fellow" => {
                 let input: Pick = parse(arguments)?;
@@ -168,12 +151,7 @@ impl Fellows {
             }
             "add_fellow_task" => {
                 let input: Add = parse(arguments)?;
-                let task = NewTask {
-                    brief: &input.task.brief,
-                    schedule: input.task.schedule.clone(),
-                    session_mode: input.task.session_mode,
-                };
-                json!(self.add_task(account, input.fellow_id, task, Utc::now()).await?)
+                json!(self.add_task(account, input.fellow_id, input.task.new_task(), Utc::now()).await?)
             }
             "stop_fellow_task" => json!(self.stop_task(account, parse::<StopTask>(arguments)?.task_id).await?),
             "list_fellows" => {
@@ -187,13 +165,13 @@ impl Fellows {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
     serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Create {
+pub(crate) struct Create {
     name: String,
     brief: String,
     icon: Option<String>,
@@ -207,8 +185,8 @@ struct Create {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Update {
-    fellow_id: Uuid,
+pub(crate) struct Update {
+    pub fellow_id: Uuid,
     name: Option<String>,
     brief: Option<String>,
     icon: Option<String>,
@@ -221,30 +199,66 @@ struct Empty {}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Pick {
-    fellow_id: Uuid,
+pub(crate) struct Pick {
+    pub fellow_id: Uuid,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct TaskInput {
+pub(crate) struct TaskInput {
     brief: String,
-    schedule: Schedule,
+    pub schedule: Schedule,
     #[serde(default)]
     session_mode: SessionMode,
+    #[serde(default)]
+    may_act: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Add {
-    fellow_id: Uuid,
-    task: TaskInput,
+pub(crate) struct Add {
+    pub fellow_id: Uuid,
+    pub task: TaskInput,
+}
+
+impl Create {
+    pub fn new_fellow(&self) -> New<'_> {
+        New {
+            name: &self.name,
+            brief: &self.brief,
+            icon: self.icon.as_deref(),
+            tasks: self.tasks.iter().map(TaskInput::new_task).collect(),
+            max_per_day: self.max_per_day,
+        }
+    }
+}
+
+impl Update {
+    pub fn changes(&self) -> Changes<'_> {
+        Changes {
+            name: self.name.as_deref(),
+            brief: self.brief.as_deref(),
+            icon: self.icon.as_deref(),
+            max_per_day: self.max_per_day,
+        }
+    }
+}
+
+impl TaskInput {
+    pub fn new_task(&self) -> NewTask<'_> {
+        NewTask {
+            brief: &self.brief,
+            schedule: self.schedule.clone(),
+            session_mode: self.session_mode,
+            may_act: self.may_act,
+        }
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct StopTask {
-    task_id: Uuid,
+pub(crate) struct StopTask {
+    pub task_id: Uuid,
 }
 
 #[cfg(test)]

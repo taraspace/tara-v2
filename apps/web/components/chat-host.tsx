@@ -7,10 +7,13 @@ import { chatClient } from "@/lib/chat/client";
 import { pictureSrc } from "@/lib/pictures";
 import { reader, readThen, stopReading, unreadable } from "@/lib/voice/speak";
 import { isWide, usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 
 const host = {
   pictureSrc,
   openPicture: (value: string) => {
+    // The Images app is the person's own, and is put away while they are in a team.
+    if (useTeamStore.getState().place) return;
     const { showPicture, setOpen } = usePanelStore.getState();
     showPicture({ url: pictureSrc(value) });
     setOpen(true, isWide());

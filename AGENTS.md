@@ -118,6 +118,7 @@ everywhere. A new area gets a new file and one line below.
 - `deployments.md`: `crates/deployments`, one-click apps
 - `servers.md`: `crates/cloud`, Lightsail. **Real keys make billed machines: ask first**
 - `people-messages.md`: `crates/people`, `crates/messages`, `crates/realtime`
+- `teams.md`: `crates/teams`, team sessions, credit and shared notes. **Read before any query on `core.chat` or `core.note`**
 - `calendar.md`: `crates/calendar`
 - `platform.md`: `crates/platform`, `run_on_server`
 - `connectors.md`: `crates/connectors`, GitHub and Vercel sign-in

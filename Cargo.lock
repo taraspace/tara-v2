@@ -4067,6 +4067,7 @@ dependencies = [
  "tara-db",
  "tara-gateway",
  "tara-realtime",
+ "tara-teams",
  "tara-wallet",
  "tokio",
  "tower",
@@ -4194,6 +4195,7 @@ dependencies = [
  "tara-streams",
  "tara-swarm",
  "tara-tarafold",
+ "tara-teams",
  "tara-tipitaka",
  "tara-unslop",
  "tara-video",
@@ -4284,16 +4286,24 @@ dependencies = [
 name = "tara-fellows"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "chrono",
  "chrono-tz",
  "croner",
+ "jsonwebtoken",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
+ "tara-auth",
  "tara-chat",
  "tara-db",
+ "tara-notes",
+ "tara-people",
  "tara-realtime",
+ "tara-teams",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]
@@ -4762,6 +4772,28 @@ dependencies = [
  "tara-files",
  "tara-wallet",
  "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "tara-teams"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tara-auth",
+ "tara-db",
+ "tara-notes",
+ "tara-people",
+ "tara-realtime",
+ "tara-wallet",
+ "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]

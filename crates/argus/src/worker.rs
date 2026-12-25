@@ -194,6 +194,7 @@ impl Argus {
             via: tara_auth::Via::Session,
             key_kind: None,
             key_id: None,
+            actor: None,
             scopes: Vec::new(),
         };
         let response = tara_gateway::chat(self.gateway.clone(), user, body)

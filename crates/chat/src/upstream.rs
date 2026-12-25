@@ -10,6 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::Row;
+use tara_auth::User;
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
@@ -33,6 +34,8 @@ pub struct Target {
     pub model: Option<String>,
     /// Tara Gateway: send the service header that lets the built-in key in.
     pub ours: bool,
+    /// The member who caused a call on their team's key.
+    pub actor: Option<Uuid>,
 }
 
 fn client() -> &'static reqwest::Client {
@@ -64,16 +67,19 @@ fn forget(account: Uuid) {
     targets().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&account);
 }
 
-pub async fn target(chat: &Chat, account: Uuid) -> Result<Target> {
+/// Where `payer`'s calls go. A team (`payer.actor` is set) always uses Tara Gateway with its own built-in key,
+/// never anyone's own gateway.
+pub async fn target(chat: &Chat, payer: &User) -> Result<Target> {
+    let (account, actor) = (payer.id, payer.actor);
     if let Some((target, at)) = targets().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&account)
         && at.elapsed() < TARGET_TTL
     {
-        return Ok(target.clone());
+        return Ok(Target { actor, ..target.clone() });
     }
     // One round trip for both: the other gateway if set, else the built-in key.
     let row = sqlx::query(
         "SELECT g.base_url, g.api_key, g.model, k.sealed FROM core.account a
-         LEFT JOIN core.model_gateway g ON g.account_id = a.id
+         LEFT JOIN core.model_gateway g ON g.account_id = a.id AND a.account_kind = 'person'
          LEFT JOIN core.api_key k ON k.account_id = a.id AND k.kind IN ('internal','taraspace') AND k.name = 'Taraspace (built in)' AND k.revoked_at IS NULL
          WHERE a.id = $1",
     )
@@ -86,6 +92,7 @@ pub async fn target(chat: &Chat, account: Uuid) -> Result<Target> {
             key: tara_auth::open(&row.get::<Vec<u8>, _>("api_key"))?,
             model: row.get("model"),
             ours: false,
+            actor: None,
         },
         row => {
             let sealed = row.and_then(|row| row.get::<Option<Vec<u8>>, _>("sealed"));
@@ -98,6 +105,7 @@ pub async fn target(chat: &Chat, account: Uuid) -> Result<Target> {
                 key,
                 model: None,
                 ours: true,
+                actor: None,
             }
         }
     };
@@ -106,7 +114,7 @@ pub async fn target(chat: &Chat, account: Uuid) -> Result<Target> {
         cached.clear();
     }
     cached.insert(account, (target.clone(), Instant::now()));
-    Ok(target)
+    Ok(Target { actor, ..target })
 }
 
 /// Sends a chat completion and returns the streaming answer, or the gateway's refusal as an error.
@@ -118,6 +126,9 @@ pub async fn complete(target: &Target, mut body: Value) -> Result<reqwest::Respo
     let mut request = client.post(format!("{}/chat/completions", target.base)).bearer_auth(&target.key).json(&body);
     if target.ours {
         request = request.header(tara_auth::SERVICE_HEADER, tara_auth::service_secret().unwrap_or_default());
+        if let Some(actor) = target.actor {
+            request = request.header(tara_auth::ACTOR_HEADER, actor.to_string());
+        }
     }
     let response = request
         .send()

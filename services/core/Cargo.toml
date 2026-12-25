@@ -54,6 +54,7 @@ tara-gateway.workspace = true
 tara-hq.workspace = true
 tara-messages.workspace = true
 tara-people.workspace = true
+tara-teams.workspace = true
 tara-pdf.workspace = true
 tara-realtime.workspace = true
 tara-sandboxes.workspace = true

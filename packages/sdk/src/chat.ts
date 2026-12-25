@@ -3,6 +3,7 @@
  * `events` only watches, so closing the app changes nothing. Only `stop` ends a reply.
  */
 import type { ActionShow } from "./apps";
+import type { TeamRef } from "./teams";
 import { TaraError } from "./index";
 import { threadStyle, type ThreadStyle } from "./thread-style";
 
@@ -41,6 +42,8 @@ export type ChatMessage = {
   turn: string;
   role: "user" | "assistant";
   text: string;
+  /** Who wrote it, where several people write: a team's shared Fellow. */
+  by?: string;
   tools: string[];
   images?: string[];
   artifacts?: ChatArtifact[];
@@ -98,12 +101,15 @@ export type ChatTurn = {
   asks: ChatAsk[];
   model: string;
   effort: ChatEffort | null;
+  /** False on what someone else in the team asked its shared Fellow: they answer its questions. */
+  mine?: boolean;
   /** Kept verbatim in the context by the person; auto-summary never folds it away. */
   pinned?: boolean;
   created_at: string;
   finished_at: string | null;
 };
-export type ChatView = { id: string; title: string; messages: ChatMessage[]; turns: ChatTurn[] };
+/** `team`: the team the session is in; null is a personal one. */
+export type ChatView = { id: string; title: string; messages: ChatMessage[]; turns: ChatTurn[]; team?: TeamRef | null };
 /** A message the Fellow clock sent, not a person. */
 export type ScheduledRun = { fellow: string; run: number; task: string };
 const SCHEDULED_RUN = /^\[Scheduled run of your fellow "(.*?)", started by the clock, not by a person\. Anything you post is from an AI\. Nobody can answer questions in this run\. Task run number (\d+)\.\]\r?\n\r?\n([\s\S]*)$/;
@@ -177,17 +183,19 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
     /** The models a message can name, best first. */
     models: async () =>
       ((await (await request("/v1/models")).json()) as { data: { id: string; kind?: string }[] }).data.filter((model) => !model.kind || model.kind === "chat"),
-    list: async (search = "", signal?: AbortSignal) =>
-      ((await (await request(`/v1/chats?q=${encodeURIComponent(search)}`, "GET", undefined, signal)).json()) as { chats: ChatSummary[] }).chats,
+    /** With `team`, the person's own sessions in that team; without it, personal ones only. */
+    list: async (search = "", signal?: AbortSignal, team?: string) =>
+      ((await (await request(`/v1/chats?q=${encodeURIComponent(search)}${team ? `&team=${encodeURIComponent(team)}` : ""}`, "GET", undefined, signal)).json()) as { chats: ChatSummary[] }).chats,
     read: async (id: string, signal?: AbortSignal) => (await (await request(chat(id), "GET", undefined, signal)).json()) as ChatView,
     /**
      * `id` is chosen by the caller: sending the same one again adds nothing. A new `chatId` starts a chat.
+     * `team` is used only when the chat is new.
      * Set `ask` only if the app shows questions and approvals; without it Tara is not offered what needs them.
      * A new message closes anything still waiting to be answered.
      */
     send: async (
       chatId: string,
-      message: { id: string; text: string; model: string; effort?: ChatEffort; ask?: boolean; images?: ChatUpload[]; device?: ChatDevice; genius?: boolean },
+      message: { id: string; text: string; model: string; effort?: ChatEffort; ask?: boolean; images?: ChatUpload[]; device?: ChatDevice; genius?: boolean; team?: string },
     ) =>
       void (await request(`${chat(chatId)}/turns`, "POST", message)),
     /** What the session had open in Orbit, as the app that saved it wrote it; null when nothing was. */

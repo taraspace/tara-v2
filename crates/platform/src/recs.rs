@@ -284,6 +284,7 @@ async fn embed(a: &App, u: &User, texts: &[String], input_type: &str) -> Result<
         via: tara_auth::Via::Session,
         key_kind: None,
         key_id: None,
+        actor: None,
         scopes: Vec::new(),
     };
     let resp = tara_gateway::embed::embeddings(gateway, caller, body).await?;

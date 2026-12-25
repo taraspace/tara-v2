@@ -2,10 +2,12 @@
 //! (what it does and when). A run is an ordinary chat turn in the fellow's own chat (the chat has the fellow's id),
 //! made by the core on the owner's credit, so billing, queueing and limits are the chat's. A fellow has any number
 //! of tasks, each on its own schedule, all in that one chat. Only the owner reads or changes a fellow.
+//! In a team the team owns and pays: `team.rs` says who may do what there.
 #![forbid(unsafe_code)]
 
 pub mod schedule;
 mod tasks;
+mod team;
 mod tools;
 mod watch;
 
@@ -17,9 +19,11 @@ use serde_json::json;
 use sqlx::{PgPool, Row as _};
 use tara_db::{Error, Result, StatusCode, bad};
 use tara_realtime::Realtime;
+use tara_teams::Open;
 use uuid::Uuid;
 
 pub use tasks::{MAX_TASKS, NewTask, SessionMode, Task, TaskSession};
+pub use team::router as team_router;
 pub use tools::Spec;
 
 pub const MAX_NAME: usize = 60;
@@ -34,6 +38,25 @@ pub const MAX_PER_DAY: i32 = 500;
 /// Runs in a row that fail before the fellow pauses itself.
 pub const MAX_FAILURES: i32 = 3;
 
+/// Whose fellows these are: one person's own, or in a team one member's (`member`) or the shared one (none).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Keeper {
+    /// Who owns the fellow and pays: the person, or the team.
+    pub account: Uuid,
+    pub member: Option<Uuid>,
+    pub team: bool,
+}
+
+impl From<Uuid> for Keeper {
+    fn from(person: Uuid) -> Self {
+        Self {
+            account: person,
+            member: None,
+            team: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Fellows {
     db: PgPool,
@@ -41,6 +64,8 @@ pub struct Fellows {
     /// cannot leave one behind on it.
     model: Arc<dyn Fn() -> String + Send + Sync>,
     live: Realtime,
+    /// Teams' fellows run only while teams are open to anyone.
+    teams: Open,
 }
 
 #[derive(Debug, Serialize)]
@@ -108,6 +133,7 @@ impl Fellows {
             db,
             model: Arc::new(move || model.clone()),
             live: Realtime::off(),
+            teams: Open::Nobody,
         }
     }
 
@@ -125,11 +151,26 @@ impl Fellows {
         Self { live, ..self }
     }
 
-    pub(crate) fn tell(&self, account: Uuid, fellow: Uuid) {
-        self.live.ping([account], json!({"kind": "fellow", "fellowId": fellow}));
+    pub fn with_teams(self, teams: Open) -> Self {
+        Self { teams, ..self }
+    }
+
+    pub(crate) async fn tell(&self, keeper: Keeper, fellow: Uuid) {
+        if keeper.team {
+            tara_teams::ping(&self.db, &self.live, keeper.account, "fellows").await;
+        } else {
+            self.live.ping([keeper.account], json!({"kind": "fellow", "fellowId": fellow}));
+        }
     }
 
     pub async fn create(&self, account: Uuid, new: New<'_>, now: DateTime<Utc>) -> Result<Fellow> {
+        self.create_for(account.into(), new, now, MAX_FELLOWS, "You have 10 fellows already; pause none, they all count")
+            .await
+    }
+
+    /// `most` is how many this keeper may have, and `full` what is said past it.
+    pub(crate) async fn create_for(&self, keeper: Keeper, new: New<'_>, now: DateTime<Utc>, most: i64, full: &str) -> Result<Fellow> {
+        let account = keeper.account;
         let (name, brief) = (new.name.trim(), new.brief.trim());
         if name.is_empty() || name.chars().count() > MAX_NAME {
             return Err(bad("A fellow's name is 1 to 60 characters"));
@@ -151,18 +192,20 @@ impl Fellows {
             .bind(account)
             .execute(&mut *tx)
             .await?;
-        let held: i64 = sqlx::query_scalar("SELECT count(*) FROM core.fellow WHERE account_id = $1 AND archived_at IS NULL")
-            .bind(account)
-            .fetch_one(&mut *tx)
-            .await?;
-        if held >= MAX_FELLOWS {
-            return Err(bad("You have 10 fellows already; pause none, they all count"));
+        let held: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM core.fellow WHERE account_id = $1 AND member_id IS NOT DISTINCT FROM $2 AND archived_at IS NULL")
+                .bind(account)
+                .bind(keeper.member)
+                .fetch_one(&mut *tx)
+                .await?;
+        if held >= most {
+            return Err(bad(full));
         }
         let id = Uuid::new_v4();
         // `schedule` is the old per-fellow clock: no longer read, kept (as JSON null) until a later release drops it.
         sqlx::query(
-            "INSERT INTO core.fellow (id, account_id, name, brief, icon, schedule, anchor, max_per_day)
-             VALUES ($1, $2, $3, $4, $5, 'null'::jsonb, $6, $7)",
+            "INSERT INTO core.fellow (id, account_id, name, brief, icon, schedule, anchor, max_per_day, member_id)
+             VALUES ($1, $2, $3, $4, $5, 'null'::jsonb, $6, $7, $8)",
         )
         .bind(id)
         .bind(account)
@@ -171,12 +214,13 @@ impl Fellows {
         .bind(&icon)
         .bind(now)
         .bind(per_day)
+        .bind(keeper.member)
         .execute(&mut *tx)
         .await?;
         for (task, (text, next)) in new.tasks.iter().zip(checked) {
             let task_id = Uuid::new_v4();
-            let chat = tasks::create_chat(&mut tx, account, task_id, name, &text).await?;
-            sqlx::query("INSERT INTO core.fellow_task (id, fellow_id, account_id, chat_id, brief, schedule, next_run_at, anchor, session_mode) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
+            let chat = tasks::create_chat(&mut tx, keeper, task_id, name, &text).await?;
+            sqlx::query("INSERT INTO core.fellow_task (id, fellow_id, account_id, chat_id, brief, schedule, next_run_at, anchor, session_mode, may_act) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
                 .bind(task_id)
                 .bind(id)
                 .bind(account)
@@ -186,32 +230,39 @@ impl Fellows {
                 .bind(next)
                 .bind(now)
                 .bind(task.session_mode.as_str())
+                .bind(task.may_act && !keeper.team)
                 .execute(&mut *tx)
                 .await?;
         }
         // Its channel is the fellow's id, made now so the person can open it before the first run.
-        sqlx::query("INSERT INTO core.chat (id, account_id, title, kind) VALUES ($1, $2, $3, 'fellow') ON CONFLICT (id) DO NOTHING")
+        sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, member_id) VALUES ($1, $2, $3, 'fellow', $4) ON CONFLICT (id) DO NOTHING")
             .bind(id)
             .bind(account)
             .bind(name)
+            .bind(keeper.member)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        self.tell(account, id);
-        self.read(account, id).await
+        self.tell(keeper, id).await;
+        self.read(keeper, id).await
     }
 
-    pub async fn list(&self, account: Uuid) -> Result<Vec<Fellow>> {
-        let rows = sqlx::query(&format!("{SELECT} WHERE account_id = $1 AND archived_at IS NULL ORDER BY created_at DESC"))
-            .bind(account)
-            .fetch_all(&self.db)
-            .await?;
-        let task_rows = sqlx::query(&format!("{} WHERE account_id = $1 ORDER BY created_at", tasks::SELECT))
-            .bind(account)
+    pub async fn list(&self, keeper: impl Into<Keeper>) -> Result<Vec<Fellow>> {
+        let keeper = keeper.into();
+        let rows = sqlx::query(&format!(
+            "{SELECT} WHERE account_id = $1 AND member_id IS NOT DISTINCT FROM $2 AND archived_at IS NULL ORDER BY created_at DESC"
+        ))
+        .bind(keeper.account)
+        .bind(keeper.member)
+        .fetch_all(&self.db)
+        .await?;
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.get("id")).collect();
+        let task_rows = sqlx::query(&format!("{} WHERE fellow_id = ANY($1) ORDER BY created_at", tasks::SELECT))
+            .bind(&ids)
             .fetch_all(&self.db)
             .await?;
         let mut all: Vec<Task> = task_rows.iter().map(tasks::row).collect();
-        tasks::hydrate(&self.db, account, &mut all).await?;
+        tasks::hydrate(&self.db, keeper.account, &mut all).await?;
         Ok(rows
             .iter()
             .map(|r| {
@@ -223,24 +274,29 @@ impl Fellows {
             .collect())
     }
 
-    pub async fn read(&self, account: Uuid, id: Uuid) -> Result<Fellow> {
-        let found = sqlx::query(&format!("{SELECT} WHERE account_id = $1 AND id = $2 AND archived_at IS NULL"))
-            .bind(account)
-            .bind(id)
-            .fetch_optional(&self.db)
-            .await?;
+    pub async fn read(&self, keeper: impl Into<Keeper>, id: Uuid) -> Result<Fellow> {
+        let keeper = keeper.into();
+        let found = sqlx::query(&format!(
+            "{SELECT} WHERE account_id = $1 AND id = $2 AND member_id IS NOT DISTINCT FROM $3 AND archived_at IS NULL"
+        ))
+        .bind(keeper.account)
+        .bind(id)
+        .bind(keeper.member)
+        .fetch_optional(&self.db)
+        .await?;
         let found = found.ok_or_else(missing)?;
         let task_rows = sqlx::query(&format!("{} WHERE fellow_id = $1 ORDER BY created_at", tasks::SELECT))
             .bind(id)
             .fetch_all(&self.db)
             .await?;
         let mut mine: Vec<Task> = task_rows.iter().map(tasks::row).collect();
-        tasks::hydrate(&self.db, account, &mut mine).await?;
+        tasks::hydrate(&self.db, keeper.account, &mut mine).await?;
         Ok(row(&found, (self.model)(), mine))
     }
 
     /// Changes the fellow's name, brief, or daily cap. Omitted values stay as they are.
-    pub async fn update(&self, account: Uuid, id: Uuid, changes: Changes<'_>) -> Result<Fellow> {
+    pub async fn update(&self, keeper: impl Into<Keeper>, id: Uuid, changes: Changes<'_>) -> Result<Fellow> {
+        let keeper = keeper.into();
         let name = match changes.name {
             Some(name) => {
                 let name = name.trim();
@@ -274,14 +330,15 @@ impl Fellows {
         let done = sqlx::query(
             "UPDATE core.fellow SET name = COALESCE($3::text, name), brief = COALESCE($4::text, brief),
                  max_per_day = COALESCE($5::integer, max_per_day), icon = COALESCE($6::text, icon), updated_at = now()
-             WHERE account_id = $1 AND id = $2 AND archived_at IS NULL",
+             WHERE account_id = $1 AND id = $2 AND member_id IS NOT DISTINCT FROM $7 AND archived_at IS NULL",
         )
-        .bind(account)
+        .bind(keeper.account)
         .bind(id)
         .bind(name)
         .bind(brief)
         .bind(changes.max_per_day)
         .bind(icon.as_deref())
+        .bind(keeper.member)
         .execute(&mut *tx)
         .await?;
         if done.rows_affected() == 0 {
@@ -290,7 +347,7 @@ impl Fellows {
         // The channel and every task-session title are what Brain and chat history show, so a rename follows them.
         if let Some(name) = name {
             sqlx::query("UPDATE core.chat SET title = $3, updated_at = now() WHERE id = $2 AND account_id = $1 AND kind = 'fellow'")
-                .bind(account)
+                .bind(keeper.account)
                 .bind(id)
                 .bind(name)
                 .execute(&mut *tx)
@@ -305,43 +362,53 @@ impl Fellows {
                   WHERE ft.fellow_id = $2 AND ft.account_id = $1 AND c.kind = 'fellow_task'
                     AND (c.fellow_task_id = ft.id OR c.id = ft.chat_id)",
             )
-            .bind(account)
+            .bind(keeper.account)
             .bind(id)
             .bind(name)
             .execute(&mut *tx)
             .await?;
         }
         tx.commit().await?;
-        self.tell(account, id);
-        self.read(account, id).await
+        self.tell(keeper, id).await;
+        self.read(keeper, id).await
     }
 
     /// Stops all of a fellow's runs until it is resumed.
     pub async fn pause(&self, account: Uuid, id: Uuid) -> Result<Fellow> {
+        self.pause_for(account.into(), id, "Paused by you", None).await
+    }
+
+    /// `held` is the owner or admin who paused a member's fellow in a team; only one of them starts it again.
+    pub(crate) async fn pause_for(&self, keeper: Keeper, id: Uuid, why: &str, held: Option<Uuid>) -> Result<Fellow> {
         let done = sqlx::query(
-            "UPDATE core.fellow SET enabled = false, paused_reason = 'Paused by you', updated_at = now()
-             WHERE account_id = $1 AND id = $2 AND archived_at IS NULL",
+            "UPDATE core.fellow SET enabled = false, paused_reason = $4, held_by = $5, updated_at = now()
+             WHERE account_id = $1 AND id = $2 AND member_id IS NOT DISTINCT FROM $3 AND archived_at IS NULL",
         )
-        .bind(account)
+        .bind(keeper.account)
         .bind(id)
+        .bind(keeper.member)
+        .bind(why)
+        .bind(held)
         .execute(&self.db)
         .await?;
         if done.rows_affected() == 0 {
             return Err(missing());
         }
-        self.tell(account, id);
-        self.read(account, id).await
+        self.tell(keeper, id).await;
+        self.read(keeper, id).await
     }
 
     /// Takes a fellow off the person's list: its tasks stop and its chat is archived. Nothing is erased.
-    pub async fn delete(&self, account: Uuid, id: Uuid) -> Result<()> {
+    pub async fn delete(&self, keeper: impl Into<Keeper>, id: Uuid) -> Result<()> {
+        let keeper = keeper.into();
         let mut tx = self.db.begin().await?;
         let done = sqlx::query(
             "UPDATE core.fellow SET enabled = false, paused_reason = 'Deleted by you', archived_at = now(), updated_at = now()
-             WHERE account_id = $1 AND id = $2 AND archived_at IS NULL",
+             WHERE account_id = $1 AND id = $2 AND member_id IS NOT DISTINCT FROM $3 AND archived_at IS NULL",
         )
-        .bind(account)
+        .bind(keeper.account)
         .bind(id)
+        .bind(keeper.member)
         .execute(&mut *tx)
         .await?;
         if done.rows_affected() == 0 {
@@ -351,7 +418,7 @@ impl Fellows {
             "UPDATE core.fellow_task SET enabled = false, paused_reason = 'Fellow deleted', next_run_at = NULL WHERE fellow_id = $1 AND account_id = $2",
         )
         .bind(id)
-        .bind(account)
+        .bind(keeper.account)
         .execute(&mut *tx)
         .await?;
         sqlx::query(
@@ -368,7 +435,7 @@ impl Fellows {
              )",
         )
         .bind(id)
-        .bind(account)
+        .bind(keeper.account)
         .execute(&mut *tx)
         .await?;
         sqlx::query(
@@ -380,19 +447,20 @@ impl Fellows {
              )",
         )
         .bind(id)
-        .bind(account)
+        .bind(keeper.account)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.tell(account, id);
+        self.tell(keeper, id).await;
         Ok(())
     }
 
     /// Starts a fellow again from now: its failures are forgotten and every task that is on takes its next time after now.
-    pub async fn resume(&self, account: Uuid, id: Uuid, now: DateTime<Utc>) -> Result<Fellow> {
-        let fellow = self.read(account, id).await?;
+    pub async fn resume(&self, keeper: impl Into<Keeper>, id: Uuid, now: DateTime<Utc>) -> Result<Fellow> {
+        let keeper = keeper.into();
+        let fellow = self.read(keeper, id).await?;
         let mut tx = self.db.begin().await?;
-        sqlx::query("UPDATE core.fellow SET enabled = true, paused_reason = NULL, failures = 0, updated_at = now() WHERE id = $1")
+        sqlx::query("UPDATE core.fellow SET enabled = true, paused_reason = NULL, held_by = NULL, failures = 0, updated_at = now() WHERE id = $1")
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -407,8 +475,8 @@ impl Fellows {
                 .await?;
         }
         tx.commit().await?;
-        self.tell(account, id);
-        self.read(account, id).await
+        self.tell(keeper, id).await;
+        self.read(keeper, id).await
     }
 }
 

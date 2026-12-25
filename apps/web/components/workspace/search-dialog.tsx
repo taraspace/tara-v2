@@ -10,18 +10,21 @@ import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
 import { Input } from "@tara/ui/ui/input";
 import { chatClient } from "@/lib/chat/client";
+import { useTeamStore } from "@/stores/team-store";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 
 export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<{ query: string; chats: ChatSummary[] }>({ query: "", chats: [] });
+  const [found, setFound] = useState<{ query: string; team?: string; chats: ChatSummary[] }>({ query: "", chats: [] });
   // Index of the highlighted result, -1 when none is highlighted yet.
   const [active, setActive] = useState(-1);
   const router = useRouter();
   const listId = useId();
   const asked = query.trim();
-  const results = asked ? found.chats : [];
+  // Only the sessions of the place the person is in; what was found elsewhere is not shown.
+  const team = useTeamStore((state) => state.place?.id);
+  const results = asked && found.team === team ? found.chats : [];
   const current = results.length === 0 ? -1 : Math.min(active, results.length - 1);
 
   // The server searches titles and messages, a moment after typing pauses.
@@ -29,13 +32,13 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
     if (!open || !asked) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      chatClient.list(asked, controller.signal).then((chats) => setFound({ query: asked, chats }), () => {});
+      chatClient.list(asked, controller.signal, team).then((chats) => setFound({ query: asked, team, chats }), () => {});
     }, 200);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [open, asked]);
+  }, [open, asked, team]);
 
   // Keep the highlighted result in view while the arrow keys move it.
   useEffect(() => {

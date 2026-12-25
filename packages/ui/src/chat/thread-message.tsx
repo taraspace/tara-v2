@@ -25,6 +25,9 @@ const USER: Record<ThreadStyle["userStyle"], string> = {
   bar: "max-w-[85%] rounded-none border-r-[3px] border-accent bg-transparent py-1 pr-2.5 pl-0 text-foreground",
 };
 
+/** Markdown brings its own text colour; on the filled bubble it must be the one that reads on that fill. */
+const ON_ACCENT = "text-accent-foreground! prose-headings:text-inherit prose-strong:text-inherit prose-a:text-inherit";
+
 /** Notes the app adds for Tara (which code project an @ named) are hers to read, not the person's to see again. */
 const TARA_NOTE = /\n*\(@[^\n]* is the code project "[^\n]*" projectId [\w-]+: work in its files with the code file tools\)/g;
 
@@ -35,7 +38,7 @@ export function Bubble({ role, text, images, isStreaming, look }: { role: "user"
   // New sends appear through the optimistic update; streaming has its own caret.
   const words = text ? <Message from={role} className={role === "assistant" || isStreaming ? "justify-start" : "justify-end"}>
     <MessageContent from={role} className={cn(role === "user" ? USER[look.userStyle] : "w-full max-w-full border-0 bg-transparent px-0 py-1 shadow-none ring-0", size)}>
-      <MessageResponse isStreaming={isStreaming} className={size}>{role === "user" ? text.replace(TARA_NOTE, "").trim() : text}</MessageResponse>
+      <MessageResponse isStreaming={isStreaming} className={cn(size, role === "user" && look.userStyle === "pill" && ON_ACCENT)}>{role === "user" ? text.replace(TARA_NOTE, "").trim() : text}</MessageResponse>
       {isStreaming ? <span aria-hidden="true" className="tara-ai-caret ml-1 inline-block h-4 w-2 translate-y-0.5 rounded-[1px] bg-foreground" /> : null}
     </MessageContent>
   </Message> : null;

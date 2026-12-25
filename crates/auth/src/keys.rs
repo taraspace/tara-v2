@@ -107,6 +107,7 @@ impl Cache {
             via: Via::Key,
             key_kind: None,
             key_id: Some(row.get("key_id")),
+            actor: None,
             scopes: Vec::new(),
         };
         if entries.good.len() >= CACHE_MAX {

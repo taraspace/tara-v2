@@ -17,6 +17,8 @@ pub use keys::{
 
 /// The header Taraspace sends with the built-in key, holding `CORE_API_KEY`: without it the built-in key is refused.
 pub const SERVICE_HEADER: &str = "x-tara-service";
+/// With `SERVICE_HEADER`: the member who caused a call on their team's built-in key.
+pub const ACTOR_HEADER: &str = "x-tara-actor";
 
 /// Taraspace's own secret, shared by the copies of the core and the auth service.
 pub fn service_secret() -> Option<String> {
@@ -206,6 +208,9 @@ pub struct User {
     pub key_kind: Option<String>,
     /// The API key's own id when `via` is `Key`; a call on it may be held to the key's spending cap.
     pub key_id: Option<Uuid>,
+    /// Set when `id` is a team and one of its members caused the call: whose limit it counts toward. Only Taraspace
+    /// itself can say so (`Via::Service`, `ACTOR_HEADER`); from anyone else the header means nothing.
+    pub actor: Option<Uuid>,
     /// Scopes held by a `gateway` key (empty = full gateway access for compat).
     pub scopes: Vec<String>,
 }
@@ -254,6 +259,10 @@ impl Auth {
                 match (sent, service_secret()) {
                     (Some(sent), Some(secret)) if sent.len() == secret.len() && sent.bytes().zip(secret.bytes()).fold(0, |d, (a, b)| d | (a ^ b)) == 0 => {
                         user.via = Via::Service;
+                        user.actor = headers
+                            .get(ACTOR_HEADER)
+                            .and_then(|value| value.to_str().ok())
+                            .and_then(|value| Uuid::parse_str(value).ok());
                         user.key_kind = Some(kind.to_string());
                         user.scopes = scopes;
                     }
@@ -433,6 +442,7 @@ impl Auth {
             via: Via::Session,
             key_kind: None,
             key_id: None,
+            actor: None,
             scopes: Vec::new(),
         })
     }

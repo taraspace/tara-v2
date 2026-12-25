@@ -10,6 +10,8 @@ import { stepTo } from "@/lib/roving";
 import { ORBIT_APPS, type AppId } from "@/lib/orbit/apps";
 
 type DockProps = {
+  /** Whose Orbit this is: the ids of the two panels must differ, as both can be on the page. */
+  scope?: string;
   tabs: AppId[];
   active: AppId | null;
   unseen: boolean;
@@ -113,7 +115,7 @@ type TabsProps = DockProps & {
 };
 
 /** Wide screens, tabs layout: Orbit home, the open apps as horizontal tabs, adding another, and the options. */
-export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onCloseAll, onNewTab, setTopSlot, position, side, onSwap, onHide, chat }: TabsProps) {
+export function OrbitTabs({ scope = "orbit", tabs, active, unseen, onLaunch, onHome, onClose, onCloseAll, onNewTab, setTopSlot, position, side, onSwap, onHide, chat }: TabsProps) {
   const Hide = side === "right" ? PanelRightClose : PanelLeftClose;
   const prefs = useOrbitPrefs();
   const bar = barLook(prefs.corners, !active && prefs.wallpaper !== "none");
@@ -154,7 +156,7 @@ export function OrbitTabs({ tabs, active, unseen, onLaunch, onHome, onClose, onC
         const fresh = app === "artifacts" && unseen;
         const shown = active === app;
         return <div key={app} ref={shown ? shownTab : undefined} role="presentation" className={`group flex h-8 [@media(hover:none)]:h-10 max-w-44 shrink-0 items-center gap-1 rounded-lg pr-1 pl-2 text-xs transition-colors ${shown ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"}`}>
-          <button type="button" data-app={app} role="tab" aria-selected={shown} aria-controls={`orbit-app-${app}`} aria-keyshortcuts="Delete" tabIndex={shown || (!active && app === tabs[0]) ? 0 : -1} aria-label={fresh ? `${name}, something new` : name} title={name} onClick={() => onLaunch(app)} className="flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+          <button type="button" data-app={app} role="tab" aria-selected={shown} aria-controls={`${scope}-app-${app}`} aria-keyshortcuts="Delete" tabIndex={shown || (!active && app === tabs[0]) ? 0 : -1} aria-label={fresh ? `${name}, something new` : name} title={name} onClick={() => onLaunch(app)} className="flex h-full min-w-0 items-center gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={`orbit-icon orbit-icon-${app} grid size-4 shrink-0 place-items-center transition-opacity ${shown ? "" : "opacity-65 group-hover:opacity-100"}`}><Icon className="size-3.5" strokeWidth={1.75} aria-hidden="true" /></span>
             <span className="orbit-tab-label truncate text-xs">{name}</span>
             {fresh ? <span className="size-2 shrink-0 rounded-full bg-accent" aria-hidden="true" /> : null}

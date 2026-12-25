@@ -89,7 +89,7 @@ pub async fn open(gateway: Arc<Gateway>, user: &User, model: &str, held: i64) ->
     };
     let held = held.max(1);
     let cap = reserve(&gateway, user, held).await?;
-    let operation = match tara_wallet::hold(&gateway.db, user.id, &format!("ai:{id}"), "ai", held, use_free).await {
+    let operation = match tara_wallet::hold_as(&gateway.db, user.id, user.actor, &format!("ai:{id}"), "ai", held, use_free, None).await {
         Ok(operation) => operation,
         Err(error) => {
             give_back(&gateway, cap, 0).await;

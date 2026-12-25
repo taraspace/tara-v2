@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useMemo } from "react";
-import { ChevronRight, Play } from "lucide-react";
+import { ChevronRight, NotebookPen, Play } from "lucide-react";
 import { asksForMessage, isOpen, liveParts, parseScheduledRun, replyParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { AgentList } from "@tara/ui/chat/agent-list";
@@ -16,6 +16,7 @@ import { preloadApp } from "@/components/panel/orbit-app-view";
 import { ORBIT_APPS } from "@/lib/orbit/apps";
 import { linksOf, type OpenLink } from "@/lib/orbit/opens";
 import { isWide, usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 // The note the editor puts before a message (see `submit` in `chat-conversation.tsx`) is for Tara; the thread shows only the person's words.
@@ -37,14 +38,15 @@ function LiveTail({ id, look, working }: { id: string; look: ThreadStyle; workin
 
 /** Opens what a reply made. For small screens: a wide one has already opened it beside the chat. */
 function OpenCard({ link }: { link: OpenLink }) {
-  const { name, icon: Icon } = ORBIT_APPS[link.app];
+  const { name, icon: Icon } = link.app === "team-notes" ? { name: "Team notes", icon: NotebookPen } : ORBIT_APPS[link.app];
   const open = () => {
     const panel = usePanelStore.getState();
-    if (link.id) panel.reveal({ app: link.app, id: link.id, action: "open" }, false);
+    if (link.app === "team-notes") useTeamStore.getState().showNote(link.id);
+    else if (link.id) panel.reveal({ app: link.app, id: link.id, action: "open" }, false);
     else panel.launch(link.app);
     panel.setOpen(true, isWide());
   };
-  return <button type="button" onPointerDown={() => preloadApp(link.app)} onClick={open} className="flex min-h-14 w-full max-w-sm items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-left outline-none transition-[border-color,scale] hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98] lg:hidden">
+  return <button type="button" onPointerDown={() => { if (link.app !== "team-notes") preloadApp(link.app); }} onClick={open} className="flex min-h-14 w-full max-w-sm items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-left outline-none transition-[border-color,scale] hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.98] lg:hidden">
     <Icon className="size-5 shrink-0 text-accent" aria-hidden="true" />
     <span className="min-w-0 flex-1">
       <span className="block truncate text-sm font-medium">{link.title}</span>
@@ -84,6 +86,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
   // The speaker button is under every reply, whatever the chat style says about it.
   const parts = replyParts({ messages: siblings, turns: turn ? [turn] : [] }, siblings.indexOf(message), { ...look, speak: true });
   if (message.role === "user" && wasSpoken(message.text)) parts.meta.unshift("Spoken");
+  if (message.by) parts.meta.unshift(message.by);
   // A question or approval stays at the step that asked it, not at the end of the turn.
   const asks = asksForMessage(message, siblings, turn);
   return <ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={continues}>
@@ -107,7 +110,9 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
     />)}
     {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
     {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}
-    {asks.map((ask) => <AskCard key={ask.call} ask={ask} onReply={(reply) => answer(chatId, message.turn, ask.call, reply)} />)}
+    {/* In the team's shared Fellow a question is for whoever asked it something. */}
+    {turn?.mine === false ? asks.filter((ask) => ask.state === "open").map((ask) => <p key={ask.call} className="text-sm text-muted-foreground">Waiting for {siblings.find((other) => other.by)?.by ?? "someone else"} to answer.</p>)
+      : asks.map((ask) => <AskCard key={ask.call} ask={ask} onReply={(reply) => answer(chatId, message.turn, ask.call, reply)} />)}
   </ThreadMessage>;
 }, sameItem);
 

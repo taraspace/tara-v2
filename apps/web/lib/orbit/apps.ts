@@ -1,8 +1,8 @@
 /** What an Orbit app is, and what a session remembers about the ones it has open. */
-import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, Gamepad2, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, ScrollText, SquareTerminal, Star, Store, Trophy, Users, type LucideIcon } from "lucide-react";
+import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, Gamepad2, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, ScrollText, SquareTerminal, Star, Store, Trophy, UserPlus, Users, Wallet, type LucideIcon } from "lucide-react";
 
 export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "linux" | "settings" | "noise"
-  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads" | "tipitaka";
+  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads" | "tipitaka" | "team-people" | "team-credit";
 
 export type OrbitApp = {
   name: string;
@@ -73,19 +73,26 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   connectors: { name: "Connectors", note: "Let Tara use your GitHub and Vercel", icon: Cable, needsAccount: true, group: "tara" },
   recs: { name: "Recommendations", note: "Similar items and picks for each user", icon: Sparkles, needsAccount: true, group: "tara" },
   distributor: { name: "Distributor", note: "Sell Tara credit, and redeem a voucher", icon: HandCoins, needsAccount: true, group: "more" },
+  // Only in a team (`TEAM_APPS`).
+  "team-people": { name: "People", note: "Who is in the team, invitations and roles", icon: UserPlus, needsAccount: true, group: "people" },
+  "team-credit": { name: "Credit", note: "The team's credit, limits, and what it may use", icon: Wallet, needsAccount: true, group: "people" },
   video: { name: "Video", note: "Trim, join and add music to your videos", icon: Clapperboard, needsAccount: true, group: "more" },
 };
 
 /** Apps drawn by the plain actions screen. */
 export const ACTION_APPS: readonly AppId[] = ["servers", "support", "announcements", "storage", "databases", "runners", "email", "recs", "video"];
 
-export const APP_IDS = Object.keys(ORBIT_APPS) as AppId[];
+/** Orbit in a team. Brain and Notes are the team's own; every other app holds one person's data and stays in Personal. */
+export const TEAM_APPS: readonly AppId[] = ["brain", "notes", "team-people", "team-credit"];
+
+/** The person's own apps. */
+export const APP_IDS = (Object.keys(ORBIT_APPS) as AppId[]).filter((app) => !app.startsWith("team-"));
 
 /** Apps whose name or description holds what was typed, matches by name first. */
-export function searchApps(query: string): AppId[] {
+export function searchApps(query: string, apps: readonly AppId[] = APP_IDS): AppId[] {
   const wanted = query.trim().toLowerCase();
   const inName = (app: AppId) => ORBIT_APPS[app].name.toLowerCase().includes(wanted);
-  return APP_IDS.filter((app) => inName(app) || ORBIT_APPS[app].note.toLowerCase().includes(wanted))
+  return apps.filter((app) => inName(app) || ORBIT_APPS[app].note.toLowerCase().includes(wanted))
     .sort((a, b) => Number(inName(b)) - Number(inName(a)));
 }
 
@@ -108,7 +115,7 @@ export type OrbitView = {
 
 export const EMPTY_VIEW: OrbitView = { tabs: [], active: null, artifact: null, space: null, thread: null, item: null, note: null };
 
-export const isApp = (value: unknown): value is AppId => typeof value === "string" && Object.hasOwn(ORBIT_APPS, value);
+export const isApp = (value: unknown): value is AppId => typeof value === "string" && APP_IDS.includes(value as AppId);
 
 /** Reads a saved view. It may come from an older or newer version, so anything unknown is dropped. */
 export function parseView(saved: unknown): OrbitView {

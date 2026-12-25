@@ -246,7 +246,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let gateway = gateway.clone();
             move |model| gateway.models().iter().any(|served| served["id"] == model)
         })
-        .with_live(live_updates.clone());
+        .with_live(live_updates.clone())
+        .with_teams(tara_teams::Open::from_env());
     tokio::spawn(fellows.clone().watch());
     let skills = Skills::new(db.clone());
     let brain = tara_brain::Brain::new(db.clone());

@@ -20,6 +20,9 @@ export const NO_SCREEN_APPS = ["people", "design", "tarafold", "factory"] as con
 /** Screens that live only in the web app and have no core actions app. */
 export const WEB_ONLY_APPS = ["artifacts", "bag", "shop", "paint", "pictures", "linux", "settings", "noise", "connectors", "models", "editor", "arcade", "local-ai", "images"] as const;
 
+/** Orbit apps that exist only in a team. Session-only routes (`crates/teams`), so not core actions; drawn by `teams/team-app.tsx`. */
+export const TEAM_ONLY_APPS = ["team-people", "team-credit"] as const;
+
 const KEBAB = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const ICON = /^[A-Z][A-Za-z0-9]*$/;
 const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
@@ -184,6 +187,7 @@ export function lint(options: { app?: string; root?: string } = {}): LintResult 
   const webSrc = read(root, "apps/web/lib/orbit/apps.ts");
   const web = parseWebApps(webSrc);
   const panelSrc = read(root, "apps/web/components/panel/orbit-app-view.tsx");
+  const teamSrc = existsSync(join(root, "apps/web/components/teams/team-app.tsx")) ? read(root, "apps/web/components/teams/team-app.tsx") : "";
   const chatToolsSrc = read(root, "services/core/src/chat_tools.rs");
   summary.coreApps = core.ids.length;
   summary.screens = core.screens.length;
@@ -220,12 +224,12 @@ export function lint(options: { app?: string; root?: string } = {}): LintResult 
       report(`SCREENS lists "${id}" but the web has no Orbit app or route for it (apps.ts / app/(workspace)/(orbit)/${id})`);
     }
   }
-  const webOnly = new Set<string>(WEB_ONLY_APPS);
+  const webOnly = new Set<string>([...WEB_ONLY_APPS, ...TEAM_ONLY_APPS]);
   for (const id of web.ids) {
     if (!core.ids.includes(id) && !webOnly.has(id)) {
       report(`apps.ts: "${id}" is not in the core APPS manifest and not in the documented web-only list`);
     }
-    const dispatched = new RegExp(`app === "${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`).test(panelSrc) || web.actionApps.includes(id) || id === "artifacts";
+    const dispatched = new RegExp(`app === "${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`).test((TEAM_ONLY_APPS as readonly string[]).includes(id) ? teamSrc : panelSrc) || web.actionApps.includes(id) || id === "artifacts";
     if (!dispatched) report(`orbit-app-view.tsx: app "${id}" has no screen branch, ActionsApp entry or fallback`);
   }
   for (const id of web.ids) {

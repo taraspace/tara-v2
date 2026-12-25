@@ -72,7 +72,7 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
     let genius_parent = messages
         .iter()
         .any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("Genius Mode is on")));
-    let helper = messages[0]["role"] == "system" && !genius_parent && !said.starts_with("use ") && last["role"] != "tool";
+    let helper = messages[0]["role"] == "system" && !genius_parent && said != "delegate" && !said.starts_with("use ") && last["role"] != "tool";
     let mut deltas = Vec::new();
     let mut pause = Duration::ZERO;
     if helper {
@@ -882,6 +882,70 @@ async fn an_action_that_needs_a_yes_runs_only_after_one() {
     let value = settled(&s, &token, chat).await;
     assert!(said(&value).last().unwrap().contains("cannot be asked"), "{value}");
     assert_eq!(s.tools.ran("pay").len(), 1);
+}
+
+#[tokio::test]
+async fn a_scheduled_run_acts_alone_only_for_a_task_with_the_persons_yes() {
+    let Some(s) = setup().await else { return };
+    let (me, token) = sign_in(&s.db).await;
+    s.worker();
+    let fellow = Uuid::new_v4();
+    sqlx::query("INSERT INTO core.fellow (id, account_id, name, brief, schedule) VALUES ($1, $2, 'Ploy', 'Calm', 'null'::jsonb)")
+        .bind(fellow)
+        .bind(me)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    let approvals = async |mode: String| {
+        let (status, _) = request(&s.app, &token, "PUT", "/v1/approvals", Some(json!({"mode": mode}))).await;
+        assert_eq!(status, StatusCode::OK);
+    };
+    let mut paid = 0;
+    // What the task allows, the person's own setting, what the run tries, and whether it is done.
+    for (yes, mode, text, done) in [
+        (false, "standard", "use pay", false),
+        (true, "standard", "use pay", true),
+        (true, "strict", "use pay", true),
+        // Its helpers never have the yes.
+        (true, "standard", "delegate", false),
+        (false, "yolo", "use pay", true),
+    ] {
+        approvals(mode.to_owned()).await;
+        let [task, session, turn] = std::array::from_fn(|_| Uuid::new_v4());
+        sqlx::query("INSERT INTO core.fellow_task (id, fellow_id, account_id, brief, schedule, may_act) VALUES ($1, $2, $3, 'Pay', '{}'::jsonb, $4)")
+            .bind(task)
+            .bind(fellow)
+            .bind(me)
+            .bind(yes)
+            .execute(&s.db)
+            .await
+            .unwrap();
+        let run = tara_chat::Sent {
+            model: "m",
+            effort: None,
+            text,
+            can_ask: false,
+            images: &[],
+            device: None,
+            genius: false,
+            fellow_task: Some(task),
+            fellow_session: Some(tara_chat::FellowSession { task, title: "Ploy · Pay" }),
+        };
+        tara_chat::send_message(&s.db, me, session, turn, &run).await.unwrap();
+        let value = settled(&s, &token, session).await;
+        paid += usize::from(done);
+        assert_eq!(s.tools.ran("pay").len(), paid, "{yes} {mode} {text}: {value}");
+        assert_eq!(said(&value).last().unwrap().contains("cannot be asked"), !done, "{value}");
+        let told = s.model.seen.lock().unwrap().last().unwrap().to_string().contains("said yes to this task");
+        assert_eq!(told, yes, "{yes} {mode} {text}");
+        // The person writing in that same session is asked as always.
+        if yes && done {
+            approvals("standard".to_owned()).await;
+            send(&s, &token, session, "use pay").await;
+            settled(&s, &token, session).await;
+            assert_eq!(s.tools.ran("pay").len(), paid);
+        }
+    }
 }
 
 #[tokio::test]

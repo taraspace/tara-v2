@@ -969,6 +969,17 @@ async fn run(State(apps): State<Apps>, Path((app, action)): Path<(String, String
         .find(|spec| spec.action == action)
         .ok_or_else(|| Error(StatusCode::NOT_FOUND, "There is no such action".into()))?;
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    // Such a task acts with all the person can do, which is more than any key holds.
+    let acts = |task: &Value| task["mayAct"] == true;
+    if app == "fellows"
+        && user.via == tara_auth::Via::Key
+        && (acts(&arguments["task"]) || arguments["tasks"].as_array().is_some_and(|tasks| tasks.iter().any(acts)))
+    {
+        return Err(Error(
+            StatusCode::FORBIDDEN,
+            "A task that may act without asking is made by the person, signed in, not with an API key".into(),
+        ));
+    }
     // Not a lock: the caller already holds the person's sign-in. It stops a change being made without meaning to.
     if spec.ask_first && header(CONFIRM) != Some("yes") {
         return Err(Error(StatusCode::PRECONDITION_REQUIRED, "This needs the person's yes first".into()));

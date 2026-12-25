@@ -1,4 +1,4 @@
-import { isOpen, TaraError, type ActionShow, type ChatDevice, type ChatEffort, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type TaraChat, type User } from "@tara/sdk";
+import { isOpen, TaraError, type ActionShow, type ChatDevice, type ChatEffort, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type TaraChat, type TeamRef, type User } from "@tara/sdk";
 import { create } from "zustand";
 
 import { chatClient } from "@/lib/chat/client";
@@ -19,6 +19,7 @@ import { changesMessages } from "@/lib/messages/client";
 import { changesSpaces } from "@/lib/spaces/client";
 import { pictureBudget, uploadPicture, type Picture } from "@/lib/pictures";
 import { isWide, usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 
 export type Viewer = { status: "loading" } | { status: "guest" } | { status: "user"; user: User } | { status: "error"; message: string };
 
@@ -77,6 +78,8 @@ export type WorkspaceState = {
   remove: (id: string) => Promise<void>;
   startNewChat: () => void;
   setStartedChat: (id: string | null) => void;
+  /** The person is in another place (Personal or a team): its sessions are shown. `leave` stops watching the open one. */
+  moved: (leave: boolean) => void;
 };
 
 type Options = {
@@ -92,6 +95,12 @@ type Options = {
   onShow?: (show: ActionShow) => void;
   /** The device the next message may name, so the reply is offered its tools (this browser's, when allowed). */
   device?: () => ChatDevice | undefined;
+  /** The team the person is in; null or left out is Personal. */
+  place?: () => TeamRef | null;
+  /** The models the team allows; null is any. */
+  allowed?: () => readonly string[] | null;
+  /** Who is signed in changed. Told before anything is read for them. */
+  onViewer?: (user: string | null) => void;
 };
 
 export const isWorking = (view: ChatView | undefined) => view?.turns.some((turn) => isOpen(turn.status)) ?? false;
@@ -103,7 +112,7 @@ export const isBusy = (view: ChatView | undefined) => view?.turns.some((turn) =>
 
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : "Tara could not do that. Try again.");
 
-export function createWorkspaceStore({ api, models, storage, retryMs = 700, upload = uploadPicture, onToolDone, onShow, device }: Options) {
+export function createWorkspaceStore({ api, models, storage, retryMs = 700, upload = uploadPicture, onToolDone, onShow, device, place, allowed, onViewer }: Options) {
   // A stream read again repeats its events; the person is not pulled back to what they already left.
   const shown = new Set<string>();
   let watcher: { id: string; controller: AbortController } | null = null;
@@ -125,12 +134,14 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
       set({ sessions });
       saveSessions(sessions);
     };
+    const team = () => place?.()?.id;
     // The sidebar paints from the last list this account saw, while refresh() replaces it with the server's.
     // Keyed by account so a different sign-in on this browser never sees the previous one's titles.
-    const sessionsKey = () => { const viewer = get().viewer; return viewer.status === "user" ? `${SESSIONS_KEY}:${viewer.user.id}` : null; };
+    const listKey = (userId: string) => { const at = team(); return at ? `${SESSIONS_KEY}:${userId}:${at}` : `${SESSIONS_KEY}:${userId}`; };
+    const sessionsKey = () => { const viewer = get().viewer; return viewer.status === "user" ? listKey(viewer.user.id) : null; };
     const cachedSessions = (userId: string): ChatSummary[] => {
       try {
-        const saved = JSON.parse(storage()?.getItem(`${SESSIONS_KEY}:${userId}`) ?? "[]") as ChatSummary[];
+        const saved = JSON.parse(storage()?.getItem(listKey(userId)) ?? "[]") as ChatSummary[];
         // Working/asking are live facts, not list facts: a cached spinner would lie, so they start false.
         return Array.isArray(saved) ? saved.filter((s) => typeof s?.id === "string" && typeof s?.title === "string").slice(0, 100).map((s) => ({ ...s, working: false, asking: false })) : [];
       } catch { return []; }
@@ -340,6 +351,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
         watcher?.controller.abort();
         watcher = null;
         warmed = false;
+        onViewer?.(viewer.status === "user" ? viewer.user.id : null);
         const before = get().viewer;
         if (before.status !== viewer.status || (before.status === "user" && viewer.status === "user" && before.user.id !== viewer.user.id)) forgetArtifacts();
         set({ viewer, model, effort, sessions: viewer.status === "user" ? cachedSessions(viewer.user.id) : [], sessionsLoaded: false, chats: {}, live: {}, errors: {}, missing: {} });
@@ -348,8 +360,10 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
       refresh: async () => {
         if (!signedIn()) return;
         try {
-          const sessions = await api.list();
-          if (!signedIn()) return;
+          const at = team();
+          const sessions = await api.list("", undefined, at);
+          // The person moved meanwhile: this is the list of where they were.
+          if (!signedIn() || team() !== at) return;
           // A message on its way is not on the server's list yet.
           const pending = get().sessions.filter((session) => sending.has(session.id) && !sessions.some((other) => other.id === session.id));
           const before = get().sessions;
@@ -393,7 +407,9 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
         const following = isBusy(view) || before !== undefined;
         const turn = crypto.randomUUID();
         const listed = get().sessions.find((session) => session.id === id);
-        const base: ChatView = view ?? { id, title: listed?.title ?? (clean.slice(0, 64) || "New session"), messages: [], turns: [] };
+        const started = sessionId === null ? place?.() : null;
+        const base: ChatView = view ?? { id, title: listed?.title ?? (clean.slice(0, 64) || "New session"), messages: [], turns: [], ...(started ? { team: started } : {}) };
+        const at = team();
         const now = new Date().toISOString();
         const shown: ChatView = {
           ...base,
@@ -410,7 +426,9 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
 
         const post = async () => {
           await before;
-          const model = get().model ?? (await models())[0]?.id;
+          let model = get().model ?? (await models())[0]?.id;
+          const only = shown.team ? allowed?.() : null;
+          if (model && only && !only.includes(model)) model = (await models()).find((other) => only.includes(other.id))?.id ?? only[0];
           if (!model) throw new Error("No model is available right now.");
           const images = await Promise.all(pictures.map((picture) => upload(picture.url, pictureBudget(pictures.length))));
           // A level the model does not take is not sent: the core would refuse it, and the switch is hidden there.
@@ -421,8 +439,9 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
             levels = get().levels[model];
           }
           const effort = effortFor(get().effort, levels);
-          const on = device?.();
-          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(get().genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}) };
+          // The person's computer is not used in a team: the core refuses it.
+          const on = shown.team ? undefined : device?.();
+          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(get().genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}), ...(shown.team ? { team: shown.team.id } : {}) };
           try {
             await api.send(id, body);
           } catch (problem) {
@@ -438,7 +457,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
             const now = get().chats[id];
             const rest = now?.messages.some((other) => other.turn !== turn) ? { ...now, messages: now.messages.filter((other) => other.turn !== turn), turns: now.turns.filter((other) => other.id !== turn) } : view;
             const others = get().sessions.filter((session) => session.id !== id);
-            set({ chats: { ...get().chats, [id]: rest }, sessions: rest ? get().sessions : listed ? [listed, ...others] : others, errors: { ...get().errors, [id]: message(problem) } });
+            set({ chats: { ...get().chats, [id]: rest }, sessions: rest || team() !== at ? get().sessions : listed ? [listed, ...others] : others, errors: { ...get().errors, [id]: message(problem) } });
             return message(problem);
           },
         );
@@ -499,6 +518,17 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
       },
       startNewChat: () => set({ startedChatId: null, newChatNonce: get().newChatNonce + 1 }),
       setStartedChat: (startedChatId) => set({ startedChatId }),
+      moved: (leave) => {
+        const viewer = get().viewer;
+        if (viewer.status !== "user") return;
+        if (leave) {
+          watcher?.controller.abort();
+          get().startNewChat();
+        }
+        warmed = false;
+        set({ sessions: cachedSessions(viewer.user.id), sessionsLoaded: false });
+        void get().refresh();
+      },
     };
   });
 }
@@ -508,6 +538,8 @@ export const useWorkspaceStore = createWorkspaceStore({
   models: () => listModels(),
   storage: () => (typeof window === "undefined" ? undefined : window.localStorage),
   onToolDone: (name) => {
+    // In a team the tools are the team's: nothing of the person's own apps changed.
+    if (useTeamStore.getState().place) return void useTeamStore.setState((state) => ({ changed: state.changed + 1 }));
     if (changesArtifacts(name)) usePanelStore.getState().artifactsChanged();
     if (changesSpaces(name)) usePanelStore.getState().spacesChanged();
     if (changesMessages(name)) usePanelStore.getState().messagesChanged();
@@ -522,9 +554,28 @@ export const useWorkspaceStore = createWorkspaceStore({
   onShow: (show) => {
     // Its machine lives outside the panel, so closing the tab alone would leave it running.
     if (show.app === "linux" && show.action === "close") stopLinux();
+    if (useTeamStore.getState().place) {
+      if (show.app === "team-notes" && show.id) {
+        useTeamStore.getState().showNote(show.id);
+        if (isWide()) usePanelStore.getState().setOpen(true, true);
+      }
+      return;
+    }
     usePanelStore.getState().reveal(show, isWide());
   },
   device: browserDevice,
+  place: () => useTeamStore.getState().place,
+  allowed: () => useTeamStore.getState().controls?.models ?? null,
+  onViewer: (user) => useTeamStore.getState().start(user),
+});
+
+// Another place: the personal apps are put aside (or brought back), and that place's sessions are listed.
+useTeamStore.subscribe((state, before) => {
+  if (state.place?.id === before.place?.id) return;
+  if (state.place) usePanelStore.getState().stash();
+  else usePanelStore.getState().unstash();
+  // A sign-out has its own clearing up.
+  useWorkspaceStore.getState().moved(state.left !== before.left);
 });
 
 // Tara's calls to this browser (local_gpu, local_ai, local_js) are run here and answered.

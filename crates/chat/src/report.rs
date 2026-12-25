@@ -30,7 +30,7 @@ struct Turn {
 }
 
 async fn ensure_chat(db: &PgPool, account: Uuid, chat_id: Uuid) -> Result<()> {
-    let found = sqlx::query("SELECT 1 FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
+    let found = sqlx::query("SELECT 1 FROM core.chat WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL")
         .bind(chat_id)
         .bind(account)
         .fetch_optional(db)
@@ -85,7 +85,20 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
     let capped = budget == context::CEILING && usable * 3 / 4 > context::CEILING;
     let headroom = window.saturating_sub(output_reserve).saturating_sub(budget);
     let earlier_room = (budget as f64 * context::EARLIER_SHARE) as u64;
-    let approval = store::approval_mode(&chat.db, account).await?;
+    let place = match store::team_of_chat(&chat.db, chat_id).await? {
+        Some(team) => Some(tara_teams::place(&chat.db, team, account).await?),
+        None => None,
+    };
+    let approval = match place {
+        Some(_) => store::Approval::Standard,
+        None => store::approval_mode(&chat.db, account).await?,
+    };
+    let shared: bool = place.is_some()
+        && sqlx::query_scalar("SELECT member_id IS NULL FROM core.chat WHERE id = $1")
+            .bind(chat_id)
+            .fetch_one(&chat.db)
+            .await?;
+    let teams = place.is_none() && chat.teams.allows(&chat.db, account).await?;
 
     // An open turn is shown as it is. An idle chat is planned as a new turn after the last one, so every saved
     // turn is "earlier"; a random id matches no row, and seq past the last keeps the newest saved turn in `earlier`.
@@ -122,6 +135,10 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         max_steps: basis.max_steps,
         fellow_task_id: None,
         approval,
+        task_yes: false,
+        team: place.as_ref().map(|place| place.team),
+        shared,
+        teams,
     };
     let saved_digest = store::chat_digest(&chat.db, chat_id).await?;
     let manual_upto = saved_digest
@@ -139,7 +156,7 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         into.push(message);
     };
     if worker::tool_scope(&chat.db, chat_id).await != worker::ToolScope::FellowChannel
-        && let Some(brief) = chat.tools.brief()
+        && let Some(brief) = place.as_ref().map_or_else(|| chat.tools.brief(), |place| chat.tools.brief_in(place, shared))
     {
         add_instruction("Tools brief", brief, &mut instructions, &mut parts);
     }
@@ -224,7 +241,7 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
     };
 
     let messages = if active.is_some() { claimed.messages(&chat.db).await? } else { Vec::new() };
-    let tools = worker::tools_offered(chat, &claimed, &messages).await;
+    let tools = worker::tools_offered(chat, &claimed, place.as_ref(), &messages).await;
     let tool_items: Vec<Value> = tools
         .iter()
         .map(|tool| {
@@ -523,9 +540,23 @@ pub async fn compact_chat(chat: &Chat, user: &User, chat_id: Uuid) -> Result<Val
         return Err(bad("Nothing to compact: those turns are pinned."));
     }
     let request = context::digest_request(saved.as_ref().map(|digest| digest.text.as_str()), &part);
-    let Some(text) = worker::summarise(chat, user, &model, request).await else {
+    // In a team session the team pays, with the same rules as a reply.
+    let payer = match store::team_of_chat(&chat.db, chat_id).await? {
+        Some(team) => {
+            let place = tara_teams::place(&chat.db, team, user.id).await?;
+            if !place.controls.allows_model(&model) {
+                return Err(Error(StatusCode::FORBIDDEN, worker::MODEL_OFF.into()));
+            }
+            worker::team_payer(team, user.id)
+        }
+        None => user.clone(),
+    };
+    let Some(text) = worker::summarise(chat, &payer, &model, request).await else {
         return Err(Error(StatusCode::BAD_GATEWAY, "Could not summarise the chat. Try again.".into()));
     };
+    if let (team, Some(member)) = (payer.id, payer.actor) {
+        tara_teams::after_spend(&chat.db, &chat.realtime, team, member).await;
+    }
     store::save_chat_digest(&chat.db, chat_id, upto, &text, true).await?;
     let covered = store::turns_up_to(&chat.db, chat_id, upto).await.unwrap_or(upto + 1);
     let step_id: Option<i64> = sqlx::query_scalar("SELECT id FROM core.context_step WHERE chat_id = $1 ORDER BY id DESC LIMIT 1")
@@ -549,11 +580,15 @@ pub async fn compact_chat(chat: &Chat, user: &User, chat_id: Uuid) -> Result<Val
 
 /// "Continue in a new chat": start a fresh chat carrying the current chat summary as its opening note.
 pub async fn continue_chat(chat: &Chat, account: Uuid, chat_id: Uuid) -> Result<Value> {
-    let title: Option<String> = sqlx::query_scalar("SELECT title FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
-        .bind(chat_id)
-        .bind(account)
-        .fetch_optional(&chat.db)
-        .await?;
+    // The shared Fellow's chat has no other place to go on: a copy would be a session open to the whole team.
+    let title: Option<String> = sqlx::query_scalar(
+        "SELECT title FROM core.chat WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL
+             AND (member_id IS NOT NULL OR account_id = $2)",
+    )
+    .bind(chat_id)
+    .bind(account)
+    .fetch_optional(&chat.db)
+    .await?;
     let Some(title) = title else {
         return Err(Error(StatusCode::NOT_FOUND, "No such session".into()));
     };
@@ -564,13 +599,20 @@ pub async fn continue_chat(chat: &Chat, account: Uuid, chat_id: Uuid) -> Result<
     let mut short: String = title.chars().take(140).collect();
     short.push_str(" (continued)");
     let seed = json!({"upto": -1, "text": digest.text, "manual": true, "seed": true});
-    sqlx::query("INSERT INTO core.chat (id, account_id, title, digest) VALUES ($1, $2, $3, $4)")
-        .bind(new_id)
-        .bind(account)
-        .bind(&short)
-        .bind(&seed)
-        .execute(&chat.db)
-        .await?;
+    // The new chat stays where the old one is: a team's summary never turns up in a personal chat.
+    sqlx::query(
+        "INSERT INTO core.chat (id, account_id, member_id, title, digest)
+         SELECT $1, account_id, member_id, $3, $4 FROM core.chat WHERE id = $2",
+    )
+    .bind(new_id)
+    .bind(chat_id)
+    .bind(&short)
+    .bind(&seed)
+    .execute(&chat.db)
+    .await?;
+    if let Some(team) = store::team_of_chat(&chat.db, new_id).await? {
+        tara_teams::ping(&chat.db, &chat.realtime, team, "sessions").await;
+    }
     Ok(json!({"id": new_id, "title": short}))
 }
 
