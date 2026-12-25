@@ -12,7 +12,7 @@ import { errorText } from "@/lib/api";
 import { wav } from "@/lib/interpreter/client";
 import { listen, MIC_ENDED, micProblem, type Listening } from "@/lib/interpreter/listen";
 import { languageName, providerName, ROUTER, setVoicePrefs, spokenIn, transcribe, useVoicePrefs } from "@/lib/voice/client";
-import { isEcho, stopReading, useReading } from "@/lib/voice/speak";
+import { allowSound, isEcho, stopReading, useReading } from "@/lib/voice/speak";
 
 /** A microphone left on stops by itself. */
 const LONGEST_MS = 5 * 60_000;
@@ -125,6 +125,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
   useEffect(() => () => { take.current += 1; clearTimeout(timer.current); clearTimeout(pause.current); mic.current?.stop(); }, []);
 
   const start = async () => {
+    if (chosen.current.readAloud !== false) allowSound();
     setState("opening");
     askedAt.current = Date.now();
     failed.current = false;

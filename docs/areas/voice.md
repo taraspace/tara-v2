@@ -19,6 +19,9 @@ Speaking instead of typing in chat, and hearing the reply.
   headphones, or turn talking over off. A voice send also stops a reply still
   being written. Off: the mic is muted while reading. Speakers are not told apart. A language
   with no voice on the device is not read (often Burmese); 
+- **Phones** play sound only when it starts inside a tap. Pressing the microphone (or the speaker button) unlocks one player
+  for the visit (`allowSound` in `speak.ts`), and every reply is read through it; never make a new `Audio` for a reply. If the
+  device still refuses, the person is told to press the speaker button.
 - **The speaker button** under a reply uses the same reader and voice (web; the desktop app uses the device's default).
   The web shows it under every reply, whatever the chat style says.
 - **Mixed languages:** a device reads a reply piece by piece, a voice per script (Latin pieces in English). Nothing is
