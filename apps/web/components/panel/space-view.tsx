@@ -3,7 +3,7 @@
 import type { Space, SpaceFile } from "@tara/sdk";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Download, EyeOff, FileText, Flag, MessageSquare, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
+import { Check, Download, EyeOff, FileText, Film, Flag, MessageSquare, Music, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
 import { AppBar, type AppAction } from "@/components/panel/app-bar";
@@ -36,6 +36,11 @@ function Markdown({ text }: { text: string }) {
 const STATE_NOTES = { waiting: "Waiting for approval", hidden: "Hidden", removed: "Removed", shown: null } as const;
 const noteFor = (file: SpaceFile) => (file.state ? STATE_NOTES[file.state] : null);
 
+const iconFor = (type: string) => (type.startsWith("audio/") ? Music : type.startsWith("video/") ? Film : FileText);
+
+/** The core deletes this many in one request. */
+const DELETE_AT_ONCE = 100;
+
 /** A file being looked at. A quick action knows only the id and its label. */
 type Looking = { id: string; name: string };
 
@@ -57,6 +62,12 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  // The files ticked, or null when none are being chosen.
+  const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const choosing = useRef(false);
+  useEffect(() => { choosing.current = picking !== null; }, [picking]);
   const chooser = useRef<HTMLInputElement>(null);
   const again = () => setReload((now) => now + 1);
 
@@ -68,7 +79,8 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
       (failure) => { if (!stale) setProblem(errorText(failure)); },
     );
     void read();
-    const timer = setInterval(read, REFRESH_MS);
+    // Not while files are being chosen: reading again goes back to the newest hundred.
+    const timer = setInterval(() => { if (!choosing.current) void read(); }, REFRESH_MS);
     return () => { stale = true; clearInterval(timer); };
   }, [slug, changed, reload, active]);
 
@@ -136,6 +148,54 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   };
 
   const owner = space?.role === "owner";
+  const mayDelete = (file: SpaceFile) => owner || file.mine;
+  const picked = picking ? files?.filter((file) => picking.has(file.id) && mayDelete(file)) ?? [] : [];
+  const stopPicking = () => { setPicking(null); setSure(false); };
+  const tap = (file: SpaceFile) => {
+    if (!picking) { setLooking({ id: file.id, name: file.name }); return; }
+    const next = new Set(picking);
+    if (!next.delete(file.id)) next.add(file.id);
+    setSure(false);
+    setPicking(next);
+  };
+  // All of them, the older ones not listed yet too.
+  const pickAll = async () => {
+    setSure(false);
+    setProblem(null);
+    setBusy("Finding every file…");
+    let all = files ?? [];
+    try {
+      for (let next = more; next && all.length;) {
+        const list = await spacesClient.files(slug, { before: all.at(-1)!.id });
+        all = [...all, ...list.files];
+        next = list.more && list.files.length > 0;
+        setFiles(all);
+        setMore(next);
+      }
+      setPicking(new Set(all.filter(mayDelete).map((file) => file.id)));
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+    setBusy(null);
+  };
+  const deletePicked = async () => {
+    const ids = picked.map((file) => file.id);
+    const left: string[] = [];
+    setSure(false);
+    setProblem(null);
+    try {
+      for (let at = 0; at < ids.length; at += DELETE_AT_ONCE) {
+        setBusy(ids.length > DELETE_AT_ONCE ? `Deleting ${at + 1} of ${ids.length}…` : "Deleting…");
+        left.push(...await spacesClient.removeMany(slug, ids.slice(at, at + DELETE_AT_ONCE)));
+      }
+      if (left.length) setProblem(`${left.length === 1 ? "1 file" : `${left.length} files`} could not be deleted. Try again.`);
+      setPicking(left.length ? new Set(left) : null);
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+    setBusy(null);
+    again();
+  };
   const shown = looking ? files?.find((file) => file.id === looking.id) : undefined;
   const back = looking ? () => setLooking(null) : settings ? () => setSettings(false) : onBack;
   const images = files?.filter((file) => file.type.startsWith("image/")) ?? [];
@@ -147,11 +207,23 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
       crumbs={settings ? [home, { label: "Settings" }] : [{ label: "Spaces", onSelect: onBack }, { label: space?.name ?? "Space" }]}
       menu={owner && !settings ? [{ label: "Space settings", icon: Settings, onSelect: () => setSettings(true) }] : []}>
       {space && owner && !settings ? <Badge variant={space.door === "private" ? "secondary" : "outline"}>{DOORS[space.door].name}</Badge> : null}
-      {space?.upload && !space.archived && !settings ? <Button type="button" size="xs" variant="accent" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" />Add files</Button> : null}
+      {space?.upload && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="accent" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" />Add files</Button> : null}
     </AppBar>}
     <input ref={chooser} type="file" multiple accept={ACCEPTED} className="hidden" onChange={add} aria-hidden="true" tabIndex={-1} />
     {sending ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{sending}</p> : null}
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}
+    {picking && !looking && !settings ? <div role="group" aria-label="Chosen files" className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
+      <p role="status" className="min-w-0 flex-1 text-sm">{busy ?? (sure ? `Delete ${picked.length === 1 ? "1 file" : `${picked.length} files`} for good? This can't be undone.` : `${picked.length} selected`)}</p>
+      {busy ? null : sure ? <>
+        <Button type="button" size="xs" variant="destructive" onClick={() => void deletePicked()}>Yes, delete</Button>
+        <Button type="button" size="xs" variant="ghost" onClick={() => setSure(false)}>Keep</Button>
+      </> : <>
+        <Button type="button" size="xs" variant="ghost" onClick={() => void pickAll()}>Select all</Button>
+        {picked.length ? <Button type="button" size="xs" variant="ghost" onClick={() => setPicking(new Set())}>Clear</Button> : null}
+        <Button type="button" size="xs" variant="destructive" disabled={!picked.length} onClick={() => setSure(true)}><Trash2 aria-hidden="true" />Delete</Button>
+        <Button type="button" size="xs" variant="ghost" onClick={stopPicking}>Cancel</Button>
+      </>}
+    </div> : null}
     {!space ? (problem ? null : <div className="mx-auto w-full max-w-md space-y-4 p-4"><TextLoading /><FilesLoading /></div>)
       : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} onGone={() => setLooking(null)} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
@@ -174,28 +246,60 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
           </p> : null}
           {!files ? <FilesLoading /> : null}
           {files?.length === 0 ? <p className="text-sm text-muted-foreground">{space.upload ? "Nothing here yet. Add a file." : "Nothing here yet."}</p> : null}
+          {!picking && files?.some(mayDelete) ? <div className="flex justify-end">
+            <Button type="button" size="xs" variant="ghost" onClick={() => setPicking(new Set())}><Check aria-hidden="true" />Select</Button>
+          </div> : null}
           {images.length ? <ul aria-label="Pictures" className="grid grid-cols-3 gap-2">
             {images.map((file) => <li key={file.id}>
-              <button type="button" onClick={() => setLooking({ id: file.id, name: file.name })} aria-label={file.name} className="relative block aspect-square w-full overflow-hidden rounded-lg border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={() => tap(file)} aria-label={file.name} aria-pressed={picking ? picking.has(file.id) : undefined} disabled={!!picking && (!!busy || !mayDelete(file))} className="relative block aspect-square w-full overflow-hidden rounded-lg border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent">
                 {/* A short-lived address on the core, which `next/image` would only copy and outlive. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={file.url} alt="" loading="lazy" className={`size-full object-cover ${noteFor(file) ? "opacity-50" : ""}`} />
                 {noteFor(file) ? <span className="absolute inset-x-0 bottom-0 truncate bg-background/85 px-1 py-0.5 text-xs">{noteFor(file)}</span> : null}
+                {picking && mayDelete(file) ? <Tick on={picking.has(file.id)} className="absolute top-1.5 right-1.5" /> : null}
               </button>
             </li>)}
           </ul> : null}
           {others.length ? <ul aria-label="Files" className="space-y-2">
-            {others.map((file) => <li key={file.id}>
-              <button type="button" onClick={() => setLooking({ id: file.id, name: file.name })} className="flex w-full items-center gap-2 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring">
-                <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{noteFor(file) ?? fileSize(file.size)}</span>
-              </button>
-            </li>)}
+            {others.map((file) => {
+              const Icon = iconFor(file.type);
+              return <li key={file.id}>
+                <button type="button" onClick={() => tap(file)} aria-pressed={picking ? picking.has(file.id) : undefined} disabled={!!picking && (!!busy || !mayDelete(file))} className="flex w-full items-center gap-2 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-accent">
+                  {picking && mayDelete(file) ? <Tick on={picking.has(file.id)} /> : <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{noteFor(file) ?? fileSize(file.size)}</span>
+                </button>
+              </li>;
+            })}
           </ul> : null}
           {more ? <Button type="button" size="sm" variant="ghost" onClick={() => void older()}>Show older</Button> : null}
         </div>
       </ScrollArea>}
+  </div>;
+}
+
+function Tick({ on, className = "" }: { on: boolean; className?: string }) {
+  return <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full border ${on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-background/85"} ${className}`}>
+    {on ? <Check className="size-3.5" /> : null}
+  </span>;
+}
+
+/** Sound or video, played from the bytes already here, so jumping around in it works on phones too. */
+function Player({ url, video, name, onDownload }: { url: string; video: boolean; name: string; onDownload: () => void }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <NoPreview why="This browser can't play this file." onDownload={onDownload} />;
+  if (video) return <video src={url} controls playsInline preload="metadata" aria-label={name} onError={() => setFailed(true)} className="mx-auto max-h-[70dvh] max-w-full rounded-lg bg-black" />;
+  return <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-border bg-card p-6">
+    <span className="grid size-20 place-items-center rounded-2xl bg-muted"><Music className="size-8 text-muted-foreground" aria-hidden="true" /></span>
+    <p className="w-full text-center text-sm font-medium break-words">{name}</p>
+    <audio src={url} controls preload="metadata" aria-label={name} onError={() => setFailed(true)} className="w-full" />
+  </div>;
+}
+
+function NoPreview({ why, onDownload }: { why: string; onDownload: () => void }) {
+  return <div className="flex flex-col items-center gap-3 py-8 text-center">
+    <p className="text-sm text-muted-foreground">{why}</p>
+    <Button type="button" size="sm" variant="outline" onClick={onDownload}><Download aria-hidden="true" />Download</Button>
   </div>;
 }
 
@@ -255,7 +359,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   }, [owner, slug, name, pdf, picture, at, setScreen]);
 
   const isButton = space.actions.some((action) => action.fileId === looking.id);
-  const mayRemove = !!file && (owner || file.mine) && file.state !== "removed";
+  const mayRemove = !!file && (owner || file.mine);
   const remove = () => void onAct(async () => {
     await spacesClient.remove(slug, looking.id);
     onGone();
@@ -272,17 +376,19 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   if (owner && file && (file.state === "shown" || file.state === "waiting")) menu.push({ label: "Hide", icon: EyeOff, onSelect: () => void onAct(() => spacesClient.setState(slug, file.id, "hidden")) });
   if (owner && file?.state === "shown" && !isButton && space.actions.length < 6) menu.push({ label: "Add as button", icon: SquarePlus, onSelect: () => void onAct(() => spacesClient.update(slug, { actions: [...space.actions, { kind: "file", label: buttonLabel(file.name), fileId: file.id }] })) });
   if (!guest && !owner && file && !file.mine && !reporting) menu.push({ label: "Report", icon: Flag, onSelect: () => setReporting(true) });
-  if (mayRemove) menu.push({ label: "Remove", icon: Trash2, onSelect: () => setAsking(true), separated: true });
+  if (mayRemove) menu.push({ label: "Delete", icon: Trash2, onSelect: () => setAsking(true), separated: true });
 
   const note = file ? [noteFor(file), file.reports ? `Reported ${file.reports}×` : null].filter(Boolean).join(" · ") : "";
   const shownContent = () => {
     if (!content) return null;
+    if (content.type.startsWith("audio/") || content.type.startsWith("video/")) return <Player url={content.url} video={content.type.startsWith("video/")} name={name} onDownload={download} />;
+    if (content.type === "application/octet-stream") return <NoPreview why="This kind of file has no preview here." onDownload={download} />;
     if (content.type !== "text/plain") {
       // Bytes already in the page, which `next/image` cannot load.
       // eslint-disable-next-line @next/next/no-img-element
       return <img src={content.url} alt={name} className="mx-auto max-w-full rounded-lg" />;
     }
-    if (/\.(txt|csv)$/i.test(name)) return <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{content.text}</pre>;
+    if (/\.(txt|csv|json|srt|vtt|log)$/i.test(name)) return <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{content.text}</pre>;
     return <Markdown text={content.text} />;
   };
 
@@ -293,8 +399,8 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     </AppBar>
     {note ? <p className="px-3 py-1 text-xs text-muted-foreground">{note}</p> : null}
     {asking ? <div className="flex items-center gap-2 px-3 py-2">
-      <p className="min-w-0 flex-1 truncate text-sm">Remove this file?</p>
-      <Button type="button" size="xs" variant="destructive" onClick={remove}>Yes, remove</Button>
+      <p className="min-w-0 flex-1 text-sm">Delete this file for good? This can&apos;t be undone.</p>
+      <Button type="button" size="xs" variant="destructive" onClick={remove}>Yes, delete</Button>
       <Button type="button" size="xs" variant="ghost" onClick={() => setAsking(false)}>Keep</Button>
     </div> : null}
     {reporting ? <div className="px-3 py-2"><Report slug={slug} id={looking.id} onClose={() => setReporting(false)} /></div> : null}

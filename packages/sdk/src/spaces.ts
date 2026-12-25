@@ -111,7 +111,10 @@ export function createTaraSpaces({ baseUrl, token, fetch: send = (input, init) =
     read: async (slug: string, id: string, key?: string) => (await request(`${file(slug, id)}${query({ key })}`)).arrayBuffer(),
     /** The owner approves, hides or brings back a file. */
     setState: (slug: string, id: string, state: "shown" | "hidden") => nothing(file(slug, id), "PATCH", { state }),
+    /** For good: the owner any file, an uploader their own. */
     remove: (slug: string, id: string) => nothing(file(slug, id), "DELETE"),
+    /** The same for up to 100 at once. `failed` are those to try again. */
+    removeMany: async (slug: string, ids: string[]) => (await json<{ failed: string[] }>(`${space(slug)}/files/delete`, "POST", { ids })).failed,
     report: (slug: string, id: string, reason: string, key?: string) => nothing(`${file(slug, id)}/report${query({ key })}`, "POST", { reason }),
   };
 }

@@ -18,6 +18,7 @@ struct World {
     auth: Auth,
     spaces: Spaces,
     app: Router,
+    folder: std::path::PathBuf,
 }
 
 async fn world() -> Option<World> {
@@ -28,9 +29,9 @@ async fn world() -> Option<World> {
         Jwt::fixed("test", Algorithm::HS256, DecodingKey::from_secret(SECRET)),
     );
     let folder = std::env::temp_dir().join(format!("tara-spaces-{}", Uuid::new_v4()));
-    let spaces = Spaces::new(db.clone(), auth.clone(), Storage::Folder(folder), b"file addresses");
+    let spaces = Spaces::new(db.clone(), auth.clone(), Storage::Folder(folder.clone()), b"file addresses");
     let app = router(spaces.clone());
-    Some(World { db, auth, spaces, app })
+    Some(World { db, auth, spaces, app, folder })
 }
 
 struct Who {
@@ -317,6 +318,71 @@ async fn uploads_are_the_owners_choice() {
     // Limits.
     world.patch(&owner, &slug, json!({"door": "members", "uploadsLimitEach": 4})).await;
     assert_eq!(world.upload(Some(&helper), &slug, "c.txt", b"too long").await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn deleting_is_for_good_and_only_for_whoever_may() {
+    let Some(world) = world().await else { return };
+    let owner = sign_in(&world.db, true).await;
+    let helper = sign_in(&world.db, true).await;
+    let stranger = sign_in(&world.db, true).await;
+    let slug = world.space(&owner).await;
+    let path = format!("/v1/spaces/{slug}");
+    let many = format!("{path}/files/delete");
+    let invited = json!({"email": helper.email, "canUpload": true});
+    world.call(Some(&owner), "POST", &format!("{path}/members"), Some(invited)).await;
+    world.patch(&owner, &slug, json!({"door": "members", "uploadsFrom": "invited"})).await;
+    let mut ids = Vec::new();
+    for (who, name) in [(&owner, "a.txt"), (&owner, "b.txt"), (&owner, "kept.txt"), (&helper, "c.txt")] {
+        let (status, file) = world.upload(Some(who), &slug, name, b"hello").await;
+        assert_eq!(status, StatusCode::CREATED, "{file}");
+        ids.push(file["id"].as_str().unwrap().to_owned());
+    }
+    let button = |at: usize| json!({"kind": "file", "label": "Open", "fileId": ids[at]});
+    world.patch(&owner, &slug, json!({"actions": [button(0), button(2)]})).await;
+    let space: Uuid = sqlx::query_scalar("SELECT id FROM core.space WHERE slug = $1")
+        .bind(&slug)
+        .fetch_one(&world.db)
+        .await
+        .unwrap();
+    let stored = |at: usize| world.folder.join(format!("spaces/{space}/{}", ids[at])).exists();
+    assert!((0..4).all(stored));
+
+    // One file that is not theirs refuses them all.
+    let all = json!({"ids": [ids[0], ids[1], ids[3]]});
+    assert_eq!(world.call(None, "POST", &many, Some(all.clone())).await.0, StatusCode::UNAUTHORIZED);
+    for who in [&helper, &stranger] {
+        assert_eq!(world.call(Some(who), "POST", &many, Some(all.clone())).await.0, StatusCode::NOT_FOUND);
+    }
+    for wrong in [json!({"ids": []}), json!({"ids": vec![Uuid::new_v4(); 101]})] {
+        assert_eq!(world.call(Some(&owner), "POST", &many, Some(wrong)).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert!((0..4).all(stored));
+    assert_eq!(world.files(Some(&owner), &slug).await.len(), 4);
+
+    // The owner deletes any, a visitor's too: the bytes, the button and the room they took are gone.
+    let (status, body) = world.call(Some(&owner), "POST", &many, Some(all.clone())).await;
+    assert_eq!((status, &body["failed"]), (StatusCode::OK, &json!([])));
+    assert!(stored(2) && ![0, 1, 3].into_iter().any(stored));
+    let left = world.files(Some(&owner), &slug).await;
+    assert_eq!(left.iter().map(|file| file["id"].as_str().unwrap()).collect::<Vec<_>>(), [&ids[2]]);
+    let (_, view) = world.call(Some(&owner), "GET", &path, None).await;
+    assert_eq!((&view["storage"]["used"], &view["actions"]), (&json!(5), &json!([button(2)])));
+    let kept: i64 = sqlx::query_scalar("SELECT sum(size)::bigint FROM core.space_file WHERE space_id = $1")
+        .bind(space)
+        .fetch_one(&world.db)
+        .await
+        .unwrap();
+    assert_eq!(kept, 5);
+
+    // It cannot be brought back, and asking again does no harm.
+    let gone = format!("{path}/files/{}", ids[0]);
+    assert_eq!(
+        world.call(Some(&owner), "PATCH", &gone, Some(json!({"state": "shown"}))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(world.get(Some(&owner), &gone).await, StatusCode::NOT_FOUND);
+    assert_eq!(world.call(Some(&owner), "POST", &many, Some(all)).await.0, StatusCode::OK);
 }
 
 #[tokio::test]

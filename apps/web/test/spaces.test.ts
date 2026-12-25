@@ -34,6 +34,13 @@ describe("Spaces in Orbit", () => {
     expect(sniff(bytes("\x89PNG\r\n"))).toBe("image/png");
     expect(sniff(bytes("RIFF0000WEBP"))).toBe("image/webp");
     expect(sniff(bytes("%PDF-1.7"))).toBe("application/pdf");
+    expect(sniff(bytes("ID3\x04"))).toBe("audio/mpeg");
+    expect(sniff(bytes("\xFF\xFB\x90\x64"))).toBe("audio/mpeg");
+    expect(sniff(bytes("RIFF0000WAVE"))).toBe("audio/wav");
+    expect(sniff(bytes("0000ftypM4A "))).toBe("audio/mp4");
+    expect(sniff(bytes("0000ftypqt  "))).toBe("video/mp4");
+    expect(sniff(bytes("\x1A\x45\xDF\xA3"))).toBe("video/webm");
+    expect(sniff(bytes("PK\x03\x04"))).toBe("application/octet-stream");
     expect(sniff(bytes("# Menu"))).toBe("text/plain");
     expect(sniff(bytes(""))).toBe("text/plain");
   });
