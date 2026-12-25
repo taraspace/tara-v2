@@ -145,6 +145,12 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: `frame-ancestors 'none'; frame-src 'self' https://*.e2b.app ${SWARM_ORIGIN}; base-uri 'self'; form-action 'self'; object-src 'none'` },
         ],
       },
+      // What the microphone needs (`lib/interpreter/listen.ts`), 6 MB: kept for a year when asked for by its version.
+      ...["/interpreter-mic-worklet.js", "/ort/:file", "/models/:file"].map((source) => ({
+        source,
+        has: [{ type: "query" as const, key: "v" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      })),
       {
         // The desktop app frames this one page to run artifacts: every other page refuses framing.
         source: "/runner/host.html",

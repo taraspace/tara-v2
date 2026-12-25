@@ -10,7 +10,7 @@ import { Button } from "@tara/ui/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@tara/ui/ui/tooltip";
 import { errorText } from "@/lib/api";
 import { wav } from "@/lib/interpreter/client";
-import { listen, type Listening } from "@/lib/interpreter/listen";
+import { listen, MIC_ENDED, micProblem, type Listening } from "@/lib/interpreter/listen";
 import { languageName, providerName, ROUTER, setVoicePrefs, spokenIn, transcribe, useVoicePrefs } from "@/lib/voice/client";
 import { isEcho, stopReading, useReading } from "@/lib/voice/speak";
 
@@ -32,6 +32,8 @@ const quiet = () => Array<number>(BARS).fill(0);
  * goes on listening. */
 let sentAt = 0;
 const MOVED_MS = 5_000;
+/** Pressing again while it opens cancels, but not the second half of a double tap. */
+const DOUBLE_TAP_MS = 600;
 
 type Props = {
   onWords: (words: string) => void;
@@ -56,6 +58,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
   const take = useRef(0);
   /** A clip of this recording could not be written down: then nothing is sent for the person. */
   const failed = useRef(false);
+  const askedAt = useRef(0);
   const hearing = useRef(false);
   const readingNow = useRef(reading);
   const over = useRef(0);
@@ -123,6 +126,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
 
   const start = async () => {
     setState("opening");
+    askedAt.current = Date.now();
     failed.current = false;
     unsent.current = false;
     found.current = "";
@@ -165,15 +169,26 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
         setSpeaking(voice);
         // A frame comes every 32 ms; every other one is plenty to see the wave run.
         if ((frames.current += 1) % 2 === 0) setWave((before) => [...before.slice(1), Math.min(1, loudness * 9)]);
-      }, { cancelAll: chosen.current.readAloud !== false, hangover: PAUSE_FRAMES });
+      }, { cancelAll: chosen.current.readAloud !== false, hangover: PAUSE_FRAMES, onEnd: () => {
+        if (take.current !== mine) return;
+        stop();
+        onProblem(MIC_ENDED);
+      } });
       if (take.current !== mine) { opened.stop(); return; }
       mic.current = opened;
       timer.current = setTimeout(stop, LONGEST_MS);
       setState("on");
-    } catch {
-      onProblem("The microphone could not be opened. Allow it for this site and try again.");
+    } catch (problem) {
+      if (take.current !== mine) return;
+      onProblem(micProblem(problem));
       setState("off");
     }
+  };
+  /** Whatever still opens belongs to an old take, and closes itself. */
+  const cancel = () => {
+    if (Date.now() - askedAt.current < DOUBLE_TAP_MS) return;
+    take.current += 1;
+    setState("off");
   };
 
   const resume = useRef(() => {});
@@ -226,7 +241,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
   return <span className="flex shrink-0 items-center gap-1.5">
     {writing ? <span role="status" className="text-xs text-muted-foreground">Writing…</span> : null}
     <Tooltip>
-      <TooltipTrigger render={<Button type="button" size="icon" variant="ghost" disabled={state === "opening"} aria-label="Speak your message" className="size-9 rounded-full text-muted-foreground hover:text-foreground" onClick={() => void start()} />}>
+      <TooltipTrigger render={<Button type="button" size="icon" variant="ghost" aria-label={state === "opening" ? "Cancel opening the microphone" : "Speak your message"} className="size-9 rounded-full text-muted-foreground hover:text-foreground" onClick={() => { if (state === "opening") cancel(); else void start(); }} />}>
         {state === "opening" || writing ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Mic aria-hidden="true" />}
       </TooltipTrigger>
       <TooltipContent>

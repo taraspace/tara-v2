@@ -49,6 +49,11 @@ Speaking instead of typing in chat, and hearing the reply.
   (send them and keep listening; on a new chat the button is rebuilt and reopens the mic). Silence is not sent, so it
   costs nothing; the mic closes by itself five minutes after it was opened or last sent from. Model and language are in
   the sidebar's Settings → Voice (`components/settings/voice-section.tsx`, `lib/voice/client.ts`), kept in the browser. Sound is not stored.
+- **Opening fast:** the bar shows as soon as the microphone hears. The speech model (6 MB the first time, then kept by the
+  browser for a year and in memory for the visit) loads behind it, and up to 32 s of sound is held for it; after 10 s
+  without it, or when the person sends or closes first, loudness decides instead. Pressing the button while it opens
+  cancels. If the device takes the microphone (a call, another app) for 5 s, the bar closes and says so. A changed
+  file in `public/ort`, `public/models` or the worklet needs its new hash in `FILES` (`listen.ts`; a test checks).
 - **Setup:** `SARVAM_API_KEY` and `sarvam` in `PROVIDERS` (the production `PROVIDERS` secret too, or its models are
   hidden); Gemini uses `GEMINI_API_KEY`.
 - **Gaps:** clip prices are placeholders; no language list from the gateway (the web keeps its own); no CLI or desktop
