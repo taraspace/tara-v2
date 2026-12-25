@@ -1,11 +1,21 @@
 /** The client every app (web, CLI, TUI, desktop, mobile) uses: `createTara` talks to the core, `createTaraApi` to the product API. */
 
+import type { TeamNote } from "./teams";
+
 export type Tool = { name: string; app: string; description: string; input_schema: Record<string, unknown> };
 
 export class TaraError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
     this.name = "TaraError";
+  }
+}
+
+/** A team note changed since the edit was started: `note` is what it holds now. Here, as it extends `TaraError`. */
+export class TeamNoteChanged extends TaraError {
+  constructor(message: string, readonly note: TeamNote) {
+    super(409, message);
+    this.name = "TeamNoteChanged";
   }
 }
 
@@ -42,5 +52,6 @@ export * from "./chat";
 export * from "./models";
 export * from "./sandboxes";
 export * from "./spaces";
+export * from "./teams";
 export * from "./secrets";
 export * from "./thread-style";

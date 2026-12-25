@@ -7,12 +7,13 @@ use sqlx::PgPool;
 use tara_auth::{User, Via};
 use tara_chat::{ToolFuture, ToolSpec, Tools};
 use tara_gateway::Gateway;
+use tara_teams::Place;
 
 use uuid::Uuid;
 
-use crate::{App, observe::Outcome};
+use crate::{App, observe::Outcome, team_tools};
 
-const SEARCH: &str = "web_search";
+pub(crate) const SEARCH: &str = "web_search";
 const SEARCH_RESULTS: usize = 8;
 const SNIPPET_CHARS: usize = 800;
 
@@ -88,7 +89,7 @@ const TARAFOLD: &str = "\nFinding a formula in the person's numbers (what drives
 6. If save_sandbox_file is offered, write a short Markdown summary and save that one file; ~/out/equations.csv too if they want the numbers. Spaces does not take HTML, so do not try to save report.html. Then stop_sandbox.";
 const NO_SEARCH: &str = "\nYou cannot search the web right now. Say so when a job needs it, and do not present what you remember as freshly checked.";
 
-fn search_schema() -> Value {
+pub(crate) fn search_schema() -> Value {
     serde_json::json!({"type": "object", "properties": {"query": {"type": "string", "maxLength": 200}}, "required": ["query"], "additionalProperties": false})
 }
 
@@ -170,8 +171,9 @@ fn search_failed_lately(provider: &str) -> bool {
 }
 
 impl ChatTools {
-    /// Charged to the person like a model call; the words searched for are not logged.
-    async fn search(&self, account: Uuid, arguments: Value) -> Result<Value, String> {
+    /// Charged to the person like a model call, or to the team with `actor` the member who asked; the words searched
+    /// for are not logged.
+    pub(crate) async fn search(&self, account: Uuid, actor: Option<Uuid>, arguments: Value) -> Result<Value, String> {
         let query = arguments["query"].as_str().ok_or("Say what to search for.")?;
         let role: String = sqlx::query_scalar("SELECT role FROM core.account WHERE id = $1")
             .bind(account)
@@ -184,6 +186,7 @@ impl ChatTools {
             via: Via::Session,
             key_kind: None,
             key_id: None,
+            actor,
             scopes: Vec::new(),
         };
         // A provider that failed lately goes last for a while, so a dead one does not hold up every search.
@@ -224,6 +227,11 @@ impl ChatTools {
                 let outcome = if ok { Outcome::Ok } else { Outcome::Failed };
                 self.app.observer.call(once, tool, outcome, started.elapsed());
             };
+            if team_tools::is_personal(name) {
+                let result = self.team_read(account, name, arguments).await;
+                record(name, result.is_ok());
+                return result;
+            }
             if tara_artifacts::specs().iter().any(|tool| tool.name == name) {
                 let result = tara_artifacts::call(&self.db, account, name, arguments, once).await;
                 record(name, result.is_ok());
@@ -503,7 +511,7 @@ impl ChatTools {
                 return result;
             }
             if name == SEARCH && self.gateway.search_provider().is_some() {
-                let result = self.search(account, arguments).await;
+                let result = self.search(account, None, arguments).await;
                 record(name, result.is_ok());
                 return result;
             }
@@ -1071,6 +1079,7 @@ impl ChatTools {
             via: tara_auth::Via::Session,
             key_kind: None,
             key_id: None,
+            actor: None,
             scopes: Vec::new(),
         };
         let text = tara_gateway::read_document(self.gateway.clone(), user, SCAN_MODEL, bytes, pages, &language)
@@ -1557,7 +1566,32 @@ impl Tools for ChatTools {
                 ask_first: false,
                 area: "search".into(),
             }))
+            .chain(team_tools::personal_specs())
             .collect()
+    }
+
+    fn list_in(&self, place: &Place) -> Vec<ToolSpec> {
+        self.team_specs(place)
+    }
+
+    fn alone_in(&self, name: &str, arguments: &Value) -> bool {
+        team_tools::alone(name, arguments)
+    }
+
+    fn call_in<'a>(&'a self, place: &'a Place, chat: Uuid, name: &'a str, arguments: Value, once: &'a str) -> ToolFuture<'a> {
+        self.team_call(place, chat, name, arguments, once)
+    }
+
+    fn brief_in(&self, place: &Place, shared: bool) -> Option<String> {
+        Some(self.team_brief(place, shared))
+    }
+
+    fn show_in(&self, _place: &Place, name: &str, _arguments: &Value, result: &Value) -> Option<Value> {
+        team_tools::show(name, result)
+    }
+
+    fn changes_in(&self, name: &str) -> Option<&'static str> {
+        matches!(name, "write_team_note" | "change_team_note").then_some("notes")
     }
 
     /// A secret named as `{{secret.NAME}}` goes in just before the tool runs, and none of the person's values comes

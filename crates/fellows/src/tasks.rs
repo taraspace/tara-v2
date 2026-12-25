@@ -6,7 +6,7 @@ use sqlx::{Postgres, Row as _, Transaction};
 use tara_db::{Result, bad};
 use uuid::Uuid;
 
-use crate::{Fellows, MAX_BRIEF, missing, schedule::Schedule};
+use crate::{Fellows, Keeper, MAX_BRIEF, missing, schedule::Schedule};
 
 pub const MAX_TASKS: i64 = 20;
 
@@ -56,6 +56,8 @@ pub struct Task {
     pub brief: String,
     pub schedule: serde_json::Value,
     pub session_mode: SessionMode,
+    /// Its runs may use tools that normally ask the person first.
+    pub may_act: bool,
     pub enabled: bool,
     pub paused_reason: Option<String>,
     pub next_run_at: Option<DateTime<Utc>>,
@@ -70,10 +72,12 @@ pub struct NewTask<'a> {
     pub brief: &'a str,
     pub schedule: Schedule,
     pub session_mode: SessionMode,
+    /// The person's yes for this task, in Personal only: a team's runs never have it.
+    pub may_act: bool,
 }
 
 pub(crate) const SELECT: &str =
-    "SELECT id, fellow_id, chat_id, brief, schedule, session_mode, enabled, paused_reason, next_run_at, runs, last_run_at FROM core.fellow_task";
+    "SELECT id, fellow_id, chat_id, brief, schedule, session_mode, may_act, enabled, paused_reason, next_run_at, runs, last_run_at FROM core.fellow_task";
 
 pub(crate) fn row(r: &sqlx::postgres::PgRow) -> Task {
     Task {
@@ -83,6 +87,7 @@ pub(crate) fn row(r: &sqlx::postgres::PgRow) -> Task {
         brief: r.get("brief"),
         schedule: r.get("schedule"),
         session_mode: SessionMode::parse(&r.get::<String, _>("session_mode")),
+        may_act: r.get("may_act"),
         enabled: r.get("enabled"),
         paused_reason: r.get("paused_reason"),
         next_run_at: r.get("next_run_at"),
@@ -108,13 +113,14 @@ pub(crate) fn session_title(fellow: &str, brief: &str, run: i32) -> String {
 }
 
 /// Makes the empty placeholder session for a new task; its first scheduled run uses it, and later runs get new ones.
-pub(crate) async fn create_chat(tx: &mut Transaction<'_, Postgres>, account: Uuid, task: Uuid, fellow: &str, brief: &str) -> Result<Uuid> {
+pub(crate) async fn create_chat(tx: &mut Transaction<'_, Postgres>, keeper: Keeper, task: Uuid, fellow: &str, brief: &str) -> Result<Uuid> {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id) VALUES ($1, $2, $3, 'fellow_task', $4)")
+    sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id, member_id) VALUES ($1, $2, $3, 'fellow_task', $4, $5)")
         .bind(id)
-        .bind(account)
+        .bind(keeper.account)
         .bind(task_title(fellow, brief))
         .bind(task)
+        .bind(keeper.member)
         .execute(&mut **tx)
         .await?;
     Ok(id)
@@ -186,14 +192,19 @@ pub(crate) fn check(task: &NewTask<'_>, now: DateTime<Utc>) -> Result<(String, O
 
 impl Fellows {
     /// Adds a task to the person's own fellow; its first run is the schedule's next time after `now`.
-    pub async fn add_task(&self, account: Uuid, fellow: Uuid, new: NewTask<'_>, now: DateTime<Utc>) -> Result<Task> {
+    pub async fn add_task(&self, keeper: impl Into<Keeper>, fellow: Uuid, new: NewTask<'_>, now: DateTime<Utc>) -> Result<Task> {
+        let keeper = keeper.into();
+        let account = keeper.account;
         let (brief, next) = check(&new, now)?;
         let mut tx = self.db.begin().await?;
-        let owned: Option<Uuid> = sqlx::query_scalar("SELECT id FROM core.fellow WHERE account_id = $1 AND id = $2 AND archived_at IS NULL FOR UPDATE")
-            .bind(account)
-            .bind(fellow)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let owned: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM core.fellow WHERE account_id = $1 AND id = $2 AND member_id IS NOT DISTINCT FROM $3 AND archived_at IS NULL FOR UPDATE",
+        )
+        .bind(account)
+        .bind(fellow)
+        .bind(keeper.member)
+        .fetch_optional(&mut *tx)
+        .await?;
         if owned.is_none() {
             return Err(missing());
         }
@@ -209,9 +220,9 @@ impl Fellows {
             .bind(fellow)
             .fetch_one(&mut *tx)
             .await?;
-        let chat = create_chat(&mut tx, account, id, &fellow_name, &brief).await?;
+        let chat = create_chat(&mut tx, keeper, id, &fellow_name, &brief).await?;
         sqlx::query(
-            "INSERT INTO core.fellow_task (id, fellow_id, account_id, chat_id, brief, schedule, next_run_at, anchor, session_mode) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            "INSERT INTO core.fellow_task (id, fellow_id, account_id, chat_id, brief, schedule, next_run_at, anchor, session_mode, may_act) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(id)
         .bind(fellow)
@@ -222,10 +233,11 @@ impl Fellows {
         .bind(next)
         .bind(now)
         .bind(new.session_mode.as_str())
+        .bind(new.may_act && !keeper.team)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.tell(account, fellow);
+        self.tell(keeper, fellow).await;
         let found = sqlx::query(&format!("{SELECT} WHERE id = $1")).bind(id).fetch_one(&self.db).await?;
         let mut task = row(&found);
         hydrate(&self.db, account, std::slice::from_mut(&mut task)).await?;
@@ -233,19 +245,24 @@ impl Fellows {
     }
 
     /// Stops one task for good; the fellow and its other tasks go on. Nothing is deleted.
-    pub async fn stop_task(&self, account: Uuid, task: Uuid) -> Result<Task> {
-        let done =
-            sqlx::query("UPDATE core.fellow_task SET enabled = false, paused_reason = 'Stopped by you', next_run_at = NULL WHERE account_id = $1 AND id = $2")
-                .bind(account)
-                .bind(task)
-                .execute(&self.db)
-                .await?;
+    pub async fn stop_task(&self, keeper: impl Into<Keeper>, task: Uuid) -> Result<Task> {
+        let keeper = keeper.into();
+        let account = keeper.account;
+        let done = sqlx::query(
+            "UPDATE core.fellow_task k SET enabled = false, paused_reason = 'Stopped by you', next_run_at = NULL
+             FROM core.fellow f WHERE f.id = k.fellow_id AND k.account_id = $1 AND k.id = $2 AND f.member_id IS NOT DISTINCT FROM $3",
+        )
+        .bind(account)
+        .bind(task)
+        .bind(keeper.member)
+        .execute(&self.db)
+        .await?;
         if done.rows_affected() == 0 {
             return Err(missing());
         }
         let found = sqlx::query(&format!("{SELECT} WHERE id = $1")).bind(task).fetch_one(&self.db).await?;
         let fellow_id: Uuid = found.get("fellow_id");
-        self.tell(account, fellow_id);
+        self.tell(keeper, fellow_id).await;
         let mut stopped = row(&found);
         hydrate(&self.db, account, std::slice::from_mut(&mut stopped)).await?;
         Ok(stopped)

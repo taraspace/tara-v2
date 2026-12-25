@@ -126,6 +126,12 @@ fn image_data_url(url: &str) -> bool {
 
 /// Saves a message and queues its reply. Sending the same `turn` again changes nothing.
 pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &Sent<'_>) -> Result<()> {
+    send_in(db, account, None, chat, turn, message).await
+}
+
+/// `send`, where a chat that is new is made in `team`: the team owns it and pays, and only `account` opens it. A chat
+/// that is already there stays where it is. The caller has checked that `account` is in the team.
+pub async fn send_in(db: &PgPool, account: Uuid, team: Option<Uuid>, chat: Uuid, turn: Uuid, message: &Sent<'_>) -> Result<()> {
     let Sent {
         model,
         effort,
@@ -140,6 +146,11 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
     if effort.is_some_and(|effort| !EFFORTS.contains(&effort)) {
         return Err(bad("No such effort"));
     }
+    // The clock starts the shared Fellow's runs as the team itself, so its chats have no member.
+    let (owner, member) = match team {
+        Some(team) => (team, (team != account).then_some(account)),
+        None => (account, None),
+    };
     let text = text.trim();
     if images.len() > MAX_IMAGES_PER_MESSAGE {
         return Err(bad("At most 4 images per message"));
@@ -169,19 +180,20 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
         Some(session) => (session.title, "fellow_task"),
         None => (default_title.as_str(), "session"),
     };
-    sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING")
+    sqlx::query("INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id, member_id) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING")
         .bind(chat)
-        .bind(account)
+        .bind(owner)
         .bind(chat_title)
         .bind(kind)
         .bind(fellow_session.map(|session| session.task))
+        .bind(member)
         .execute(&mut *tx)
         .await?;
     if let Some(session) = fellow_session {
         // A task's empty placeholder session becomes the first run's session and takes its run title.
         sqlx::query("UPDATE core.chat SET title = $4 WHERE id = $1 AND account_id = $2 AND kind = 'fellow_task' AND fellow_task_id = $3")
             .bind(chat)
-            .bind(account)
+            .bind(owner)
             .bind(session.task)
             .bind(session.title)
             .execute(&mut *tx)
@@ -224,13 +236,39 @@ pub async fn send(db: &PgPool, account: Uuid, chat: Uuid, turn: Uuid, message: &
     .bind(fellow_task)
     .execute(&mut *tx)
     .await?;
-    add(&mut tx, turn, &user_message(text, images)).await?;
+    let mut body = user_message(text, images);
+    if account != owner
+        && let Some(name) = speaker(&mut tx, account, chat).await?
+    {
+        body["tara_by"] = json!({"id": account, "name": name});
+    }
+    add(&mut tx, turn, &body).await?;
     sqlx::query("UPDATE core.chat SET updated_at = now() WHERE id = $1")
         .bind(chat)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// The sender's name, in a chat several people write in: the team's shared Fellow.
+async fn speaker(tx: &mut Transaction<'_, Postgres>, account: Uuid, chat: Uuid) -> Result<Option<String>> {
+    let name: Option<String> = sqlx::query_scalar(
+        "SELECT u.name FROM core.chat c JOIN core.team t ON t.id = c.account_id JOIN public.\"user\" u ON u.id = $2
+         WHERE c.id = $1 AND c.member_id IS NULL",
+    )
+    .bind(chat)
+    .bind(account)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(name.map(|name| {
+        let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+        if name.trim().is_empty() {
+            "A member".to_owned()
+        } else {
+            name.trim().to_owned()
+        }
+    }))
 }
 
 /// A user message as the model reads it. Images travel as content parts, like the
@@ -334,6 +372,18 @@ fn user_message(text: &str, images: &[Image<'_>]) -> Value {
 /// gateway must not see.
 fn for_model(message: &Value) -> Value {
     let mut clean = message.clone();
+    // Where several people write, the model is told who said what.
+    if let Some(name) = message["tara_by"]["name"].as_str() {
+        match &mut clean["content"] {
+            Value::String(text) => *text = format!("[{name}] {text}"),
+            // With pictures the words are a part of their own, or there are none.
+            Value::Array(parts) => match parts.iter_mut().find(|part| part["type"] == "text") {
+                Some(part) => part["text"] = json!(format!("[{name}] {}", part["text"].as_str().unwrap_or_default())),
+                None => parts.insert(0, json!({"type": "text", "text": format!("[{name}]")})),
+            },
+            _ => {}
+        }
+    }
     if let Some(object) = clean.as_object_mut() {
         object.retain(|key, _| !key.starts_with("tara_"));
     }
@@ -351,8 +401,8 @@ const EDITOR_PICTURE_NOTE: &str = "[The attached picture is what my Images edito
 /// with a note; without it nothing there would take Tara's steps (on a phone the editor closes with Orbit).
 pub async fn editor_open(db: &PgPool, account: Uuid, turn: Uuid) -> Result<bool> {
     let bodies: Vec<Value> = sqlx::query_scalar(
-        "SELECT m.body FROM core.message m JOIN core.turn t ON t.id = m.turn_id
-         WHERE t.id = $1 AND t.account_id = $2 AND m.body->>'role' = 'user'",
+        "SELECT m.body FROM core.message m JOIN core.turn t ON t.id = m.turn_id JOIN core.chat c ON c.id = t.chat_id
+         WHERE t.id = $1 AND t.account_id = $2 AND core.opens_chat(c.account_id, c.member_id, $2) AND m.body->>'role' = 'user'",
     )
     .bind(turn)
     .bind(account)
@@ -379,6 +429,7 @@ pub async fn sent_picture(db: &PgPool, account: Uuid, turn: Uuid, number: usize)
         "SELECT m.id, m.body FROM core.turn now
          JOIN core.turn t ON t.chat_id = now.chat_id AND t.account_id = now.account_id AND t.parent_id IS NULL AND t.seq <= now.seq
          JOIN core.message m ON m.turn_id = t.id
+         JOIN core.chat c ON c.id = now.chat_id AND core.opens_chat(c.account_id, c.member_id, $2)
          WHERE now.id = $1 AND now.account_id = $2 AND m.body->>'role' = 'user' AND jsonb_typeof(m.body->'tara_attachments') = 'array'
          ORDER BY t.seq DESC, m.id DESC LIMIT 1",
     )
@@ -409,6 +460,7 @@ pub async fn tool_calls(db: &PgPool, account: Uuid, turn: Uuid, tool: &str) -> R
          JOIN core.message m ON m.turn_id = t.id AND m.body->>'role' = 'assistant'
          CROSS JOIN LATERAL jsonb_array_elements(
              CASE WHEN jsonb_typeof(m.body->'tool_calls') = 'array' THEN m.body->'tool_calls' ELSE '[]' END) AS call
+         JOIN core.chat c ON c.id = now.chat_id AND core.opens_chat(c.account_id, c.member_id, $2)
          WHERE now.id = $1 AND now.account_id = $2 AND call->'function'->>'name' = $3
            AND call->>'id' IS NOT NULL AND call->'function'->>'arguments' IS NOT NULL
          ORDER BY m.id",
@@ -517,7 +569,7 @@ fn says_nothing(message: &Value) -> bool {
 }
 
 async fn owned(tx: &mut Transaction<'_, Postgres>, account: Uuid, chat: Uuid) -> Result<()> {
-    let found = sqlx::query("SELECT 1 FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
+    let found = sqlx::query("SELECT 1 FROM core.chat WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL")
         .bind(chat)
         .bind(account)
         .fetch_optional(&mut **tx)
@@ -571,6 +623,14 @@ pub struct Claimed {
     pub fellow_task_id: Option<Uuid>,
     /// How much Tara asks this account before acting. Read once, when the turn is claimed.
     pub approval: Approval,
+    /// `approval` comes from the task's own yes (`core.fellow_task.may_act`), not from the person's setting.
+    pub task_yes: bool,
+    /// The team whose session this is: it pays, and `account` is the member who asked.
+    pub team: Option<Uuid>,
+    /// The chat is the team's shared Fellow's: everyone in the team reads it. `account` is the team in its own runs.
+    pub shared: bool,
+    /// Teams are open to this person, so personal Tara may read theirs. Set by the worker.
+    pub teams: bool,
 }
 
 /// How much Tara asks before acting: `standard` asks for destructive or external tools only,
@@ -648,6 +708,7 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
                                     AND a.closed_at IS NULL AND a.expires_at > now())
                         OR EXISTS (SELECT 1 FROM core.turn n WHERE n.chat_id = t.chat_id AND n.parent_id IS NULL
                                    AND n.seq > t.seq AND n.status = 'queued')))
+               OR (t.status = 'waiting' AND t.stop_requested)
                OR (t.status = 'running' AND t.lease_until < now()))
             ORDER BY coalesce(b.n, 0), t.seq
             LIMIT 1 FOR UPDATE OF t SKIP LOCKED
@@ -657,7 +718,9 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
              lease_until = now() + make_interval(secs => $2)
          FROM next WHERE t.id = next.id
          RETURNING t.id, t.chat_id, t.account_id, t.seq, t.model, t.epoch, t.attempts, t.parent_id, t.stop_requested,
-             t.can_ask, t.effort, t.device, t.genius, t.max_steps, t.fellow_task_id, extract(epoch FROM now() - greatest(t.created_at,
+             t.can_ask, t.effort, t.device, t.genius, t.max_steps, t.fellow_task_id,
+             (SELECT c.account_id FROM core.chat c JOIN core.team tm ON tm.id = c.account_id WHERE c.id = t.chat_id) AS team,
+             (SELECT c.member_id IS NULL FROM core.chat c WHERE c.id = t.chat_id) AS open_chat, extract(epoch FROM now() - greatest(t.created_at,
                  (SELECT max(a.answered_at) FROM core.ask a WHERE a.turn_id = t.id)))::float8 AS age",
     )
     .bind(per_account)
@@ -665,10 +728,28 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    let approval = if let Some(ref row) = row {
-        approval_mode(db, row.get("account_id")).await?
-    } else {
-        Approval::Standard
+    // A scheduled run of a task the person said yes to when they made it. Only in Personal, and not for its helpers.
+    let task_yes = match row {
+        Some(ref row)
+            if row.get::<Option<Uuid>, _>("team").is_none() && row.get::<Option<Uuid>, _>("parent_id").is_none() && !row.get::<bool, _>("can_ask") =>
+        {
+            match row.get::<Option<Uuid>, _>("fellow_task_id") {
+                Some(task) => sqlx::query_scalar("SELECT may_act FROM core.fellow_task WHERE id = $1 AND account_id = $2 AND enabled")
+                    .bind(task)
+                    .bind(row.get::<Uuid, _>("account_id"))
+                    .fetch_optional(db)
+                    .await?
+                    .unwrap_or(false),
+                None => false,
+            }
+        }
+        _ => false,
+    };
+    // A team session always asks the standard way: a person's own choice is about their own things.
+    let approval = match row {
+        Some(_) if task_yes => Approval::Yolo,
+        Some(ref row) if row.get::<Option<Uuid>, _>("team").is_none() => approval_mode(db, row.get("account_id")).await?,
+        _ => Approval::Standard,
     };
     Ok(row.map(|row| Claimed {
         turn: row.get("id"),
@@ -688,6 +769,10 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
         max_steps: row.get("max_steps"),
         fellow_task_id: row.get("fellow_task_id"),
         approval,
+        task_yes,
+        team: row.get("team"),
+        shared: row.get::<Option<Uuid>, _>("team").is_some() && row.get("open_chat"),
+        teams: false,
     }))
 }
 
@@ -710,8 +795,10 @@ impl Claimed {
     /// Keeps the turn. `None`: another worker has it. `Some(true)`: the person asked to stop.
     pub async fn beat(&self, db: &PgPool, lease: Duration) -> Result<Option<bool>> {
         let row = sqlx::query(
-            "UPDATE core.turn SET lease_until = now() + make_interval(secs => $3)
-             WHERE id = $1 AND epoch = $2 AND status = 'running' RETURNING stop_requested",
+            "UPDATE core.turn t SET lease_until = now() + make_interval(secs => $3) FROM core.chat c
+             WHERE t.id = $1 AND t.epoch = $2 AND t.status = 'running' AND c.id = t.chat_id
+             RETURNING t.stop_requested OR ((c.member_id IS NOT NULL OR c.account_id <> t.account_id)
+                 AND NOT core.opens_chat(c.account_id, c.member_id, t.account_id))",
         )
         .bind(self.turn)
         .bind(self.epoch)
@@ -1266,7 +1353,7 @@ pub async fn turns_up_to(db: &PgPool, chat: Uuid, upto: i64) -> Result<i64> {
 pub async fn set_pinned(db: &PgPool, account: Uuid, turn: Uuid, pinned: bool) -> Result<()> {
     let done = sqlx::query(
         "UPDATE core.turn AS t SET pinned = $3 FROM core.chat AS c
-         WHERE t.id = $1 AND t.chat_id = c.id AND c.account_id = $2 AND t.parent_id IS NULL",
+         WHERE t.id = $1 AND t.chat_id = c.id AND core.opens_chat(c.account_id, c.member_id, $2) AND t.parent_id IS NULL",
     )
     .bind(turn)
     .bind(account)
@@ -1327,7 +1414,7 @@ pub async fn answer(db: &PgPool, account: Uuid, turn: Uuid, call: &str, reply: &
     let row = sqlx::query(
         "SELECT a.kind, a.body, a.answer, a.closed_at IS NULL AND a.expires_at > now() AND t.status = 'waiting' AS open
          FROM core.ask a JOIN core.turn t ON t.id = a.turn_id JOIN core.chat c ON c.id = t.chat_id
-         WHERE a.turn_id = $1 AND a.call_id = $2 AND t.account_id = $3 AND c.archived_at IS NULL
+         WHERE a.turn_id = $1 AND a.call_id = $2 AND t.account_id = $3 AND core.opens_chat(c.account_id, c.member_id, $3) AND c.archived_at IS NULL
          FOR UPDATE OF a",
     )
     .bind(turn)
@@ -1503,8 +1590,9 @@ pub struct Summary {
 
 const ISO: &str = "YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"";
 
-/// The person's chats, newest first. `search` needs every word in the title or a message.
-pub async fn list(db: &PgPool, account: Uuid, search: &str) -> Result<Vec<Summary>> {
+/// The person's chats, newest first: their own ones, or their sessions in `team`. `search` needs every word in the
+/// title or a message.
+pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) -> Result<Vec<Summary>> {
     let words: Vec<String> = search
         .split_whitespace()
         .take(8)
@@ -1516,7 +1604,7 @@ pub async fn list(db: &PgPool, account: Uuid, search: &str) -> Result<Vec<Summar
                 EXISTS (SELECT 1 FROM core.turn t JOIN core.ask a ON a.turn_id = t.id WHERE t.chat_id = c.id AND t.status = 'waiting'
                         AND a.answered_at IS NULL AND a.closed_at IS NULL AND a.expires_at > now()) AS asking
          FROM core.chat c
-         WHERE c.account_id = $1 AND c.archived_at IS NULL AND c.kind = 'session'
+         WHERE c.account_id = coalesce($4, $1) AND core.opens_chat(c.account_id, c.member_id, $1) AND c.archived_at IS NULL AND c.kind = 'session'
            AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS word
                            WHERE c.title NOT ILIKE word AND NOT EXISTS (
                                SELECT 1 FROM core.turn t JOIN core.message m ON m.turn_id = t.id
@@ -1526,6 +1614,7 @@ pub async fn list(db: &PgPool, account: Uuid, search: &str) -> Result<Vec<Summar
     .bind(account)
     .bind(words)
     .bind(ISO)
+    .bind(team)
     .fetch_all(db)
     .await?;
     Ok(rows
@@ -1553,7 +1642,7 @@ pub async fn call(db: &PgPool, account: Uuid, turn: Uuid, call: &str) -> Result<
          JOIN core.message m ON m.turn_id = t.id
          CROSS JOIN LATERAL jsonb_array_elements(m.body->'tool_calls') AS asked
          LEFT JOIN core.tool_run run ON run.turn_id = t.id AND run.call_id = $2
-         WHERE t.id = $1 AND t.account_id = $3 AND c.archived_at IS NULL AND asked->>'id' = $2
+         WHERE t.id = $1 AND core.opens_chat(c.account_id, c.member_id, $3) AND c.archived_at IS NULL AND asked->>'id' = $2
          LIMIT 1",
     )
     .bind(turn)
@@ -1599,12 +1688,16 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let found = sqlx::query("SELECT title FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
-        .bind(chat)
-        .bind(account)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(missing)?;
+    let found = sqlx::query(
+        "SELECT c.title, t.id AS team, t.name, t.colour FROM core.chat c
+         LEFT JOIN core.team t ON t.id = c.account_id
+         WHERE c.id = $1 AND core.opens_chat(c.account_id, c.member_id, $2) AND c.archived_at IS NULL",
+    )
+    .bind(chat)
+    .bind(account)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(missing)?;
     let rows = sqlx::query(
         "SELECT m.id, m.turn_id, m.body, t.model, to_char(m.created_at AT TIME ZONE 'UTC', $2) AS at
          FROM core.turn t JOIN core.message m ON m.turn_id = t.id
@@ -1651,6 +1744,9 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
             let images: Vec<&str> = body["tara_attachments"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let mut message = json!({"id": row.get::<i64, _>("id").to_string(), "turn": turn, "role": role, "text": text,
                 "tools": tools, "at": row.get::<String, _>("at")});
+            if let Some(name) = body["tara_by"]["name"].as_str() {
+                message["by"] = json!(name);
+            }
             if role == "assistant" {
                 message["model"] = json!(row.get::<String, _>("model"));
                 if let Some(update) = body["tara_fellow_update"].as_object() {
@@ -1699,7 +1795,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
         })
         .collect();
     let turns = sqlx::query(
-        "SELECT id, status, error, model, effort, pinned, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
+        "SELECT id, account_id, status, error, model, effort, pinned, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                 to_char(finished_at AT TIME ZONE 'UTC', $2) AS finished_at
          FROM core.turn WHERE chat_id = $1 AND parent_id IS NULL ORDER BY seq DESC LIMIT 20",
     )
@@ -1743,11 +1839,14 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
             let asks: Vec<Value> = asks.iter().filter(|a| a.get::<Uuid, _>("turn_id") == id).map(shown_ask).collect();
             json!({"id": id, "status": row.get::<String, _>("status"), "error": row.get::<Option<String>, _>("error"), "agents": agents, "asks": asks,
                 "model": row.get::<String, _>("model"), "effort": row.get::<Option<String>, _>("effort"),
-                "pinned": row.get::<bool, _>("pinned"),
+                "pinned": row.get::<bool, _>("pinned"), "mine": row.get::<Uuid, _>("account_id") == account,
                 "created_at": row.get::<String, _>("created_at"), "finished_at": row.get::<Option<String>, _>("finished_at")})
         })
         .collect();
-    Ok(json!({"id": chat, "title": found.get::<String, _>("title"), "messages": messages, "turns": turns}))
+    let team = found
+        .get::<Option<Uuid>, _>("team")
+        .map(|id| json!({"id": id, "name": found.get::<String, _>("name"), "colour": found.get::<String, _>("colour")}));
+    Ok(json!({"id": chat, "title": found.get::<String, _>("title"), "team": team, "messages": messages, "turns": turns}))
 }
 
 fn shown_ask(row: &sqlx::postgres::PgRow) -> Value {
@@ -1785,12 +1884,14 @@ pub async fn rename(db: &PgPool, account: Uuid, chat: Uuid, name: &str) -> Resul
     if name.is_empty() || name.chars().count() > 160 || name.contains('\0') {
         return Err(bad("A title has 1 to 160 characters"));
     }
-    let done = sqlx::query("UPDATE core.chat SET title = $3 WHERE id = $1 AND account_id = $2 AND archived_at IS NULL AND kind = 'session'")
-        .bind(chat)
-        .bind(account)
-        .bind(name)
-        .execute(db)
-        .await?;
+    let done = sqlx::query(
+        "UPDATE core.chat SET title = $3 WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL AND kind = 'session'",
+    )
+    .bind(chat)
+    .bind(account)
+    .bind(name)
+    .execute(db)
+    .await?;
     if done.rows_affected() == 0 {
         return Err(missing());
     }
@@ -1800,9 +1901,10 @@ pub async fn rename(db: &PgPool, account: Uuid, chat: Uuid, name: &str) -> Resul
 /// A session's view of Orbit is a few tabs and ids, never the apps' data.
 const MAX_ORBIT_BYTES: usize = 8 * 1024;
 
-/// What the session had open in Orbit; null when nothing was saved.
+/// What the session had open in Orbit; null when nothing was saved. The shared Fellow's chat keeps none: many people
+/// have it open, each with their own screen.
 pub async fn orbit(db: &PgPool, account: Uuid, chat: Uuid) -> Result<Value> {
-    let row = sqlx::query("SELECT orbit FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
+    let row = sqlx::query("SELECT CASE WHEN member_id IS NULL AND account_id <> $2 THEN NULL ELSE orbit END AS orbit FROM core.chat WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL")
         .bind(chat)
         .bind(account)
         .fetch_optional(db)
@@ -1818,7 +1920,7 @@ pub async fn save_orbit(db: &PgPool, account: Uuid, chat: Uuid, view: &Value) ->
     if !view.is_object() || text.len() > MAX_ORBIT_BYTES || text.contains("\\u0000") {
         return Err(bad("What Orbit has open is a small JSON object"));
     }
-    let done = sqlx::query("UPDATE core.chat SET orbit = $3 WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
+    let done = sqlx::query("UPDATE core.chat SET orbit = CASE WHEN member_id IS NULL AND account_id <> $2 THEN NULL ELSE $3 END WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL")
         .bind(chat)
         .bind(account)
         .bind(view)
@@ -1833,11 +1935,12 @@ pub async fn save_orbit(db: &PgPool, account: Uuid, chat: Uuid, view: &Value) ->
 /// Takes a chat off the person's list and stops its replies. Nothing is deleted.
 pub async fn archive(db: &PgPool, account: Uuid, chat: Uuid) -> Result<()> {
     let mut tx = db.begin().await?;
-    let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM core.chat WHERE id = $1 AND account_id = $2 AND archived_at IS NULL")
-        .bind(chat)
-        .bind(account)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM core.chat WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL")
+            .bind(chat)
+            .bind(account)
+            .fetch_optional(&mut *tx)
+            .await?;
     if kind.as_deref() != Some("session") {
         return Err(missing());
     }
@@ -1864,6 +1967,22 @@ const STOP_SQL: &str = "UPDATE core.turn SET stop_requested = true,
 /// Stops a reply and its subagents.
 pub async fn stop(db: &PgPool, account: Uuid, turn: Uuid) -> Result<()> {
     status(db, account, turn).await?;
+    // Everyone sees the shared Fellow work. Whoever asked stops it, and so do the owner and admins.
+    let may: bool = sqlx::query_scalar(
+        "SELECT t.account_id = $2 OR EXISTS (SELECT 1 FROM core.team_member m WHERE m.team_id = c.account_id AND m.account_id = $2
+             AND m.removed_at IS NULL AND m.role IN ('owner', 'admin'))
+         FROM core.turn t JOIN core.chat c ON c.id = t.chat_id WHERE t.id = $1",
+    )
+    .bind(turn)
+    .bind(account)
+    .fetch_one(db)
+    .await?;
+    if !may {
+        return Err(Error(
+            StatusCode::FORBIDDEN,
+            "Only the person who asked, the owner or an admin can stop this".into(),
+        ));
+    }
     let mut tx = db.begin().await?;
     for subagents in [false, true] {
         sqlx::query(STOP_SQL).bind(turn).bind(None::<Uuid>).bind(subagents).execute(&mut *tx).await?;
@@ -1873,14 +1992,36 @@ pub async fn stop(db: &PgPool, account: Uuid, turn: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// `(status, error)` of the person's own turn.
+/// The team that owns this chat, if one does. Says nothing about who may open it.
+pub async fn team_of_chat(db: &PgPool, chat: Uuid) -> Result<Option<Uuid>> {
+    Ok(
+        sqlx::query_scalar("SELECT c.account_id FROM core.chat c JOIN core.team t ON t.id = c.account_id WHERE c.id = $1")
+            .bind(chat)
+            .fetch_optional(db)
+            .await?,
+    )
+}
+
+pub async fn team_of_turn(db: &PgPool, turn: Uuid) -> Result<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT c.account_id FROM core.turn t JOIN core.chat c ON c.id = t.chat_id JOIN core.team tm ON tm.id = c.account_id WHERE t.id = $1",
+    )
+    .bind(turn)
+    .fetch_optional(db)
+    .await?)
+}
+
+/// `(status, error)` of a turn in a chat the person opens now.
 pub async fn status(db: &PgPool, account: Uuid, turn: Uuid) -> Result<(String, Option<String>)> {
-    let row = sqlx::query("SELECT status, error FROM core.turn WHERE id = $1 AND account_id = $2")
-        .bind(turn)
-        .bind(account)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(missing)?;
+    let row = sqlx::query(
+        "SELECT t.status, t.error FROM core.turn t JOIN core.chat c ON c.id = t.chat_id
+         WHERE t.id = $1 AND core.opens_chat(c.account_id, c.member_id, $2)",
+    )
+    .bind(turn)
+    .bind(account)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(missing)?;
     Ok((row.get("status"), row.get("error")))
 }
 

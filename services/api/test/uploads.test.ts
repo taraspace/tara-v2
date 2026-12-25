@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import type { Storage } from "../src/uploads/r2.ts";
-import { testApp, WEB } from "./harness.ts";
+import { testApp, testServer, WEB } from "./harness.ts";
 
 function fakeStorage(files: Map<string, { bytes: Uint8Array; contentType: string }>): Storage {
   return {
@@ -103,6 +103,50 @@ describe("uploads", () => {
     expect((await stored(`/v1/attachments/${key}`, { token: other.token })).status).toBe(404);
     expect((await stored("/v1/attachments/lastwagon/someone/photo.jpg", { token: me.token })).status).toBe(404);
     expect((await stored("/v1/attachments/chat/missing/photo.jpg", { token: me.token })).status).toBe(404);
+  });
+
+  test("a picture sent to a team's shared Fellow opens for the team, for as long as they are in it", async () => {
+    const kept = new Map<string, { bytes: Uint8Array; contentType: string }>();
+    const { app, pglite } = await testServer(fakeStorage(kept));
+    const call = caller(app);
+    const [sender, mate, stranger] = [await signUp(call, "sender"), await signUp(call, "mate"), await signUp(call, "stranger")];
+    const id = async (who: { token: string }) => ((await (await call("/v1/me", { token: who.token })).json()) as { user: { id: string } }).user.id;
+    const [senderId, mateId] = [await id(sender), await id(mate)];
+    const upload = async () => ((await (await call("/v1/uploads", { method: "POST", token: sender.token, body: good })).json()) as { key: string }).key;
+    const [shared, own, personal, unsent] = [await upload(), await upload(), await upload(), await upload()];
+    const team = crypto.randomUUID();
+    await pglite.exec(`
+      INSERT INTO core.account (id) VALUES ('${senderId}'), ('${mateId}'), ('${team}') ON CONFLICT DO NOTHING;
+      INSERT INTO core.team (id, name, colour, created_by) VALUES ('${team}', 'Rocket', 'blue', '${senderId}');
+      INSERT INTO core.team_member (team_id, account_id, role) VALUES ('${team}', '${senderId}', 'owner'), ('${team}', '${mateId}', 'member');`);
+    const sent = async (key: string, account: string, member: string | null, kind: string) => {
+      const [chat, turn] = [crypto.randomUUID(), crypto.randomUUID()];
+      await pglite.query("INSERT INTO core.chat (id, account_id, title, kind, member_id) VALUES ($1, $2, 'x', $3, $4)", [chat, account, kind, member]);
+      await pglite.query("INSERT INTO core.turn (id, chat_id, account_id, model) VALUES ($1, $2, $3, 'm')", [turn, chat, senderId]);
+      await pglite.query("INSERT INTO core.message (turn_id, body) VALUES ($1, $2)", [turn, { role: "user", content: "x", tara_attachments: [key] }]);
+      return chat;
+    };
+    const channel = await sent(shared, team, null, "fellow");
+    await sent(own, team, senderId, "session");
+    await sent(personal, senderId, null, "session");
+    const status = async (who: { token: string }, key: string) => (await call(`/v1/attachments/${key}`, { token: who.token })).status;
+
+    expect(await status(mate, shared)).toBe(200);
+    expect(await status(stranger, shared)).toBe(404);
+    expect((await call(`/v1/attachments/${shared}`)).status).toBe(401);
+    // Only what was sent there: not the sender's own team session, their Personal chat, or a picture never sent.
+    for (const key of [own, personal, unsent, `chat/${senderId}/../${shared}`, `chat/x' OR true--/a.jpeg`]) expect(await status(mate, key)).toBe(404);
+    for (const [close, open] of [
+      [`UPDATE core.chat SET archived_at = now() WHERE id = '${channel}'`, `UPDATE core.chat SET archived_at = NULL WHERE id = '${channel}'`],
+      [`UPDATE core.team SET closed_at = now()`, `UPDATE core.team SET closed_at = NULL`],
+      [`UPDATE core.team_member SET removed_at = now() WHERE role = 'member'`, `UPDATE core.team_member SET removed_at = NULL`],
+    ]) {
+      await pglite.exec(close!);
+      expect(await status(mate, shared)).toBe(404);
+      expect(await status(sender, shared)).toBe(200);
+      await pglite.exec(open!);
+      expect(await status(mate, shared)).toBe(200);
+    }
   });
 
   test("non-image content is never served as an attachment", async () => {

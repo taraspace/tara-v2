@@ -252,9 +252,29 @@ pub async fn hold(db: &PgPool, account: Uuid, key: &str, kind: &str, amount: i64
 
 /// `hold` for work meant to run long: `seconds` says when it counts as abandoned, in place of the usual time.
 pub async fn hold_for(db: &PgPool, account: Uuid, key: &str, kind: &str, amount: i64, use_free: bool, seconds: Option<i32>) -> Result<Uuid> {
+    hold_as(db, account, None, key, kind, amount, use_free, seconds).await
+}
+
+/// `hold_for`, on a team's credit, for the member `actor` who caused it. The team's and the member's monthly limits are
+/// checked with the wallet locked, so many requests at once cannot pass them. `None` is a person's own credit.
+#[allow(clippy::too_many_arguments)]
+pub async fn hold_as(
+    db: &PgPool,
+    account: Uuid,
+    actor: Option<Uuid>,
+    key: &str,
+    kind: &str,
+    amount: i64,
+    use_free: bool,
+    seconds: Option<i32>,
+) -> Result<Uuid> {
     check(amount)?;
     let mut tx = db.begin().await?;
     let wallet = lock(&mut tx, account).await?;
+    let use_free = use_free && actor.is_none();
+    if let Some(actor) = actor {
+        within_limits(&mut tx, account, actor, amount, wallet.paid).await?;
+    }
     let free = if use_free { wallet.free.min(amount) } else { 0 };
     let paid = amount - free;
     if paid > wallet.paid {
@@ -262,8 +282,8 @@ pub async fn hold_for(db: &PgPool, account: Uuid, key: &str, kind: &str, amount:
     }
     let id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO core.operation (id, account_id, idempotency_key, kind, status, free_held, paid_held, held_until)
-         VALUES ($1, $2, $3, $4, 'held', $5, $6, now() + make_interval(secs => $7)) ON CONFLICT (account_id, idempotency_key) DO NOTHING",
+        "INSERT INTO core.operation (id, account_id, idempotency_key, kind, status, free_held, paid_held, held_until, actor_id)
+         VALUES ($1, $2, $3, $4, 'held', $5, $6, now() + make_interval(secs => $7), $8) ON CONFLICT (account_id, idempotency_key) DO NOTHING",
     )
     .bind(id)
     .bind(account)
@@ -272,6 +292,7 @@ pub async fn hold_for(db: &PgPool, account: Uuid, key: &str, kind: &str, amount:
     .bind(free)
     .bind(paid)
     .bind(seconds.map(f64::from))
+    .bind(actor)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -286,6 +307,51 @@ pub async fn hold_for(db: &PgPool, account: Uuid, key: &str, kind: &str, amount:
         .await?;
     tx.commit().await?;
     Ok(id)
+}
+
+/// What a team spent this calendar month (UTC), held credit included: by everyone, and by one member.
+pub const TEAM_SPENT_SQL: &str = "SELECT coalesce(sum(CASE WHEN status = 'held' THEN paid_held ELSE charged END), 0)::bigint AS everyone,
+        coalesce(sum(CASE WHEN status = 'held' THEN paid_held ELSE charged END) FILTER (WHERE actor_id = $2), 0)::bigint AS one
+     FROM core.operation WHERE account_id = $1 AND actor_id IS NOT NULL AND status IN ('held', 'charged')
+       AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
+
+/// Refuses a hold by someone not in the team, past a limit, or more than the team has. Each says which it was, and
+/// none ever turns to the member's own credit.
+///
+/// The team as its own actor is its shared Fellow at work, which has a limit of its own.
+async fn within_limits(tx: &mut Transaction<'_, Postgres>, team: Uuid, actor: Uuid, amount: i64, left: i64) -> Result<()> {
+    let limits = sqlx::query(
+        "SELECT t.monthly_limit AS team, CASE WHEN t.id = $2 THEN t.fellow_limit ELSE m.monthly_limit END AS member
+         FROM core.team t LEFT JOIN core.team_member m ON m.team_id = t.id AND m.account_id = $2 AND m.removed_at IS NULL
+         WHERE t.id = $1 AND (t.id = $2 OR m.account_id IS NOT NULL) AND t.closed_at IS NULL",
+    )
+    .bind(team)
+    .bind(actor)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| Error(StatusCode::FORBIDDEN, "You are not in this team any more".into()))?;
+    let spent = sqlx::query(TEAM_SPENT_SQL).bind(team).bind(actor).fetch_one(&mut **tx).await?;
+    let refuse = |why: &str| Err(Error(StatusCode::PAYMENT_REQUIRED, why.into()));
+    if amount > left {
+        return refuse("The team is out of credit. Anyone in the team can add some.");
+    }
+    if limits
+        .get::<Option<i64>, _>("member")
+        .is_some_and(|most| spent.get::<i64, _>("one") + amount > most)
+    {
+        return refuse(if actor == team {
+            "The team's Fellow reached its monthly limit. The owner or an admin can raise it."
+        } else {
+            "You reached your monthly limit in this team. The owner or an admin can raise it."
+        });
+    }
+    if limits
+        .get::<Option<i64>, _>("team")
+        .is_some_and(|most| spent.get::<i64, _>("everyone") + amount > most)
+    {
+        return refuse("The team reached its monthly limit. The owner or an admin can raise it.");
+    }
+    Ok(())
 }
 
 /// Turns a hold into the real charge and returns what was charged. Less than held: the rest goes back, paid

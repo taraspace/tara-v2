@@ -15,16 +15,19 @@ export function ChatSession() {
   const status = useWorkspaceStore((state) => state.viewer.status);
   const missing = useWorkspaceStore((state) => state.missing[id]);
 
+  // Where the chat belongs, once it is read; a team's fellows are in that team's list.
+  const team = useWorkspaceStore((state) => state.chats[id]?.team?.id);
+
   // A fellow's chat is its own channel, not a normal session. Old links move to the channel workspace.
   useEffect(() => {
     if (status !== "user" || missing) return;
     let stale = false;
-    fellowsClient.list().then(
-      (fellows) => { if (!stale && fellows.some((fellow) => fellow.id === id)) router.replace(`/fellows/${id}`); },
+    fellowsClient(team).list().then(
+      ({ fellows, shared }) => { if (!stale && (shared?.id === id || fellows.some((fellow) => fellow.id === id))) router.replace(`/fellows/${id}`); },
       () => undefined,
     );
     return () => { stale = true; };
-  }, [id, status, missing, router]);
+  }, [id, status, missing, team, router]);
 
   if (status === "loading") return <ConversationSkeleton />;
   if (status === "user" && !missing) return <ChatConversation key={id} sessionId={id} />;

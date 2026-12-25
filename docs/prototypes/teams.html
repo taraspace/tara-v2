@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tara Teams: picture of the idea</title>
+<style>
+:root{--bg:#0a0a0a;--card:#151515;--up:#1d1d1d;--ink:#ededed;--soft:#a3a3a3;--line:#2a2a2a;--team:#ededed;--on:#0a0a0a;--sam:#5aa5ee;--alex:#b388ee;--mei:#3dbd9c;--leo:#e2ab45}
+@media(prefers-color-scheme:light){:root{--bg:#fff;--card:#f7f7f7;--up:#efefef;--ink:#141414;--soft:#5f5f5f;--line:#e2e2e2;--team:#141414;--on:#fff;--sam:#2470b8;--alex:#7c4cc4;--mei:#13775f;--leo:#8f6208}}
+[data-team=me]{--team:#ededed;--on:#0a0a0a}[data-team=bakery]{--team:#f09055;--on:#1c0d04}[data-team=football]{--team:#5cc486;--on:#04160b}
+@media(prefers-color-scheme:light){[data-team=me]{--team:#141414;--on:#fff}[data-team=bakery]{--team:#b14e17;--on:#fff}[data-team=football]{--team:#1c7443;--on:#fff}}
+*{box-sizing:border-box}html,body{height:100%}html{color-scheme:light dark;scrollbar-width:thin}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Geist,system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;text-align:left;padding:0}
+:focus-visible{outline:2px solid var(--team);outline-offset:2px}
+svg.i{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{display:grid;grid-template-columns:236px minmax(0,1fr) minmax(0,1.02fr);height:100dvh}
+.side,.mid{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+.side{padding:10px}.soft{color:var(--soft)}.sm{font-size:13px}
+.sw{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 10px;border-radius:12px;background:var(--card)}
+.crest{width:30px;height:30px;border-radius:9px;background:var(--team);color:var(--on);display:grid;place-items:center;font-weight:650;flex:none}
+.sw b,.opt b{display:block;font-weight:600;line-height:1.25}.grow{flex:1;min-width:0}
+.menu{position:absolute;z-index:5;top:64px;left:10px;width:266px;background:var(--up);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 14px 40px #0006}
+.menu[hidden]{display:none}.opt{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 8px;border-radius:9px}.opt:hover,.ses:hover,.link:hover{background:var(--card)}
+.menu .opt:hover{background:var(--line)}
+.lab{font-size:13px;color:var(--soft);padding:20px 10px 6px;display:flex;align-items:center;gap:6px}.lab svg{width:14px;height:14px}
+.ses,.link{display:block;width:100%;min-height:40px;padding:8px 10px;border-radius:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ses[aria-current=true]{background:var(--card);box-shadow:inset 3px 0 var(--team)}.new{color:var(--soft)}
+.end{margin-top:auto}.link{display:flex;gap:10px;align-items:center}.cnt{margin-left:auto;background:var(--team);color:var(--on);border-radius:9px;padding:0 7px;font-size:12px;font-weight:650}
+.head{min-height:52px;display:flex;align-items:center;gap:8px;padding:8px 18px;border-bottom:1px solid var(--line)}.head b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.talk{flex:1;overflow:auto;padding:22px 20px;display:flex;flex-direction:column;gap:16px}
+.me{align-self:flex-end;max-width:85%;background:var(--card);border-radius:16px 16px 4px 16px;padding:10px 14px}.tara{max-width:94%;white-space:pre-line}
+.did{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:10px;min-height:42px}.did svg{color:var(--team)}
+.box{margin:0 16px 14px;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:8px 8px 8px 16px}
+.box:focus-within{border-color:var(--team)}.box form{display:flex;gap:8px;align-items:center}.box input{flex:1;min-width:0;background:none;border:0;outline:0;min-height:42px}
+.send{width:38px;height:38px;border-radius:50%;background:var(--team);color:var(--on);display:grid;place-items:center;flex:none}
+.pay{margin:0 18px 8px;font-size:13px;color:var(--soft);display:flex;gap:6px;align-items:center}.pay svg{width:14px;height:14px}
+.orbit{display:flex;flex-direction:column;min-height:0;min-width:0;background:color-mix(in oklab,var(--team) 5%,var(--bg))}
+.view{flex:1;overflow:auto;padding:0 20px 16px}.top{display:flex;align-items:center;gap:10px;padding:14px 20px 8px}.top h1{font-size:20px;margin:0;font-weight:620}.faces{margin-left:auto;display:flex}
+.f{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:650;color:var(--bg);border:2px solid var(--bg);margin-left:-6px;flex:none}
+.dock{display:flex;gap:4px;margin:0 12px 12px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+.dock button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;border-radius:10px;color:var(--soft);font-size:14px}.dock button[aria-pressed=true]{background:var(--team);color:var(--on);font-weight:600}
+.view.b{display:flex;flex-direction:column;overflow:hidden}.map{width:100%;flex:1;min-height:0;display:block}.map g[tabindex]{cursor:pointer;outline:0}.map g[tabindex]:focus-visible .hit{stroke:var(--ink);stroke-width:2}
+.map text{fill:var(--ink);font-size:13px;text-anchor:middle}.map .who{font-weight:650;font-size:14px}.map line{stroke:var(--soft);stroke-opacity:.45;stroke-width:1.4}.dim{opacity:.14}.map g,.map line{transition:opacity .2s}
+.live{fill:none;stroke-width:2;animation:p 2s ease-out infinite;transform-box:fill-box;transform-origin:center}@keyframes p{from{transform:scale(.7);opacity:1}to{transform:scale(1.7);opacity:0}}
+.info{border-top:1px solid var(--line);padding:12px 0 0;min-height:124px;width:100%;flex:none}.info h2{font-size:16px;margin:0 0 2px}.info p{margin:0 0 8px}
+.btn{display:inline-flex;align-items:center;min-height:38px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.btn.go{background:var(--team);color:var(--on);border-color:var(--team);font-weight:600}
+.paper{max-width:560px;margin:auto}.paper h2{font-size:24px;margin:10px 0 2px}.ln{display:grid;grid-template-columns:1fr auto;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.ln small{color:var(--c);font-size:13px;white-space:nowrap}.ln.fresh{animation:h 2.5s}@keyframes h{from{background:color-mix(in oklab,var(--c) 35%,transparent)}to{background:transparent}}
+.now{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);margin:0 0 10px;min-height:22px}.dot{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.per{display:flex;gap:12px;align-items:center;min-height:58px;border-bottom:1px solid var(--line)}.per .f{margin:0;width:34px;height:34px}.inv{display:flex;gap:8px;margin:16px 0 6px}.inv input{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px}
+.tabs{display:none}
+@media(max-width:900px){.app{grid-template-columns:1fr;height:calc(100dvh - 58px)}.app>*{display:none!important;border:0}.app[data-pane=side] .side,.app[data-pane=mid] .mid,.app[data-pane=orbit] .orbit{display:flex!important}
+.tabs{display:flex;height:58px;border-top:1px solid var(--line)}.tabs button{flex:1;text-align:center;color:var(--soft)}.tabs button[aria-pressed=true]{color:var(--team);font-weight:650}.dock span{display:none}.view{padding:0 8px 12px}.info{padding:12px 8px 0}.map text{font-size:14.5px}.map .who{font-size:15px}}
+@media(max-width:1150px) and (min-width:901px){.app{grid-template-columns:200px 1fr 1fr}.dock span{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div class="app" data-pane="mid">
+<aside class="side"><button class="sw" id="sw" aria-expanded="false"></button><div class="menu" id="menu" hidden></div>
+<div class="lab"><svg class="i"><use href="#lock"/></svg>My sessions</div><div id="ses"></div>
+<div class="end" id="wait"></div></aside>
+<main class="mid"><div class="head"><b id="title"></b></div><div class="talk" id="talk" aria-live="polite"></div>
+<div class="pay" id="pay"></div><div class="box"><form id="form"><input id="msg" aria-label="Message Tara" autocomplete="off"><button class="send" aria-label="Send"><svg class="i"><use href="#up"/></svg></button></form></div></main>
+<section class="orbit" aria-label="Orbit"><div class="top" id="top"></div><div class="view" id="view"></div><div class="dock" id="dock"></div></section>
+</div>
+<nav class="tabs" id="tabs"><button data-p="side">Sessions</button><button data-p="mid">Tara</button><button data-p="orbit">Team</button></nav>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol><symbol id="down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+<symbol id="brain" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="m11 7.500-5 8M13 7.500l5 8M7.500 18h9"/></symbol>
+<symbol id="note" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h5"/></symbol><symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M3 6h6l2 3h10v10H3z"/></symbol><symbol id="ppl" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 3-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4"/></symbol></defs></svg>
+<script>
+const $=i=>document.getElementById(i),ic=n=>`<svg class="i" aria-hidden="true"><use href="#${n}"/></svg>`,esc=t=>t.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const T={
+me:{name:"Personal",sub:"Only you",crest:"M",people:{you:["You","--team",80,60,"Owner"]},things:{},sessions:[
+ {id:"p1",who:"you",t:"My week",talk:[["me","What do I have this week?"],["tara","Here is everything, from you and your teams:\n\nMonday · Dentist · Personal\nTuesday · Order flour · Bakery\nWednesday · Training · Football"]]},{id:"p2",who:"you",t:"Holiday ideas",talk:[["me","Where is warm in March?"],["tara","Hoi An and Penang are both warm and easy to reach."]]}]},
+bakery:{name:"Bakery",sub:"4 people",crest:"B",people:{you:["You","--team",80,55,"Owner"],sam:["Sam","--sam",360,55,"Admin"],alex:["Alex","--alex",80,480,"Member"],mei:["Mei","--mei",360,480,"Member"]},
+ things:{note:["Bread recipe","note",100,268],cal:["Opening day","cal",220,268],file:["Price list","file",340,268]},
+ sessions:[{id:"b1",who:"you",t:"Fix the bread recipe",x:78,y:165,to:["note"],when:"now",talk:[["me","Read our bread recipe. Is anything missing?"],["tara","The recipe has no oven temperature. Shall I add one?"]]},
+ {id:"b2",who:"you",t:"Opening day plan",x:190,y:105,to:["cal","note"],when:"1 hour ago",talk:[["me","What is left before we open?"],["tara","Sam still has to order the flour, and Mei is making the poster."]]},
+ {id:"s1",who:"sam",t:"Flour prices",x:365,y:165,to:["file"],when:"20 min ago",sum:"Compared three sellers and updated the price list."},{id:"s2",who:"sam",t:"Tuesday order",x:272,y:158,to:["cal","file"],when:"yesterday",sum:"Planned the order and put it in the calendar."},
+ {id:"a1",who:"alex",t:"Sourdough timing",x:78,y:372,to:["note"],when:"now",live:1,sum:"Working on how long the dough should rest."},{id:"m1",who:"mei",t:"Opening poster",x:220,y:388,to:["cal"],when:"2 hours ago",sum:"Made two posters for opening day."},{id:"m2",who:"mei",t:"Menu prices",x:360,y:372,to:["file"],when:"yesterday",sum:"Set prices from the price list."}],
+ note:["Bread recipe",[["500 g strong flour","alex"],["350 g water","alex"],["10 g salt","sam"]],["alex","Let the dough rest for 40 minutes"]],cal:[["Order flour, Tuesday","sam"],["Opening day, 1 March","you"]],file:[["price-list.pdf","sam"],["poster-1.png","mei"]]},
+football:{name:"Football",sub:"3 people",crest:"F",people:{you:["You","--team",80,55,"Member"],kim:["Kim","--sam",360,55,"Owner"],leo:["Leo","--leo",220,480,"Member"]},
+ things:{note:["Team plan","note",120,268],cal:["Sunday match","cal",320,268]},
+ sessions:[{id:"f1",who:"you",t:"Training ideas",x:90,y:165,to:["note"],when:"3 hours ago",talk:[["me","Give us a warm-up for Wednesday."],["tara","Ten minutes: slow run, side steps, then short passes in pairs."]]},{id:"k1",who:"kim",t:"Match day list",x:340,y:165,to:["cal"],when:"now",live:1,sum:"Making a list of who brings what."},{id:"l1",who:"leo",t:"New positions",x:220,y:385,to:["note","cal"],when:"yesterday",sum:"Tried a new line-up for Sunday."}],
+ note:["Team plan",[["Warm-up at 18:00","kim"],["Two short games","leo"]],["leo","Bring both sets of shirts"]],cal:[["Training, Wednesday","kim"],["Match, Sunday","kim"]],file:[["players.pdf","kim"]]}};
+Object.assign(T.me,{note:["My notes",[["Buy a gift for Mum","you"]],null],cal:[["Dentist, Monday","you"]],file:[["passport.pdf","you"]]});
+let asked=true,team="bakery",ses="b1",app="brain",pick=null;const D=()=>T[team],col=w=>`var(${D().people[w][1]})`,face=w=>`<span class="f" style="background:${col(w)}" title="${D().people[w][0]}">${D().people[w][0][0]}</span>`;
+function pane(p){document.querySelector(".app").dataset.pane=p;document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.p===p))}
+function go(k){team=k;ses=T[k].sessions[0].id;app=k==="me"?"cal":"brain";pick=null;draw()}
+function draw(){const d=D();document.documentElement.dataset.team=team;
+$("sw").innerHTML=`<span class="crest">${d.crest}</span><span class="grow"><b>${d.name}</b><span class="soft sm">${d.sub}</span></span>${ic("down")}`;
+$("menu").innerHTML=Object.entries(T).map(([k,v])=>`<button class="opt" data-k="${k}"><span class="crest" data-team="${k}">${v.crest}</span><span><b>${v.name}</b><span class="soft sm">${v.sub}</span></span></button>`).join("")+`<button class="opt"><span class="crest" style="background:none;border:1px dashed var(--soft);color:var(--soft)">+</span><span><b>New team</b><span class="soft sm">Not in this picture</span></span></button>`;
+$("menu").querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{menu(false);go(b.dataset.k)});
+$("ses").innerHTML=d.sessions.filter(s=>s.who==="you").map(s=>`<button class="ses" data-s="${s.id}" aria-current="${s.id===ses}">${esc(s.t)}</button>`).join("")+`<button class="ses new" id="nw">+ New session</button>`;
+$("ses").querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{ses=b.dataset.s;draw();pane("mid")});
+$("wait").innerHTML=`<button class="link" id="waitb">${ic("bell")}Waiting for you${asked?`<span class="cnt">1</span>`:""}</button>`;$("waitb").onclick=()=>{app="wait";orbit();pane("orbit")};$("nw").onclick=()=>{const id="n"+Date.now();D().sessions.push({id,who:"you",t:"New session",x:0,y:0,to:[],off:1,talk:[]});ses=id;draw();pane("mid");$("msg").focus()};
+talk();orbit()}
+function talk(){const s=D().sessions.find(x=>x.id===ses);$("title").textContent=s.t;
+$("talk").innerHTML=s.talk.map(([w,t,did])=>w==="me"?`<div class="me">${esc(t)}</div>`:`<div class="tara">${esc(t)}${did?`<br><button class="did">${ic("note")}${esc(did)}</button>`:""}</div>`).join("");
+$("talk").querySelectorAll(".did").forEach(b=>b.onclick=()=>{app="note";orbit();pane("orbit")});$("talk").scrollTop=1e6;
+$("pay").innerHTML=ic("lock")+(team==="me"?"Only you can read this":`Only you can read this · ${D().name} pays`);$("msg").placeholder=ses==="b1"?"Try: Add: bake at 230°C for 35 minutes":"Ask Tara"}
+function orbit(){$("view").classList.toggle("b",app==="brain");const d=D(),names={brain:"Brain",note:"Notes",cal:"Calendar",file:"Files",ppl:"People",wait:"Waiting for you"},apps=team==="me"?["note","cal","file"]:["brain","note","cal","file","ppl"];
+$("top").innerHTML=`<h1>${app==="wait"?names.wait:(team==="me"?"My":d.name)+" "+names[app].toLowerCase()}</h1>${team==="me"?"":`<span class="faces">${Object.keys(d.people).map(face).join("")}</span>`}`;
+$("dock").innerHTML=apps.map(a=>`<button data-a="${a}" aria-pressed="${a===app}" aria-label="${names[a]}">${ic(a)}<span>${names[a]}</span></button>`).join("");$("dock").querySelectorAll("button").forEach(b=>b.onclick=()=>{app=b.dataset.a;pick=null;orbit()});
+const row=([t,w])=>`<div class="per"><span class="grow">${esc(t)}</span><span class="sm" style="color:${col(w)}">${d.people[w][0]}</span></div>`;
+if(app==="brain")brain();else if(app==="wait"){$("view").innerHTML=`<div class="paper"><p id="w">${asked?`<b>Nora</b> invites you to the team <b>Music club</b>.`:"Nothing is waiting for you."}</p>${asked?`<button class="btn go">Join</button> <button class="btn">No, thanks</button>`:""}</div>`;$("view").querySelectorAll(".btn").forEach(b=>b.onclick=()=>{asked=false;draw()})}else if(app==="note")note();else if(app==="ppl"){$("view").innerHTML=`<div class="paper">${Object.keys(d.people).map(w=>`<div class="per">${face(w)}<span class="grow">${d.people[w][0]}</span><span class="soft sm">${d.people[w][4]}</span></div>`).join("")}<form class="inv" id="inv"><input type="email" required placeholder="name@example.com" aria-label="Email to invite"><button class="btn go">Invite</button></form><p class="soft sm" id="said">They see the invitation when they sign in to Tara with this email.</p></div>`;$("inv").onsubmit=e=>{e.preventDefault();$("said").textContent="Invited "+e.target[0].value+". It is waiting for them inside Tara.";e.target.reset()}}
+else $("view").innerHTML=`<div class="paper">${d[app].map(row).join("")}</div>`}
+function note(){const d=D(),[t,l,nx]=d.note;$("view").innerHTML=`<div class="paper"><h2>${t}</h2><div class="now" style="--c:${nx?col(nx[0]):"transparent"}">${nx?`<span class="dot"></span>${d.people[nx[0]][0]} is here too`:""}</div>${l.map(([x,w,n])=>`<div class="ln ${n?"fresh":""}" style="--c:${col(w)}"><span>${esc(x)}</span><small>${d.people[w][0]}${n?" with Tara":""}</small></div>`).join("")}</div>`;l.forEach(x=>x[2]=x[2]?2:0)}
+function brain(){const all=D(),d={...all,sessions:all.sessions.filter(x=>!x.off)},on=pick&&(d.people[pick]?new Set([pick,...d.sessions.filter(s=>s.who===pick).flatMap(s=>[s.id,...s.to])]):d.things[pick]?new Set([pick,...d.sessions.filter(s=>s.to.includes(pick)).flatMap(s=>[s.id,s.who])]):new Set([pick,...d.sessions.filter(s=>s.id===pick).flatMap(s=>[s.who,...s.to])])),dm=(...k)=>on&&!k.every(x=>on.has(x))?"dim":"";let o="";
+d.sessions.forEach(s=>{const p=d.people[s.who];o+=`<line class="${dm(s.id,s.who)}" x1="${p[2]}" y1="${p[3]}" x2="${s.x}" y2="${s.y}" style="stroke:${col(s.who)}"/>`;s.to.forEach(t=>{const h=d.things[t];o+=`<line class="${dm(s.id,t)}" x1="${s.x}" y1="${s.y}" x2="${h[2]}" y2="${h[3]}"/>`})});
+const g=(k,x,y,l,b)=>`<g class="${dm(k)}" tabindex="0" role="button" aria-label="${l}" data-n="${k}" transform="translate(${x} ${y})">${b}</g>`,bgt=`paint-order="stroke" stroke="var(--bg)" stroke-width="4"`;
+d.sessions.forEach(s=>o+=g(s.id,s.x,s.y,s.t+", "+d.people[s.who][0],`${s.live?`<circle class="live" r="12" stroke="${col(s.who)}"/>`:""}<circle class="hit" r="9" fill="${col(s.who)}"/><circle r="20" fill="transparent"/><text y="25" ${bgt}>${s.t}</text>`));
+Object.entries(d.things).forEach(([k,h])=>o+=g(k,h[2],h[3],h[0],`<rect class="hit" x="-20" y="-20" width="40" height="40" rx="11" fill="var(--up)" stroke="var(--line)"/><use href="#${h[1]}" x="-11" y="-11" width="22" height="22" fill="none" stroke="var(--ink)" stroke-width="1.7"/><text y="37" ${bgt}>${h[0]}</text>`));
+Object.entries(d.people).forEach(([k,p])=>o+=g(k,p[2],p[3],p[0],`<circle class="hit" r="23" fill="${col(k)}"/><text class="who" y="5" style="fill:var(--bg)">${p[0]}</text>`));
+let inf=`<h2>Everyone's work, in one picture</h2><p class="soft">Press a person, a session or a note.</p>`;
+if(d.people[pick]){const n=d.sessions.filter(s=>s.who===pick);inf=`<h2>${d.people[pick][0]}</h2><p class="soft">${n.length} session${n.length>1?"s":""}: ${n.map(s=>s.t).join(", ")}</p>`}
+else if(d.things[pick]){const w=[...new Set(d.sessions.filter(s=>s.to.includes(pick)).map(s=>d.people[s.who][0]))];inf=`<h2>${d.things[pick][0]}</h2><p class="soft">Used by ${w.join(", ")}</p><button class="btn go" id="act">Open it</button>`}
+else if(pick){const s=d.sessions.find(x=>x.id===pick),me=s.who==="you";inf=`<h2>${s.t}</h2><p class="soft">${d.people[s.who][0]} · ${s.when}</p>`+(me?`<button class="btn go" id="act">Open my session</button>`:`<p>${s.sum}</p><p class="soft sm">You see the title and a short summary. The conversation is private to ${d.people[s.who][0]}.</p>`)}
+$("view").innerHTML=`<svg class="map" viewBox="0 20 440 495" role="group" aria-label="Map of the team's work">${o}</svg><div class="info" aria-live="polite">${inf}</div>`;
+$("view").querySelectorAll("[data-n]").forEach(n=>{const f=()=>{const k=n.dataset.n;pick=pick===k?null:k;brain();$("view").querySelector(`[data-n="${k}"]`).focus({preventScroll:true})};n.onclick=f;n.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();f()}}});
+if($("act"))$("act").onclick=()=>{if(d.things[pick]){app=pick;pick=null;orbit()}else{ses=pick;draw();pane("mid")}}}
+function menu(o){$("menu").hidden=!o;$("sw").setAttribute("aria-expanded",o)}$("sw").onclick=e=>{e.stopPropagation();menu($("menu").hidden)};document.onclick=e=>{if(!$("menu").contains(e.target))menu(false)};document.onkeydown=e=>{if(e.key==="Escape")menu(false)};
+$("form").onsubmit=e=>{e.preventDefault();const v=$("msg").value.trim();if(!v)return;$("msg").value="";const s=D().sessions.find(x=>x.id===ses),n=D().note,k=team,line=v.replace(/^add:?\s*/i,"");s.talk.push(["me",v]);n[1].push([line[0].toUpperCase()+line.slice(1),"you",1]);s.talk.push(["tara",k==="me"?"Done. I added it to your notes.":"Done. I added it to the team note, so everyone can see it.",n[0]]);app="note";talk();orbit();
+if(n[2])setTimeout(()=>{n[1].push([n[2][1],n[2][0],1]);n[2]=null;if(team===k&&app==="note")orbit()},3000)};
+$("tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>pane(b.dataset.p));pane("mid");draw();
+</script></body></html>

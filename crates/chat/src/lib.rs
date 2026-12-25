@@ -27,6 +27,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use tara_auth::Auth;
 use tara_gateway::Gateway;
+use tara_teams::{Open, Place};
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
@@ -48,7 +49,7 @@ pub use brainnote::{note as brain_note, watch as brain_watch};
 pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
-pub use store::{FellowSession, Sent, SentPicture, editor_open, send as send_message, sent_picture, set_pinned, tool_calls};
+pub use store::{FellowSession, Sent, SentPicture, editor_open, send as send_message, send_in as send_message_in, sent_picture, set_pinned, tool_calls};
 pub use worker::work;
 
 /// A tool the model may call.
@@ -64,6 +65,9 @@ pub struct ToolSpec {
     /// The app or area this tool belongs to, used for grouping and searching the catalog (for example `calendar`).
     pub area: String,
 }
+
+/// The tools that manage a Fellow's tasks.
+pub const FELLOWS_AREA: &str = "fellows";
 
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
 
@@ -82,6 +86,36 @@ pub trait Tools: Send + Sync {
     }
     /// What a screen should open after this call went well, sent with the live event. The model does not see it.
     fn show(&self, _name: &str, _arguments: &Value, _result: &Value) -> Option<Value> {
+        None
+    }
+
+    // A team session asks the `_in` methods only, and they offer nothing unless written for teams, so no personal
+    // tool can reach a team by being forgotten.
+
+    /// The tools a team session may use: an allow-list. Those of the area `FELLOWS_AREA` are offered in a Fellow's
+    /// channel only.
+    fn list_in(&self, _place: &Place) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+    /// Whether a run the clock started for a team's Fellow may make this call of an `ask_first` tool of `list_in`, with
+    /// nobody there to say yes. Only for what people can undo.
+    fn alone_in(&self, _name: &str, _arguments: &Value) -> bool {
+        false
+    }
+    /// Runs one of `list_in` for the member `place.who`, in their session `chat`.
+    fn call_in<'a>(&'a self, _place: &'a Place, _chat: Uuid, _name: &'a str, _arguments: Value, _once: &'a str) -> ToolFuture<'a> {
+        Box::pin(async { Err("There is no such tool.".to_owned()) })
+    }
+    /// What the model is told in a team session, in place of `brief`. `shared`: the chat is the team's Fellow's, which
+    /// everyone in the team reads.
+    fn brief_in(&self, _place: &Place, _shared: bool) -> Option<String> {
+        None
+    }
+    fn show_in(&self, _place: &Place, _name: &str, _arguments: &Value, _result: &Value) -> Option<Value> {
+        None
+    }
+    /// The team's thing this tool of `list_in` changes (`notes`), so members' screens are told after it runs.
+    fn changes_in(&self, _name: &str) -> Option<&'static str> {
         None
     }
 }
@@ -127,6 +161,8 @@ pub struct Chat {
     pub realtime: tara_realtime::Realtime,
     pub tools: Arc<dyn Tools>,
     pub limits: Limits,
+    /// Who may use teams at all.
+    pub teams: Open,
     /// Where Tara Gateway answers; `None` reads `GATEWAY_URL` (else this core). Tests set their own.
     gateway_url: Option<String>,
     /// Wakes this copy's worker when a message arrives here, ahead of its next look.
@@ -144,6 +180,7 @@ impl Chat {
             realtime: tara_realtime::Realtime::off(),
             tools,
             limits,
+            teams: Open::from_env(),
             gateway_url: None,
             wake: Arc::default(),
             stopping: Arc::new(watch::Sender::new(false)),
@@ -159,6 +196,12 @@ impl Chat {
     /// Lets workers ping open screens through Redis when a background task posts an update.
     pub fn with_realtime(mut self, realtime: tara_realtime::Realtime) -> Self {
         self.realtime = realtime;
+        self
+    }
+
+    /// Opens teams to these people, in place of `TEAMS`.
+    pub fn with_teams(mut self, teams: Open) -> Self {
+        self.teams = teams;
         self
     }
 

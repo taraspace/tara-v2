@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUp, FileText, Orbit, Square, X, Eye } from "lucide-react";
+import { ArrowUp, FileText, Lock, Orbit, Square, Users, X, Eye } from "lucide-react";
+import { isOpen } from "@tara/sdk";
 
 import { GoogleButton } from "@/components/account/google-button";
 import { PromptInput, PromptInputActions, PromptInputSubmit, PromptInputTextarea } from "@tara/ui/chat/prompt-input";
@@ -31,6 +32,7 @@ import { useChatStyle } from "@/hooks/use-chat-style";
 import { orbitSync } from "@/lib/orbit/sync";
 import { MAX_PICTURES } from "@/lib/pictures";
 import { SEEN_KEY, usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
 
 /** A reply to a spoken message is expected: the last message when it was sent. Outside the component, because the
@@ -58,7 +60,13 @@ export function ConversationSkeleton() {
 }
 
 /** One conversation. Without a `sessionId` it is the new-chat screen, and the first message makes the session. */
-export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = false, placeholder, refreshKey = 0, onOpenSession }: { sessionId?: string; initialPrompt?: string; hideHeader?: boolean; placeholder?: string; refreshKey?: number; onOpenSession?: (sessionId: string, title: string) => void }) {
+export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = false, placeholder, refreshKey = 0, onOpenSession, shared = false, manages = true, readOnly = false }: { sessionId?: string; initialPrompt?: string; hideHeader?: boolean; placeholder?: string; refreshKey?: number; onOpenSession?: (sessionId: string, title: string) => void;
+  /** The team's shared Fellow: everyone in the team reads and writes here. */
+  shared?: boolean;
+  /** May stop what someone else asked it. */
+  manages?: boolean;
+  readOnly?: boolean;
+}) {
   const sidebar = useSidebar();
   const look = useChatStyle();
   const viewer = useWorkspaceStore((state) => state.viewer);
@@ -70,12 +78,22 @@ export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = f
   const id = sessionId ?? createdId;
   const chat = useWorkspaceStore((state) => (id ? state.chats[id] : undefined));
   const working = isBusy(chat);
+  const mayStop = manages || !chat?.turns.some((turn) => turn.mine === false && isOpen(turn.status));
   const readAloud = useVoicePrefs().readAloud !== false;
   const signedIn = viewer.status === "user";
   const guest = viewer.status === "guest";
   useEffect(() => {
     if (id && signedIn) return open(id);
   }, [id, signedIn, open, refreshKey]);
+  // A chat says where it belongs; until it is read, and on a new one, that is where the person is.
+  const place = useTeamStore((state) => state.place);
+  const team = chat?.team === undefined ? (chat ? null : place) : chat.team;
+  // Opening a chat of another place moves the person there.
+  const belongs = chat?.team === undefined ? undefined : (chat.team?.id ?? null);
+  const teamsOpen = useTeamStore((state) => state.open);
+  useEffect(() => {
+    if (belongs !== undefined && teamsOpen) useTeamStore.getState().follow(useWorkspaceStore.getState().chats[id ?? ""]?.team ?? null);
+  }, [id, belongs, teamsOpen]);
   const [unsent, setUnsent] = useState<string>();
   const error = useWorkspaceStore((state) => (id ? state.errors[id] : undefined));
   const [input, setInput] = useState(initialPrompt);
@@ -101,7 +119,15 @@ ${said.text}` : said.text));
   const unseenOrbit = useSyncExternalStore(noSubscribe, () => { try { return localStorage.getItem(SEEN_KEY) !== "yes"; } catch { return false; } }, () => false);
   const [dismissed, setDismissed] = useState(false);
   const hint = unseenOrbit && !dismissed;
-  const openApps = () => { setDismissed(true); browse(); };
+  const openApps = () => {
+    setDismissed(true);
+    if (inTeam) {
+      // Like `browse`: every app first, those of the team.
+      useTeamStore.getState().home();
+      usePanelStore.getState().setOpen(true, false);
+    } else browse();
+  };
+  const appsButton = <AppsButton onOpen={openApps} title={team ? `Apps in ${team.name}` : undefined} />;
   const attached = usePanelStore((state) => state.attached);
   const detach = usePanelStore((state) => state.detach);
   const editorLive = usePanelStore((state) => !!state.designLive);
@@ -114,7 +140,9 @@ ${said.text}` : said.text));
   const [skippedScreen, setSkippedScreen] = useState<string | null>(null);
   const setAttached = usePanelStore((state) => state.setAttached);
   // Before the first paint, so another session's apps are not shown even for a moment.
-  useLayoutEffect(() => void orbitSync.open(sessionId ?? null, signedIn), [sessionId, signedIn]);
+  // A team session has no personal apps of its own to bring back.
+  const inTeam = team !== null;
+  useLayoutEffect(() => { if (!inTeam) void orbitSync.open(sessionId ?? null, signedIn); }, [sessionId, signedIn, inTeam]);
   const [pictureProblem, setPictureProblem] = useState<string | null>(null);
   // Files other than pictures go with the next message as text; they are not kept past a reload.
   const [files, setFiles] = useState<TextFile[]>([]);
@@ -126,6 +154,8 @@ ${said.text}` : said.text));
     const big = rest.filter(wantsUpload);
     const others = rest.filter((file) => !wantsUpload(file));
     if (big.length && viewer.status !== "user") setPictureProblem("Sign in to attach big files.");
+    // Big files are read by a personal tool, which a team session does not have.
+    else if (big.length && inTeam) setPictureProblem("Big files cannot be used in a team yet.");
     else for (const file of big) {
       const id = crypto.randomUUID();
       setUploads((now) => [...now, { id, name: file.name, size: file.size, progress: 0, state: "sending" }]);
@@ -139,7 +169,7 @@ ${said.text}` : said.text));
   const composer = useRef<HTMLTextAreaElement>(null);
   const [mentions, setMentions] = useState<Mention[]>([]);
   const [menuOff, setMenuOff] = useState(false);
-  const query = viewer.status === "user" && !menuOff ? mentionQuery(input) : undefined;
+  const query = viewer.status === "user" && !menuOff && !inTeam ? mentionQuery(input) : undefined;
   const projects = useProjects(query !== undefined);
   const found = query === undefined ? [] : matches(projects, query);
   const pick = (mention: Mention) => {
@@ -255,7 +285,7 @@ ${said.text}` : said.text));
       {chat ? <ContextPopover chatId={chat.id} actions={copyInContext} /> : null}
       {chat ? <ChatHeaderActions title={chat.title} messages={chat.messages} /> : null}
       {/* Desktop opens Orbit from the always-present rail; small screens have no rail, so the planet lives here. */}
-      <span className="lg:hidden"><AppsButton onOpen={openApps} /></span>
+      <span className="lg:hidden">{appsButton}</span>
     </div>}
   </header>;
 
@@ -341,7 +371,7 @@ ${said.text}` : said.text));
       />
       {/* One row at any width: what to add and who answers on the left, speak and send on the right. The model's name shortens first. */}
       <PromptInputActions className="items-center justify-end gap-1 px-0">
-        {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user"} />}
+        {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user" && !inTeam} />}
         {recording ? null : <div className="min-w-0 flex-1"><ModelPicker disabled={working} /></div>}
         {viewer.status === "user" ? <VoiceButton onProblem={setPictureProblem} onRecording={setRecording} onSend={() => {
           // Speaking again cuts off: a reply still being written stops, so this one is answered now.
@@ -352,18 +382,22 @@ ${said.text}` : said.text));
           });
         }}
           onWords={(words) => setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))} /> : null}
-        {working && id
+        {working && id && mayStop
           ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-full duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
           : null}
         {/* Stop stays while a reply runs; the send button joins it only when there is something to queue. */}
-        {recording || (working && id && !input.trim() && !attached.length && !files.length && !uploads.length)
+        {recording || (working && id && mayStop && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
           : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-full p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
     </PromptInput>
     {pictureProblem ? <p role="status" className="mt-2 text-center text-xs text-muted-foreground">{pictureProblem}</p> : null}
   </>;
-  const composerBox = <>{composerInput}{disclaimer}</>;
+  const privacy = team ? <p className="mt-2 flex items-center justify-center gap-1.5 px-2 text-center text-xs text-muted-foreground">
+    {shared ? <Users className="size-3.5 shrink-0" aria-hidden="true" /> : <Lock className="size-3.5 shrink-0" aria-hidden="true" />}
+    <span className="min-w-0 break-words">{shared ? "Everyone in the team reads this" : "Only you can read this"}{team.name ? ` · ${team.name} pays` : ""}</span>
+  </p> : null;
+  const composerBox = readOnly ? privacy : <>{composerInput}{privacy ?? disclaimer}</>;
 
   const login = <Dialog open={loginOpen} onOpenChange={setLoginOpen}>
     <DialogContent>
@@ -387,14 +421,15 @@ ${said.text}` : said.text));
           <h1 className="mb-6 text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl">Where should we start?</h1>
           <div className="mb-3 empty:hidden">{notice ? <Notice text={notice} /> : null}</div>
           {composerInput}
-          {hint ? <button type="button" onClick={openApps} className="mx-auto mt-3 flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground hover:text-foreground lg:hidden">
+          {privacy}
+          {hint && !inTeam ? <button type="button" onClick={openApps} className="mx-auto mt-3 flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground hover:text-foreground lg:hidden">
             <Orbit className="size-4" strokeWidth={2} aria-hidden="true" />
             <span>Paint, Notes, Calendar and more are in <span className="font-medium text-foreground">Apps</span></span>
           </button> : null}
         </div>
       </div>
       <div className="w-full shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div className="mx-auto max-w-2xl">{disclaimer}</div>
+        <div className="mx-auto max-w-2xl">{team ? null : disclaimer}</div>
       </div>
     </div>;
   } else if (!chat) {

@@ -4,6 +4,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-re
 import { memo, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { cacheModels, cachedModels, groupByMaker, listModels, type Model } from "@/lib/chat/models";
+import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { EFFORTS, effortFor } from "@/lib/chat/efforts";
 import type { ChatEffort } from "@tara/sdk";
@@ -37,13 +38,18 @@ export const ModelPicker = memo(function ModelPicker({ disabled, className }: { 
   const sidebar = useSidebar();
   const compact = !sidebar.isMobile && sidebar.state === "expanded";
   const signedIn = useWorkspaceStore((state) => state.viewer.status === "user");
-  const model = useWorkspaceStore((state) => state.model);
+  const chosen = useWorkspaceStore((state) => state.model);
+  // In a team, only the models it allows.
+  const only = useTeamStore((state) => state.controls?.models ?? null);
   const setModel = useWorkspaceStore((state) => state.setModel);
   const savedEffort = useWorkspaceStore((state) => state.effort);
   const setEffort = useWorkspaceStore((state) => state.setEffort);
   const setLevels = useWorkspaceStore((state) => state.setLevels);
   // Paint from the last list this browser saw; the effect below refreshes it in the background.
-  const [models, setModels] = useState<Model[]>(cachedModels);
+  const [served, setModels] = useState<Model[]>(cachedModels);
+  const models = only ? served.filter((other) => only.includes(other.id)) : served;
+  // The person's own choice is kept for elsewhere; here the first allowed one stands in for it.
+  const model = only && chosen && !only.includes(chosen) ? (models[0]?.id ?? only[0]) : chosen;
   // Whether the list is being fetched, why the last fetch failed (null when it did not), and a counter Retry bumps to fetch again.
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

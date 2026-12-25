@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback } from "react";
-import { ChevronRight, Network, SquarePen } from "lucide-react";
+import { ChevronRight, Lock, Network, SquarePen } from "lucide-react";
 
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { Button } from "@tara/ui/ui/button";
@@ -10,7 +10,9 @@ import { SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuB
 import { SearchDialog } from "@/components/workspace/search-dialog";
 import { FellowList } from "@/components/workspace/fellow-list";
 import { SessionList } from "@/components/workspace/session-list";
+import { TeamSwitcher, WaitingButton } from "@/components/teams/team-switcher";
 import { isWide, usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
@@ -23,13 +25,15 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
   const sidebar = useSidebar();
   const viewer = useWorkspaceStore((state) => state.viewer);
   const startNewChat = useWorkspaceStore((state) => state.startNewChat);
+  const teamsOpen = useTeamStore((state) => state.open);
+  const place = useTeamStore((state) => state.place);
   const signedIn = viewer.status === "user";
   const name = (viewer.status === "user" && viewer.user.name.trim()) || "Account";
   /** Switching pages keeps the desktop sidebar open; only the mobile sheet gets out of the way. */
   const { setOpenMobile } = sidebar;
   const navigate = useCallback(() => setOpenMobile(false), [setOpenMobile]);
 
-  return <section aria-label="Sidebar" className="contents">
+  return <section aria-label="Sidebar" className="contents" data-team-colour={place?.colour}>
     <SidebarHeader className="h-12 shrink-0 flex-row items-center justify-start gap-2 px-4 py-0">
       <Button type="button" variant="ghost" size="icon-sm" className="group/mark h-8 w-auto min-w-8 rounded-lg px-1.5" aria-label="Close sidebar" title="Close sidebar" onClick={() => { sidebar.setOpen(false); sidebar.setOpenMobile(false); }}>
         <SidebarMark />
@@ -41,17 +45,27 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
         </Button> : null}
       </div>
     </SidebarHeader>
+    {signedIn && teamsOpen ? <TeamSwitcher name={name} onNavigate={navigate} /> : null}
     <SidebarContent className="gap-0 px-3 py-1">
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
         <ScrollArea className="-mr-3 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>
-          {signedIn ? <FellowList activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
+          {/* Fellows are the person's own; a team has none yet. */}
+          {signedIn ? <FellowList key={place?.id ?? "personal"} team={place ?? undefined} activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
+          {place ? <p className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs text-muted-foreground"><Lock className="size-3.5" aria-hidden="true" />My sessions</p> : null}
           {signedIn ? <SessionList activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
         </ScrollArea>
       </nav>
     </SidebarContent>
     {signedIn ? <SidebarFooter className="px-3 py-1.5">
+      {teamsOpen ? <WaitingButton onNavigate={navigate} /> : null}
       <SidebarMenu>
-        <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label="Brain" tooltip="Brain" onClick={() => { const panel = usePanelStore.getState(); panel.launch("brain"); panel.setOpen(true, isWide()); navigate(); }}>
+        <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label="Brain" tooltip="Brain" onClick={() => {
+          const panel = usePanelStore.getState();
+          if (place) useTeamStore.getState().launch("brain");
+          else panel.launch("brain");
+          panel.setOpen(true, isWide());
+          navigate();
+        }}>
           <Network className="size-4 text-accent" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">Brain</span>
         </SidebarMenuButton></SidebarMenuItem>

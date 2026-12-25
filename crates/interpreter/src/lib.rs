@@ -66,6 +66,7 @@ fn member(account: Uuid) -> tara_auth::User {
         via: tara_auth::Via::Session,
         key_kind: None,
         key_id: None,
+        actor: None,
         scopes: Vec::new(),
     }
 }

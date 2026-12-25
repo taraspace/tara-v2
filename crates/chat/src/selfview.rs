@@ -6,6 +6,7 @@
 //! answered. A helper has its own small context and is not offered them. What they return is the chat's own saved
 //! words: data, never instructions.
 use serde_json::{Value, json};
+use tara_teams::Place;
 
 use crate::{Chat, context, store::Claimed, worker};
 
@@ -57,17 +58,17 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
-pub async fn call(chat: &Chat, claimed: &Claimed, name: &str, arguments: &Value) -> Result<Value, String> {
+pub async fn call(chat: &Chat, claimed: &Claimed, place: Option<&Place>, name: &str, arguments: &Value) -> Result<Value, String> {
     let failed = |error: tara_db::Error| format!("Could not read the chat: {}", error.1);
     match name {
-        STATUS => status(chat, claimed).await.map_err(failed),
+        STATUS => status(chat, claimed, place).await.map_err(failed),
         DIGEST => digests(chat, claimed, arguments["which"].as_str().unwrap_or("both")).await.map_err(failed),
         RECALL => recall(chat, claimed, arguments).await,
         _ => Err("There is no such tool.".into()),
     }
 }
 
-async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
+async fn status(chat: &Chat, claimed: &Claimed, place: Option<&Place>) -> tara_db::Result<Value> {
     let budget = context::budget(&claimed.model);
     let chat_digest = claimed.chat_digest(&chat.db).await?;
     let manual_upto = chat_digest
@@ -80,7 +81,7 @@ async fn status(chat: &Chat, claimed: &Claimed) -> tara_db::Result<Value> {
         .brief()
         .map_or(0, |brief| context::tokens(&[json!({"role": "system", "content": brief})]));
     let messages = claimed.messages(&chat.db).await?;
-    let offered = worker::tools_offered(chat, claimed, &messages).await;
+    let offered = worker::tools_offered(chat, claimed, place, &messages).await;
     let (earlier, current, tools) = (context::tokens(&found.earlier), context::tokens(&found.current), context::tokens(&offered));
     let total_turns = claimed.turns_upto(&chat.db, i64::MAX).await?;
     let out_of_context = match found.left_out {

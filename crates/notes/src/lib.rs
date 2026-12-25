@@ -2,7 +2,10 @@
 //! This crate owns `core.note`. Only the owner reads or changes a note; nothing is deleted.
 #![forbid(unsafe_code)]
 
+mod shared;
 mod tools;
+
+pub use shared::{Changed, SHARED_PER_DAY, SharedNote, SharedSummary, Version};
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row as _, postgres::PgRow};

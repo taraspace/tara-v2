@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Archive, EllipsisVertical, ListPlus, Pause, Pencil, Play, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Archive, EllipsisVertical, ListPlus, Pause, Pencil, Play, Plus, UserRoundCheck } from "lucide-react";
+import type { TeamRef } from "@tara/sdk";
 
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
@@ -11,17 +12,35 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
 import { DEFAULT_FELLOW_ICON, FellowIcon, FellowIconPicker } from "@/components/workspace/fellow-icon";
-import { EVERY, SESSION_MODES, fellowsClient, sessionModeLabel, type Fellow, type TaskSessionMode } from "@/lib/fellows/client";
+import { EVERY, SESSION_MODES, fellowsClient, sessionModeLabel, type Fellow, type Fellows, type OtherFellow, type TaskSessionMode } from "@/lib/fellows/client";
 import { newFellowRun, playFellowChime } from "@/lib/fellow-sound";
 import { usePings } from "@/lib/live";
+import { MayAct } from "@/components/workspace/fellow-may-act";
+import { usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 const nextRun = (value: string | null) => (value ? `Next ${new Date(value).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Done");
 
-/** Fellows like a messenger's contacts, above the sessions: a picture, a name, when it next runs, and controls. */
-export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: string; onNavigate: () => void; onDeleted: (id: string) => void }) {
+/**
+ * Fellows like a messenger's contacts, above the sessions: a picture, a name, when it next runs, and controls. In a team:
+ * the shared one first, then the person's own there, and for the owner and admins the names of the others'.
+ */
+export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: TeamRef; activeId?: string; onNavigate: () => void; onDeleted: (id: string) => void }) {
   const pings = usePings();
-  const [fellows, setFellows] = useState<Fellow[]>([]);
+  const [found, setFound] = useState<Fellows | null>(null);
+  const teamId = team?.id;
+  const api = useMemo(() => fellowsClient(teamId), [teamId]);
+  const { shared = null, others = [], on = true, each = null, every: pace = 0, lead = !team } = found ?? {};
+  const fellows = [...(shared ? [shared] : []), ...(found?.fellows ?? [])];
+  const mayChange = (fellow: Fellow) => fellow.id !== shared?.id || lead;
+  // What a new one may be: the team's shared one, one of the person's own, or either.
+  const mayShare = Boolean(team) && lead && !shared;
+  const mayOwn = each === null || (found?.fellows.length ?? 0) < each;
+  const choices = EVERY.filter((item) => item.minutes >= pace);
+  const payer = team ? `${team.name}’s credit` : "your credit";
+  const [forTeam, setForTeam] = useState(false);
+  const sharing = mayShare && (forTeam || !mayOwn);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
@@ -37,8 +56,10 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
   const [taskFellow, setTaskFellow] = useState<Fellow | null>(null);
   const [taskBrief, setTaskBrief] = useState("");
   const [taskEvery, setTaskEvery] = useState(0);
+  // On to begin with: a task is written to be done. In a team it does not exist.
+  const [mayAct, setMayAct] = useState(true);
   const [addTaskMode, setAddTaskMode] = useState<TaskSessionMode>("fresh");
-  const [deleting, setDeleting] = useState<Fellow | null>(null);
+  const [deleting, setDeleting] = useState<Pick<Fellow, "id" | "name"> | null>(null);
   const [error, setError] = useState("");
   const [loadProblem, setLoadProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,36 +71,38 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
   }, []);
 
   const reload = useCallback(async () => {
-    const list = await fellowsClient.list();
+    const next = await api.list();
+    const list = [...(next.shared ? [next.shared] : []), ...next.fellows];
     remember(list);
-    setFellows(list);
+    setFound(next);
     setLoadProblem("");
     return list;
-  }, [remember]);
+  }, [api, remember]);
 
   useEffect(() => {
     let stale = false;
-    const read = () => fellowsClient.list().then(
-      (list) => { if (!stale) { remember(list); setFellows(list); setLoadProblem(""); } },
+    const read = () => api.list().then(
+      (next) => { if (!stale) { remember([...(next.shared ? [next.shared] : []), ...next.fellows]); setFound(next); setLoadProblem(""); } },
       (failure) => { if (!stale) setLoadProblem(message(failure, "Could not load fellows")); },
     );
     void read();
     const onFocus = () => { void read(); };
     window.addEventListener("focus", onFocus);
     return () => { stale = true; window.removeEventListener("focus", onFocus); };
-  }, [pings, remember]);
+  }, [api, pings, remember]);
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.create(name, brief, icon, task.trim() ? { brief: task, rule: EVERY[every].rule, sessionMode: taskMode } : null, Intl.DateTimeFormat().resolvedOptions().timeZone);
+      await api.create({ name, brief, icon, ...(sharing ? { shared: true } : {}) }, task.trim() ? { brief: task, rule: choices[every].rule, sessionMode: taskMode, mayAct: mayAct && !team } : null, Intl.DateTimeFormat().resolvedOptions().timeZone);
       setOpen(false);
       setName("");
       setBrief("");
       setIcon(DEFAULT_FELLOW_ICON);
       setTask("");
+      setForTeam(false);
       setTaskMode("fresh");
       void reload();
     } catch (failure) {
@@ -109,7 +132,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.update(editing.id, { name: editName, brief: editBrief, icon: editIcon, maxPerDay });
+      await api.update(editing.id, { name: editName, brief: editBrief, icon: editIcon, maxPerDay });
       setEditing(null);
       void reload();
     } catch (failure) {
@@ -119,12 +142,12 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
     }
   };
 
-  const togglePause = async (fellow: Fellow) => {
+  const togglePause = async (fellow: Pick<Fellow, "id" | "enabled">) => {
     setBusy(true);
     setError("");
     try {
-      if (fellow.enabled) await fellowsClient.pause(fellow.id);
-      else await fellowsClient.resume(fellow.id);
+      if (fellow.enabled) await api.pause(fellow.id);
+      else await api.resume(fellow.id);
       void reload();
     } catch (failure) {
       setLoadProblem(message(failure, "Could not change the fellow"));
@@ -147,7 +170,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.addTask(taskFellow.id, taskBrief, EVERY[taskEvery].rule, Intl.DateTimeFormat().resolvedOptions().timeZone, addTaskMode);
+      await api.addTask(taskFellow.id, taskBrief, choices[taskEvery].rule, Intl.DateTimeFormat().resolvedOptions().timeZone, addTaskMode, mayAct && !team);
       setTaskFellow(null);
       void reload();
     } catch (failure) {
@@ -161,7 +184,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.stopTask(taskId);
+      await api.stopTask(taskId);
       const list = await reload();
       if (editing) setEditing(list.find((fellow) => fellow.id === editing.id) ?? null);
     } catch (failure) {
@@ -176,7 +199,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.remove(deleting.id);
+      await api.remove(deleting.id);
       const id = deleting.id;
       setDeleting(null);
       if (activeId === id) onDeleted(id);
@@ -188,7 +211,26 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
     }
   };
 
+  const adopt = async (fellow: OtherFellow) => {
+    setBusy(true);
+    try {
+      await api.adopt(fellow.id);
+      void reload();
+    } catch (failure) {
+      setLoadProblem(message(failure, "Could not hand the tasks over"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // In a team that has them off there is nothing to make, only the way to turn them on.
+  if (team && !found && !loadProblem) return null;
+  const off = Boolean(team) && !on;
+  const hidden = off && !lead && fellows.length === 0;
+  if (hidden) return null;
+
   const subtitle = (fellow: Fellow) => {
+    if (off) return "Turned off in this team";
     if (fellow.tasks.length === 0) return "No tasks";
     if (!fellow.enabled) return fellow.pausedReason ?? "Paused";
     return fellow.nextRunAt ? nextRun(fellow.nextRunAt) : "Done";
@@ -197,7 +239,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
   return <section aria-label="Fellows" className="pb-2">
     <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
       <h2 className="text-sm font-semibold text-foreground">Fellows</h2>
-      <Button type="button" variant="accent" size="sm" className="h-8 gap-1 rounded-full px-2.5 text-xs shadow-sm" title="Create a fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" strokeWidth={2.5} aria-hidden="true" /><span>New<span className="sr-only"> fellow</span></span></Button>
+      {off || !(mayOwn || mayShare) ? null : <Button type="button" variant="accent" size="sm" className="h-8 gap-1 rounded-full px-2.5 text-xs shadow-sm" title="Create a fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" strokeWidth={2.5} aria-hidden="true" /><span>New<span className="sr-only"> fellow</span></span></Button>}
     </div>
     {loadProblem ? <p role="alert" className="px-2 pb-1 text-xs text-destructive">{loadProblem}</p> : null}
     <SidebarMenu>{fellows.map((fellow) => <SidebarMenuItem key={fellow.id} data-active={activeId === fellow.id} className="group/row flex items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
@@ -205,10 +247,10 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
         <FellowIcon icon={fellow.icon} className="size-9" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{fellow.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">{subtitle(fellow)}</span>
+          <span className="block truncate text-xs text-muted-foreground">{fellow.id === shared?.id ? "Everyone’s · " : ""}{subtitle(fellow)}</span>
         </span>
       </SidebarMenuButton>
-      <DropdownMenu>
+      {mayChange(fellow) ? <DropdownMenu>
         <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" className={`mr-0.5 size-9 shrink-0 text-muted-foreground hover:bg-sidebar-accent sm:size-7 ${activeId === fellow.id ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100 [@media(hover:hover)]:group-focus-within/row:opacity-100"}`} aria-label={`Actions for ${fellow.name}`} title="Fellow actions" />}>
           <EllipsisVertical className="size-4" aria-hidden="true" />
         </DropdownMenuTrigger>
@@ -219,14 +261,40 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => { setError(""); setDeleting(fellow); }}><Archive aria-hidden="true" /> Retire fellow</DropdownMenuItem>
         </DropdownMenuContent>
+      </DropdownMenu> : null}
+    </SidebarMenuItem>)}
+    {others.map((fellow) => <SidebarMenuItem key={fellow.id} className="flex h-12 items-center gap-2.5 px-2">
+      <FellowIcon icon={fellow.icon} className="size-9 opacity-70" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm">{fellow.name}</span>
+        <span className="block truncate text-xs text-muted-foreground">{fellow.maker}{fellow.left ? " left · stopped" : fellow.enabled ? "’s" : `’s · ${fellow.pausedReason ?? "Paused"}`}</span>
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" className="size-9 shrink-0 text-muted-foreground hover:bg-sidebar-accent sm:size-7" aria-label={`Actions for ${fellow.maker}’s ${fellow.name}`} title="Fellow actions" />}>
+          <EllipsisVertical className="size-4" aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {fellow.left ? <>
+            {shared && on ? <DropdownMenuItem disabled={busy} onClick={() => void adopt(fellow)}><UserRoundCheck aria-hidden="true" /> Give its tasks to {shared.name}</DropdownMenuItem> : null}
+            <DropdownMenuItem onClick={() => { setError(""); setDeleting(fellow); }}><Archive aria-hidden="true" /> Retire fellow</DropdownMenuItem>
+          </> : <DropdownMenuItem disabled={busy} onClick={() => void togglePause(fellow)}>{fellow.enabled ? <><Pause aria-hidden="true" /> Pause</> : <><Play aria-hidden="true" /> Resume</>}</DropdownMenuItem>}
+        </DropdownMenuContent>
       </DropdownMenu>
     </SidebarMenuItem>)}</SidebarMenu>
-    {fellows.length === 0 ? <p className="px-2 pb-1 text-xs leading-5 text-muted-foreground">Make a fellow that works for you on a schedule.</p> : null}
+    {off && lead ? <p className="px-2 pb-1 text-xs leading-5 text-muted-foreground">Fellows are off in this team. <button type="button" className="min-h-6 underline underline-offset-2 hover:text-foreground" onClick={() => { onNavigate(); useTeamStore.getState().launch("team-credit"); usePanelStore.getState().setOpen(true, false); }}>Turn them on</button></p>
+      : fellows.length === 0 ? <p className="px-2 pb-1 text-xs leading-5 text-muted-foreground">{team ? "Make a fellow that works in this team on a schedule." : "Make a fellow that works for you on a schedule."}</p> : null}
 
     <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setError(""); }}>
       <DialogContent className="max-w-sm">
         <DialogHeader><DialogTitle>Create a fellow</DialogTitle></DialogHeader>
         <form onSubmit={create} className="space-y-3">
+          {team && mayShare && mayOwn ? <fieldset className="grid grid-cols-2 gap-2">
+            <legend className="sr-only">Whose fellow is it?</legend>
+            {[[false, "Only mine"], [true, "The whole team’s"]].map(([value, label]) => <label key={String(value)} className="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-border px-2 text-center text-sm has-checked:border-accent has-checked:bg-accent/10 has-focus-visible:ring-2 has-focus-visible:ring-ring">
+              <input type="radio" name="whose" className="sr-only" checked={forTeam === value} onChange={() => setForTeam(value as boolean)} />{label}
+            </label>)}
+          </fieldset> : null}
+          {team ? <p className="text-xs text-muted-foreground">{sharing ? "Everyone in the team reads it and talks to it. You and the admins set its tasks." : "Only you talk to it. The team sees its name and what it is for, in the Brain."}</p> : null}
           <div className="space-y-1.5">
             <span className="text-xs font-medium text-muted-foreground">Icon</span>
             <FellowIconPicker value={icon} onChange={setIcon} />
@@ -236,7 +304,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
           <textarea aria-label="A first task" placeholder="A first task (optional). It can do many, each on its own schedule; add more from its menu." maxLength={4000} rows={3} value={task} onChange={(event) => setTask(event.target.value)} className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm" />
           {task.trim() ? <>
             <select aria-label="How often" value={every} onChange={(event) => setEvery(Number(event.target.value))} className="h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm">
-              {EVERY.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
+              {choices.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
             </select>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Session</span>
@@ -245,7 +313,8 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
               </select>
               <span className="block text-xs text-muted-foreground">{SESSION_MODES.find((item) => item.value === taskMode)?.hint}</span>
             </label>
-            <p className="text-xs text-muted-foreground">{EVERY[every].label}: each run is a model call on your credit.</p>
+            {team ? null : <MayAct value={mayAct} onChange={setMayAct} />}
+            <p className="text-xs text-muted-foreground">{choices[every]?.label}: each run is a model call on {payer}.</p>
           </> : <p className="text-xs text-muted-foreground">Nothing runs until it has a task. Add one here, or from the fellow&apos;s menu later.</p>}
           {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
           <DialogFooter><Button type="submit" variant="accent" disabled={busy || !name.trim() || !brief.trim()}>Create</Button></DialogFooter>
@@ -276,7 +345,7 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
               <ul className="space-y-1 p-2">{editing.tasks.map((item) => <li key={item.id} className="flex items-start gap-2 rounded-md px-1 py-1.5">
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-xs">{item.brief}</p>
-                  <p className="text-[11px] text-muted-foreground">{sessionModeLabel(item.sessionMode)} · {item.enabled ? (item.nextRunAt ? nextRun(item.nextRunAt) : "Scheduled") : (item.pausedReason ?? "Stopped")}</p>
+                  <p className="text-[11px] text-muted-foreground">{sessionModeLabel(item.sessionMode)}{item.mayAct ? " · acts without asking" : ""} · {item.enabled ? (item.nextRunAt ? nextRun(item.nextRunAt) : "Scheduled") : (item.pausedReason ?? "Stopped")}</p>
                 </div>
                 {item.enabled ? <Button type="button" variant="ghost" size="xs" disabled={busy} onClick={() => void stopTask(item.id)}>Stop</Button> : null}
               </li>)}</ul>
@@ -295,12 +364,12 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>Add a task</DialogTitle>
-          <DialogDescription>Each run is a model call on your credit.</DialogDescription>
+          <DialogDescription>Each run is a model call on {payer}.</DialogDescription>
         </DialogHeader>
         {taskFellow ? <form onSubmit={saveTask} className="space-y-3">
           <textarea autoFocus aria-label="Task" placeholder="What should it do each run?" maxLength={4000} rows={3} value={taskBrief} onChange={(event) => setTaskBrief(event.target.value)} className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm" />
           <select aria-label="How often" value={taskEvery} onChange={(event) => setTaskEvery(Number(event.target.value))} className="h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm">
-            {EVERY.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
+            {choices.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
           </select>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-muted-foreground">Session</span>
@@ -309,7 +378,8 @@ export function FellowList({ activeId, onNavigate, onDeleted }: { activeId?: str
             </select>
             <span className="block text-xs text-muted-foreground">{SESSION_MODES.find((item) => item.value === addTaskMode)?.hint}</span>
           </label>
-          <p className="text-xs text-muted-foreground">{EVERY[taskEvery].label}: each run is a model call on your credit.</p>
+          {team ? null : <MayAct value={mayAct} onChange={setMayAct} />}
+          <p className="text-xs text-muted-foreground">{choices[taskEvery]?.label}: each run is a model call on {payer}.</p>
           {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => { setTaskFellow(null); setError(""); }}>Cancel</Button>

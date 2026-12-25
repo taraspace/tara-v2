@@ -24,8 +24,10 @@ export function usePings() {
       while (!stop.signal.aborted) {
         try {
           const response = await fetch("/v1/live", { headers: await authorization(), signal: stop.signal });
-          // Off (503) or refused: nothing to listen to, looking again still works.
-          if (!response.ok || !response.body) return;
+          // Off (503) or refused: nothing to listen to, looking again still works. Any other failure is a server that is
+          // restarting, so listen again in a moment.
+          if (response.status === 503 || (response.status >= 400 && response.status < 500 && response.status !== 429)) return;
+          if (!response.ok || !response.body) throw new Error("not listening yet");
           const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
           let tail = "";
           for (;;) {

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Archive, ArrowLeft, Pause, Play, Plus } from "lucide-react";
+import type { TeamRef } from "@tara/sdk";
 
 import { ChatConversation, ConversationSkeleton } from "@/components/chat/chat-conversation";
 import { AppsButton } from "@/components/panel/orbit-toggle";
@@ -14,9 +15,11 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { useSidebar } from "@tara/ui/ui/sidebar";
-import { EVERY, SESSION_MODES, fellowsClient, sessionModeLabel, type Fellow, type FellowTask, type TaskSessionMode } from "@/lib/fellows/client";
+import { EVERY, SESSION_MODES, fellowsClient, sessionModeLabel, type Fellow, type Fellows, type FellowsClient, type FellowTask, type TaskSessionMode } from "@/lib/fellows/client";
 import { usePings } from "@/lib/live";
+import { MayAct } from "@/components/workspace/fellow-may-act";
 import { usePanelStore } from "@/stores/panel-store";
+import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 type Tab = "channel" | "tasks" | "activity" | "settings";
@@ -53,15 +56,88 @@ export function FellowWorkspace() {
     <p className="text-sm text-muted-foreground">Sign in to open your fellows.</p>
     <Button nativeButton={false} render={<Link href={`/login?next=${encodeURIComponent(`/fellows/${id}`)}`} />} variant="outline" size="sm">Sign in</Button>
   </div>;
-  return <FellowWorkspaceInner id={id} />;
+  return <FellowFinder key={id} id={id} />;
 }
 
-function FellowWorkspaceInner({ id }: { id: string }) {
+/** Whose the fellow is: looked for where the person is, then in Personal and their teams, for a link opened directly. */
+function FellowFinder({ id }: { id: string }) {
+  const [home, setHome] = useState<{ team: TeamRef | null }>();
+  // Until the list of teams is read, a fellow of one of them cannot be found.
+  const loaded = useTeamStore((state) => state.loaded);
+  const [problem, setProblem] = useState("");
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (home) return;
+    let stale = false;
+    void (async () => {
+      const { place } = useTeamStore.getState();
+      const seen = new Set<string | undefined>();
+      let failure: unknown;
+      const look = async (team: TeamRef | null) => {
+        if (seen.has(team?.id)) return false;
+        seen.add(team?.id);
+        try {
+          const { fellows, shared } = await fellowsClient(team?.id).list();
+          if (stale || (shared?.id !== id && !fellows.some((fellow) => fellow.id === id))) return stale;
+          useTeamStore.getState().follow(team);
+          setHome({ team });
+          return true;
+        } catch (caught) {
+          failure ??= caught;
+          return false;
+        }
+      };
+      if (await look(place) || await look(null)) return;
+      if (!loaded) {
+        // It is read again once the list is there; without it, only a failure can be told.
+        if (failure && !stale) setProblem(message(failure, "Could not load this fellow."));
+        return;
+      }
+      for (const team of useTeamStore.getState().teams) if (await look(team)) return;
+      if (stale) return;
+      if (failure) setProblem(message(failure, "Could not load this fellow."));
+      else setHome({ team: place });
+    })();
+    return () => { stale = true; };
+  }, [id, home, loaded, again]);
+  if (home) return <FellowWorkspaceInner key={home.team?.id} id={id} team={home.team} />;
+  if (!problem) return <ConversationSkeleton />;
+  return <LoadProblem text={problem} onRetry={() => { setProblem(""); setAgain((count) => count + 1); }} />;
+}
+
+function LoadProblem({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
+    <p className="text-sm text-muted-foreground">Could not load this fellow.</p>
+    <p role="alert" className="max-w-sm text-xs text-destructive">{text}</p>
+    <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button>
+  </div>;
+}
+
+/** The fellow in what was read, and what this person may do with it. */
+const pickFrom = (list: Fellows, id: string) => ({
+  fellow: (list.shared?.id === id ? list.shared : list.fellows.find((item) => item.id === id)) ?? null,
+  shared: list.shared?.id === id,
+  manages: list.shared?.id !== id || list.lead,
+  on: list.on,
+  every: list.every,
+});
+
+function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }) {
   const router = useRouter();
   const sidebar = useSidebar();
-  const browse = usePanelStore((state) => state.browse);
+  const teamId = team?.id;
+  const api = useMemo(() => fellowsClient(teamId), [teamId]);
+  const browse = () => {
+    if (!team) return usePanelStore.getState().browse();
+    useTeamStore.getState().home();
+    usePanelStore.getState().setOpen(true, false);
+  };
   const pings = usePings();
-  const [fellow, setFellow] = useState<Fellow | null>();
+  const [found, setFound] = useState<ReturnType<typeof pickFrom>>();
+  const { shared = false, manages = true, on = true, every: pace = 0 } = found ?? {};
+  const fellow = found?.fellow;
+  const choices = EVERY.filter((item) => item.minutes >= pace);
+  const payer = team ? `${team.name}’s credit` : "your credit";
   const [tab, setTab] = useState<Tab>("channel");
   const [error, setError] = useState("");
   const [loadProblem, setLoadProblem] = useState("");
@@ -73,35 +149,35 @@ function FellowWorkspaceInner({ id }: { id: string }) {
   // Add task form
   const [taskBrief, setTaskBrief] = useState("");
   const [taskEvery, setTaskEvery] = useState(0);
+  const [mayAct, setMayAct] = useState(true);
   const [taskMode, setTaskMode] = useState<TaskSessionMode>("fresh");
 
   const reload = useCallback(async () => {
-    const list = await fellowsClient.list();
-    const found = list.find((item) => item.id === id) ?? null;
-    setFellow(found);
+    const next = pickFrom(await api.list(), id);
+    setFound(next);
     setLoadProblem("");
-    return found;
-  }, [id]);
+    return next.fellow;
+  }, [api, id]);
 
   useEffect(() => {
     let stale = false;
-    const read = () => fellowsClient.list().then(
-      (list) => { if (!stale) { setFellow(list.find((item) => item.id === id) ?? null); setLoadProblem(""); } },
+    const read = () => api.list().then(
+      (list) => { if (!stale) { setFound(pickFrom(list, id)); setLoadProblem(""); } },
       // A failed request is not proof the Fellow is gone: keep what is on screen and let the person retry.
       (failure) => { if (!stale) setLoadProblem(message(failure, "Could not load this fellow.")); },
     );
     void read();
     const timer = setInterval(() => { void read(); }, 5000);
     return () => { stale = true; clearInterval(timer); };
-  }, [id, pings, again]);
+  }, [api, id, pings, again]);
 
   const togglePause = async () => {
     if (!fellow) return;
     setBusy(true);
     setError("");
     try {
-      if (fellow.enabled) await fellowsClient.pause(fellow.id);
-      else await fellowsClient.resume(fellow.id);
+      if (fellow.enabled) await api.pause(fellow.id);
+      else await api.resume(fellow.id);
       await reload();
     } catch (failure) {
       setError(message(failure, "Could not change the fellow"));
@@ -115,7 +191,7 @@ function FellowWorkspaceInner({ id }: { id: string }) {
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.remove(fellow.id);
+      await api.remove(fellow.id);
       setDeleting(false);
       router.push("/chat");
     } catch (failure) {
@@ -131,7 +207,7 @@ function FellowWorkspaceInner({ id }: { id: string }) {
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.addTask(fellow.id, taskBrief, EVERY[taskEvery].rule, Intl.DateTimeFormat().resolvedOptions().timeZone, taskMode);
+      await api.addTask(fellow.id, taskBrief, choices[taskEvery].rule, Intl.DateTimeFormat().resolvedOptions().timeZone, taskMode, mayAct && !team);
       setTaskBrief("");
       setTaskMode("fresh");
       await reload();
@@ -146,7 +222,7 @@ function FellowWorkspaceInner({ id }: { id: string }) {
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.stopTask(taskId);
+      await api.stopTask(taskId);
       await reload();
     } catch (failure) {
       setError(message(failure, "Could not stop the task"));
@@ -161,18 +237,14 @@ function FellowWorkspaceInner({ id }: { id: string }) {
 
   if (fellow === undefined) {
     if (!loadProblem) return <ConversationSkeleton />;
-    return <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
-      <p className="text-sm text-muted-foreground">Could not load this fellow.</p>
-      <p role="alert" className="max-w-sm text-xs text-destructive">{loadProblem}</p>
-      <Button type="button" variant="outline" size="sm" onClick={() => { setLoadProblem(""); setAgain((count) => count + 1); }}>Try again</Button>
-    </div>;
+    return <LoadProblem text={loadProblem} onRetry={() => { setLoadProblem(""); setAgain((count) => count + 1); }} />;
   }
   if (fellow === null) return <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
-    <p className="text-sm text-muted-foreground">This fellow is not in your account.</p>
+    <p className="text-sm text-muted-foreground">{team ? `This fellow is not in ${team.name}, or it is not yours.` : "This fellow is not in your account."}</p>
     <Button nativeButton={false} render={<Link href="/chat" />} variant="outline" size="sm">Back to chat</Button>
   </div>;
 
-  const subtitle = fellow.tasks.length === 0 ? "Channel · no tasks yet" : !fellow.enabled ? `Channel · ${fellow.pausedReason ?? "Paused"}` : fellow.nextRunAt ? `Channel · next ${when(fellow.nextRunAt)}` : "Channel · done";
+  const subtitle = !on ? "Channel · turned off in this team" : fellow.tasks.length === 0 ? "Channel · no tasks yet" : !fellow.enabled ? `Channel · ${fellow.pausedReason ?? "Paused"}` : fellow.nextRunAt ? `Channel · next ${when(fellow.nextRunAt)}` : "Channel · done";
 
   return <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
     <header className="@container flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
@@ -185,13 +257,13 @@ function FellowWorkspaceInner({ id }: { id: string }) {
         <p className="truncate text-xs leading-4 text-muted-foreground">{subtitle}</p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void togglePause()} className="h-8 gap-1.5 rounded-full px-3">
+        {manages ? <><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void togglePause()} className="h-8 gap-1.5 rounded-full px-3">
           {fellow.enabled ? <Pause className="size-3.5" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
           <span className="hidden sm:inline">{fellow.enabled ? "Pause" : "Resume"}</span>
         </Button>
         <Button type="button" variant="ghost" size="icon-sm" className="size-8 text-muted-foreground hover:text-foreground" aria-label="Retire fellow" title="Retire fellow" onClick={() => { setError(""); setDeleting(true); }}>
           <Archive className="size-4" aria-hidden="true" />
-        </Button>
+        </Button></> : null}
         <span className="lg:hidden"><AppsButton onOpen={browse} /></span>
       </div>
     </header>
@@ -204,11 +276,11 @@ function FellowWorkspaceInner({ id }: { id: string }) {
         <p className="min-w-0 flex-1 truncate text-sm font-medium">Task session · {taskChat.title}</p>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
-        <ChatConversation sessionId={taskChat.id} hideHeader refreshKey={pings} placeholder={`Message ${fellow.name} in this task…`} />
+        <ChatConversation sessionId={taskChat.id} hideHeader shared={shared} manages={manages} readOnly={!manages} refreshKey={pings} placeholder={`Message ${fellow.name} in this task…`} />
       </div>
     </> : <>
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 sm:px-4" role="tablist" aria-label="Fellow workspace">
-        {TABS.map(([value, label]) => <button
+        {TABS.filter(([value]) => manages || value !== "settings").map(([value, label]) => <button
           key={value}
           type="button"
           role="tab"
@@ -219,7 +291,7 @@ function FellowWorkspaceInner({ id }: { id: string }) {
       </div>
 
       <div className={tab === "channel" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        <ChatConversation sessionId={fellow.id} hideHeader refreshKey={pings} placeholder={`Message ${fellow.name}…`} onOpenSession={(sessionId, title) => setTaskChat({ id: sessionId, title })} />
+        <ChatConversation sessionId={fellow.id} hideHeader shared={shared} manages={manages} refreshKey={pings} placeholder={`Message ${fellow.name}…`} onOpenSession={(sessionId, title) => setTaskChat({ id: sessionId, title })} />
       </div>
 
     {tab === "tasks" ? <ScrollArea className="flex-1">
@@ -228,13 +300,14 @@ function FellowWorkspaceInner({ id }: { id: string }) {
           <h2 className="text-sm font-semibold">Tasks</h2>
           <p className="mt-1 text-sm text-muted-foreground">Each task has its own schedule and session mode. Fresh gives every run a new session so context stays small; continuous keeps one session for work that needs history. A short update posts back to the channel when a run finishes.</p>
         </div>
-        {fellow.tasks.length ? <ul className="space-y-2">{fellow.tasks.map((task) => <TaskRow key={task.id} task={task} busy={busy} onStop={() => void stopTask(task.id)} onOpen={(sessionId) => openTask(task, sessionId)} />)}</ul>
-          : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No tasks yet. Add one below.</p>}
-        <form onSubmit={addTask} className="space-y-3 rounded-xl border border-border bg-card p-4">
+        {fellow.tasks.length ? <ul className="space-y-2">{fellow.tasks.map((task) => <TaskRow key={task.id} task={task} busy={busy} onStop={manages ? () => void stopTask(task.id) : undefined} onOpen={(sessionId) => openTask(task, sessionId)} />)}</ul>
+          : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">{manages ? "No tasks yet. Add one below." : "No tasks yet."}</p>}
+        {manages ? null : <p className="text-sm text-muted-foreground">The owner and admins set what {fellow.name} does on a schedule. Ask it for something once in its channel.</p>}
+        {!manages || !on ? null : <form onSubmit={addTask} className="space-y-3 rounded-xl border border-border bg-card p-4">
           <h3 className="text-sm font-medium">Add a task</h3>
           <textarea aria-label="Task brief" placeholder="What should it do each run?" maxLength={4000} rows={3} value={taskBrief} onChange={(event) => setTaskBrief(event.target.value)} className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm" />
           <select aria-label="How often" value={taskEvery} onChange={(event) => setTaskEvery(Number(event.target.value))} className="h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm">
-            {EVERY.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
+            {choices.map((item, index) => <option key={item.label} value={index}>{item.label}</option>)}
           </select>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-muted-foreground">Session</span>
@@ -243,9 +316,10 @@ function FellowWorkspaceInner({ id }: { id: string }) {
             </select>
             <span className="block text-xs text-muted-foreground">{SESSION_MODES.find((item) => item.value === taskMode)?.hint}</span>
           </label>
-          <p className="text-xs text-muted-foreground">{EVERY[taskEvery].label}: each run is a model call on your credit.</p>
+          {team ? null : <MayAct value={mayAct} onChange={setMayAct} />}
+          <p className="text-xs text-muted-foreground">{choices[taskEvery]?.label}: each run is a model call on {payer}.</p>
           <Button type="submit" variant="accent" disabled={busy || !taskBrief.trim()} className="gap-1.5"><Plus className="size-4" aria-hidden="true" /> Add task</Button>
-        </form>
+        </form>}
       </div>
     </ScrollArea> : null}
 
@@ -265,7 +339,7 @@ function FellowWorkspaceInner({ id }: { id: string }) {
           <h3 className="text-sm font-medium">By task</h3>
           {fellow.tasks.length ? <ul className="space-y-2">{fellow.tasks.map((task) => <li key={task.id} className="rounded-xl border border-border bg-card p-3">
             <p className="whitespace-pre-wrap break-words text-sm font-medium">{task.brief}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {task.sessionCount ?? task.sessions?.length ?? 0} {task.sessionCount === 1 ? "session" : "sessions"} · last {when(task.lastRunAt)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)}{task.mayAct ? " · acts without asking" : ""} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {task.sessionCount ?? task.sessions?.length ?? 0} {task.sessionCount === 1 ? "session" : "sessions"} · last {when(task.lastRunAt)}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => openTask(task)} className="h-8 text-xs">Open latest</Button> : null}
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${task.enabled ? "bg-accent/15 text-accent" : "bg-muted text-muted-foreground"}`}>{task.enabled ? (task.nextRunAt ? `Next ${when(task.nextRunAt)}` : "Active") : (task.pausedReason ?? "Stopped")}</span>
@@ -276,7 +350,7 @@ function FellowWorkspaceInner({ id }: { id: string }) {
     </ScrollArea> : null}
 
     {tab === "settings" ? <ScrollArea className="flex-1">
-      <SettingsPanel key={fellow.id} fellow={fellow} busy={busy} setBusy={setBusy} setError={setError} onSaved={reload} />
+      <SettingsPanel key={fellow.id} api={api} fellow={fellow} busy={busy} setBusy={setBusy} setError={setError} onSaved={reload} />
     </ScrollArea> : null}
     </>}
 
@@ -295,7 +369,8 @@ function FellowWorkspaceInner({ id }: { id: string }) {
   </div>;
 }
 
-function SettingsPanel({ fellow, busy, setBusy, setError, onSaved }: {
+function SettingsPanel({ api, fellow, busy, setBusy, setError, onSaved }: {
+  api: FellowsClient;
   fellow: Fellow;
   busy: boolean;
   setBusy: (busy: boolean) => void;
@@ -317,7 +392,7 @@ function SettingsPanel({ fellow, busy, setBusy, setError, onSaved }: {
     setBusy(true);
     setError("");
     try {
-      await fellowsClient.update(fellow.id, { name, brief, icon, maxPerDay: perDay });
+      await api.update(fellow.id, { name, brief, icon, maxPerDay: perDay });
       await onSaved();
     } catch (failure) {
       setError(message(failure, "Could not save the fellow"));
@@ -364,17 +439,17 @@ function Stat({ label, value }: { label: string; value: string }) {
   </div>;
 }
 
-function TaskRow({ task, busy, onStop, onOpen }: { task: FellowTask; busy: boolean; onStop: () => void; onOpen: (sessionId?: string) => void }) {
+function TaskRow({ task, busy, onStop, onOpen }: { task: FellowTask; busy: boolean; onStop?: () => void; onOpen: (sessionId?: string) => void }) {
   const [showSessions, setShowSessions] = useState(false);
   const sessions = task.sessions ?? [];
   const total = task.sessionCount ?? sessions.length;
   return <li className="rounded-xl border border-border bg-card p-3">
     <p className="whitespace-pre-wrap break-words text-sm font-medium">{task.brief}</p>
-    <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {total} {total === 1 ? "session" : "sessions"}{task.enabled && task.nextRunAt ? ` · next ${when(task.nextRunAt)}` : ""}</p>
+    <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)}{task.mayAct ? " · acts without asking" : ""} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {total} {total === 1 ? "session" : "sessions"}{task.enabled && task.nextRunAt ? ` · next ${when(task.nextRunAt)}` : ""}</p>
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => onOpen()} className="h-8 text-xs">Open latest</Button> : null}
       {total > 1 ? <Button type="button" variant="ghost" size="sm" onClick={() => setShowSessions((open) => !open)} className="h-8 text-xs">{showSessions ? "Hide sessions" : `Sessions (${total})`}</Button> : null}
-      {task.enabled ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onStop} className="h-8 text-xs">Stop</Button>
+      {task.enabled ? (onStop ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onStop} className="h-8 text-xs">Stop</Button> : null)
         : <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{task.pausedReason ?? "Stopped"}</span>}
     </div>
     {showSessions ? <ul className="mt-3 space-y-1 border-t border-border pt-2">

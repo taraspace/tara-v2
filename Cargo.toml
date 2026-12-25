@@ -43,6 +43,7 @@ tara-brain = { path = "crates/brain" }
 tara-factory = { path = "crates/factory" }
 tara-fellows = { path = "crates/fellows" }
 tara-notes = { path = "crates/notes" }
+tara-teams = { path = "crates/teams" }
 tara-skills = { path = "crates/skills" }
 tara-interpreter = { path = "crates/interpreter" }
 tara-unslop = { path = "crates/unslop" }

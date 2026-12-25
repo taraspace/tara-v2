@@ -12,6 +12,7 @@ import type { Kv } from "./kv.ts";
 import { eq } from "drizzle-orm";
 
 import { user as userTable } from "./db/schema.ts";
+import { sentToMyTeam } from "./uploads/shared.ts";
 import { avatarPath, imageType, MAX_UPLOAD_BYTES, newAvatarKey, newKey, UPLOAD_TYPES, type Storage } from "./uploads/r2.ts";
 
 export type AppConfig = { webOrigin: string; appOrigins: string[]; adminKey?: string };
@@ -218,8 +219,8 @@ export function createApp({ db, auth, hqAuth, kv, storage, config, log = console
     const attachmentPath = "/v1/attachments/";
     if (path.startsWith(attachmentPath) && method === "GET") {
       const key = path.slice(attachmentPath.length).split("/").map(decodeURIComponent).join("/");
-      // Only the uploader's own files, never anything else in the bucket.
-      if (!storage || key.includes("..") || !key.startsWith(`chat/${me.id}/`)) return named("attachment.read", error("Not found.", 404));
+      // The uploader's own files, and what was sent to the shared Fellow of the person's team; never anything else in the bucket.
+      if (!storage || key.includes("..") || !(key.startsWith(`chat/${me.id}/`) || await sentToMyTeam(db, me.id, key))) return named("attachment.read", error("Not found.", 404));
       try {
         const object = await storage.getObject(key);
         if (!object.body || !UPLOAD_TYPES.some((type) => type === object.contentType)) {

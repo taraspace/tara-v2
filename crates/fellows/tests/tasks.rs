@@ -31,6 +31,7 @@ async fn a_fellow_keeps_many_tasks_and_only_its_owner_changes_them() {
         brief: "Watch the site",
         schedule: every(300),
         session_mode: SessionMode::Fresh,
+        may_act: false,
     }];
     let made = fellows
         .create(
@@ -69,6 +70,7 @@ async fn a_fellow_keeps_many_tasks_and_only_its_owner_changes_them() {
                 brief: "Morning summary",
                 schedule: daily,
                 session_mode: SessionMode::Continuous,
+                may_act: false,
             },
             now,
         )
@@ -128,6 +130,7 @@ async fn a_fellow_keeps_many_tasks_and_only_its_owner_changes_them() {
                     brief: "x",
                     schedule: every(300),
                     session_mode: SessionMode::Fresh,
+                    may_act: false,
                 },
                 now
             )
@@ -217,6 +220,7 @@ async fn a_fellow_keeps_many_tasks_and_only_its_owner_changes_them() {
                     brief: "After delete",
                     schedule: every(300),
                     session_mode: SessionMode::Fresh,
+                    may_act: false,
                 },
                 now
             )

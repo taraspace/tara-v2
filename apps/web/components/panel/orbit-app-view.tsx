@@ -30,7 +30,7 @@ export function preloadApp(app: AppId) {
  * Not `React.lazy`: that shows its waiting screen even for code already here, and then keeps it up for 300 ms.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each app keeps its own props; `any` only says "some component"
-function lazyApp<T extends ComponentType<any>>(id: AppId | "actions", load: () => Promise<T>) {
+function lazyApp<T extends ComponentType<any>>(id: AppId | "actions" | "team", load: () => Promise<T>) {
   let ready: T | undefined;
   let coming: Promise<void> | undefined;
   const fetchApp = () => (coming ??= load().then((app) => { ready = app; }, (problem) => { coming = undefined; throw problem; }));
@@ -43,7 +43,7 @@ function lazyApp<T extends ComponentType<any>>(id: AppId | "actions", load: () =
       fetchApp().then(() => ready, () => NotLoaded).then((app) => { if (!closed) setApp(() => app); });
       return () => { closed = true; };
     }, [App]);
-    return App ? <App {...props} /> : <Loading app={id === "actions" ? (props as { app: AppId }).app : id} />;
+    return App ? <App {...props} /> : <Loading app={id === "actions" || id === "team" ? (props as { app: AppId }).app : id} />;
   };
 }
 
@@ -85,8 +85,14 @@ const SecretsApp = lazyApp("secrets", () => import("@/components/panel/secrets-a
 const SettingsApp = lazyApp("settings", () => import("@/components/panel/settings-app").then((module) => module.SettingsApp));
 const SkillsApp = lazyApp("skills", () => import("@/components/panel/skills-app").then((module) => module.SkillsApp));
 const SpacesApp = lazyApp("spaces", () => import("@/components/panel/spaces-app").then((module) => module.SpacesApp));
+const TeamApp = lazyApp("team", () => import("@/components/teams/team-app").then((module) => module.TeamApp));
 const TipitakaApp = lazyApp("tipitaka", () => import("@/components/panel/tipitaka-app").then((module) => module.TipitakaApp));
 const UnslopApp = lazyApp("unslop", () => import("@/components/panel/unslop-app").then((module) => module.UnslopApp));
+
+/** An app of the team the person is in. */
+export const TeamAppView = memo(function TeamAppView({ app }: { app: AppId }) {
+  return <AppBoundary><TeamApp app={app} /></AppBoundary>;
+});
 
 /** Which app is coming, at once, so a tap is never met with nothing. */
 function Loading({ app }: { app: AppId }) {

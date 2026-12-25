@@ -561,6 +561,36 @@ async fn a_taraspace_key_hands_out_gateway_keys_only_when_scoped() {
 }
 
 #[tokio::test]
+async fn a_task_that_acts_without_asking_is_made_by_the_person_and_not_by_a_key() {
+    let Some(db) = tara_db::testing::fresh_pool().await else { return };
+    let app = app_on(db.clone());
+    let (owner, token) = sign_in_as(&db).await;
+    let auth = Auth::new(
+        db.clone(),
+        reqwest::Client::new(),
+        Jwt::fixed("test", Algorithm::HS256, DecodingKey::from_secret(SECRET)),
+    );
+    // The first signed-in call makes the account the key hangs on.
+    assert_eq!(
+        call(&app, Some(&token), "POST", "/v1/apps/fellows/list", &[], Some(json!({}))).await.0,
+        StatusCode::OK
+    );
+    let key = tara_auth::add_key(&auth, owner, "k", "taraspace").await.unwrap().key;
+    let yes = [("tara-confirm", "yes")];
+    let task = |may_act: bool| json!({"brief": "Pay", "schedule": {"rule": {"kind": "every", "seconds": 86400}}, "mayAct": may_act});
+    let fellow = |may_act: bool| json!({"name": "Ploy", "brief": "Calm", "tasks": [task(may_act)]});
+    let create = "/v1/apps/fellows/create";
+    assert_eq!(call(&app, Some(&key), "POST", create, &yes, Some(fellow(true))).await.0, StatusCode::FORBIDDEN);
+    let (status, made) = call(&app, Some(&key), "POST", create, &yes, Some(fellow(false))).await;
+    assert_eq!((status, &made["result"]["tasks"][0]["mayAct"]), (StatusCode::OK, &json!(false)), "{made}");
+    let more = json!({"fellowId": made["result"]["id"], "task": task(true)});
+    let add = "/v1/apps/fellows/add_task";
+    assert_eq!(call(&app, Some(&key), "POST", add, &yes, Some(more.clone())).await.0, StatusCode::FORBIDDEN);
+    let (status, added) = call(&app, Some(&token), "POST", add, &yes, Some(more)).await;
+    assert_eq!((status, &added["result"]["mayAct"]), (StatusCode::OK, &json!(true)), "{added}");
+}
+
+#[tokio::test]
 async fn only_a_signed_in_person_watches_a_design_or_uses_the_picture_routes() {
     let db = PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").unwrap();
     let auth = Auth::new(

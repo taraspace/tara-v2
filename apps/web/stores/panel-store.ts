@@ -116,6 +116,10 @@ export type PanelState = OrbitView & {
   /** Ticks up whenever the rail's Home button is pressed: Orbit home shows its Dock (For you), not All apps. */
   homeTick: number;
   goHome: () => void;
+  /** The person's own apps and pictures, put aside while they are in a team. While set, nothing here changes them. */
+  stashed: { view: OrbitView; session: string | null; attached: Picture[] } | null;
+  stash: () => void;
+  unstash: () => void;
   /** Forgets everything made here, on sign-out. */
   reset: () => void;
 };
@@ -195,9 +199,24 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         set({ open, unseen: open && get().active === "artifacts" ? false : get().unseen });
         if (wide) quietly(() => local()?.setItem(OPEN_KEY, open ? "open" : "shut"));
       },
+      stashed: null,
+      stash: () => {
+        const state = get();
+        if (state.stashed) return;
+        const stashed = { view: viewOf(state), session: state.session, attached: state.attached };
+        setAttached([]);
+        set({ stashed, session: null, kept: state.session ? { ...state.kept, [state.session]: stashed.view } : state.kept });
+      },
+      unstash: () => {
+        const { stashed } = get();
+        if (!stashed) return;
+        setAttached(stashed.attached);
+        // Exactly what was open. The session is left unset, so the new one there does not clear what was looked at.
+        set({ ...stashed.view, session: null, stashed: null });
+      },
       enter: (session) => {
         const state = get();
-        if (state.session === session) return;
+        if (state.stashed || state.session === session) return;
         const kept = state.session ? { ...state.kept, [state.session]: viewOf(state) } : state.kept;
         // A new session keeps the apps that are open, as a new chat is not a new desktop, but not what was being looked
         // at: that belongs to the conversation it came from.
@@ -205,7 +224,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         const fresh = session ? EMPTY_VIEW : { ...EMPTY_VIEW, tabs: state.tabs, active: typeof window === "undefined" || isWide() ? state.active : null };
         set({ ...((session && kept[session]) || fresh), session, kept, unseen: false });
       },
-      adopt: (session) => set({ session }),
+      adopt: (session) => {
+        if (!get().stashed) set({ session });
+      },
       restore: (view) => set(viewOf(view)),
       launch: (app) => set((state) => ({
         active: app,
@@ -333,7 +354,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       },
       reset: () => {
         setAttached([]);
-        set({ ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, painting: null, hostedPath: "", unseen: false });
+        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, painting: null, hostedPath: "", unseen: false });
       },
       openAll: () => set((state) => ({ allTick: state.allTick + 1 })),
       browse: () => {

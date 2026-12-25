@@ -1,0 +1,25 @@
+[package]
+name = "tara-teams"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tara-auth.workspace = true
+tara-db.workspace = true
+tara-notes.workspace = true
+tara-people.workspace = true
+tara-realtime.workspace = true
+tara-wallet.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+jsonwebtoken.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tower = { version = "0.5", features = ["util"] }
