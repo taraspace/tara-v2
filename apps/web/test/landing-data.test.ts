@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { explore, orbitApps, partners, providers } from "@/components/marketing/landing/platform-data";
+import { HERO } from "@/components/marketing/landing/forest/forest-demos";
+import { openSource, partners, sampleQuestions } from "@/components/marketing/landing/platform-data";
+import { EXOTIC_PALETTES, PALETTE_OPTIONS } from "@/lib/appearance";
+import { BUDDIES } from "@/lib/one-look";
+import { ORBIT_APPS } from "@/lib/orbit/apps";
 
 describe("landing page data", () => {
   test("partners are unique and link out", () => {
@@ -11,17 +15,20 @@ describe("landing page data", () => {
     }
   });
 
-  test("Orbit apps and providers are unique, and providers link to the docs", () => {
-    expect(new Set(orbitApps.map((app) => app.name)).size).toBe(orbitApps.length);
-    expect(new Set(providers.map((item) => item.name)).size).toBe(providers.length);
-    for (const item of providers) expect(item.href).toStartWith("/docs/");
+  test("the open source facts and sample questions are whole", () => {
+    expect(openSource).toHaveLength(4);
+    for (const item of openSource) expect(item.title && item.body).toBeTruthy();
+    expect(new Set(sampleQuestions.map((item) => item.question)).size).toBe(sampleQuestions.length);
   });
 
-  test("explore cards are unique and link to pages inside the app", () => {
-    expect(new Set(explore.map((item) => item.key)).size).toBe(explore.length);
-    for (const item of explore) {
-      expect(item.href).toStartWith("/");
-      expect(item.title && item.body && item.linkLabel).toBeTruthy();
-    }
+  test("the words on the page match what a workspace has", () => {
+    expect(PALETTE_OPTIONS.length + EXOTIC_PALETTES.length + 1).toBe(16);
+    expect(BUDDIES).toHaveLength(16);
+  });
+
+  test("every app on the vine is one Orbit has, and shows once", () => {
+    const names = new Set(Object.keys(ORBIT_APPS));
+    expect(new Set(HERO.map((app) => app.name)).size).toBe(HERO.length);
+    for (const app of HERO) expect(names).toContain(app.id);
   });
 });

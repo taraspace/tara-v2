@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { accentVariables, appearanceBootScript, BUDDY_NAME_MAX, buddyOf, DEFAULT_APPEARANCE, EXOTIC_PALETTES, foregroundFor, freshLook, PALETTE_OPTIONS, parseAppearance } from "@/lib/appearance";
-import { ACTS } from "@/components/chat/look-buddy";
+import { ACTS } from "@/components/chat/buddy-drawing";
 import { BUDDIES, FAMILY, LOOKS, newSeed, oneLook, SHAPE, validLook } from "@/lib/one-look";
 
 type Rgb = number[];

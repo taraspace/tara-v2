@@ -39,51 +39,18 @@ export const socials = [
   { label: "LinkedIn", href: founder.linkedin },
 ];
 
-
-export type ExploreIcon = "people" | "messages" | "social" | "booking" | "meet" | "mail";
-export type ExploreItem = { key: string; icon: ExploreIcon; title: string; body: string; href: string; linkLabel: string };
-
-/** What a signed-in member can do beyond the three main features. Every href is a real page of this app. */
-export const explore: ExploreItem[] = [
-  { key: "people", icon: "people", title: "Be found", body: "Make a profile with your handle and what you do, and find other members by what they work on.", href: "/people", linkLabel: "Find people" },
-  { key: "messages", icon: "messages", title: "Send a message", body: "Write to anyone. First messages from strangers wait in Requests until you accept, and you can block or report.", href: "/messages", linkLabel: "Open Messages" },
-  { key: "social", icon: "social", title: "Meet someone new", body: "Drop into an open 30-minute video call on a topic, host your own, or let Tara match you with people who fit what you are building.", href: "/gather", linkLabel: "Open Gather" },
-  { key: "booking", icon: "booking", title: "Let people book you", body: "Set your hours and share one link. Booked times land on both calendars with a Meet room.", href: "/calendar/booking", linkLabel: "Set up booking" },
-  { key: "meet", icon: "meet", title: "Start a video room", body: "A room with video, voice, screen sharing and chat for up to four people. Share the link and talk.", href: "/meet", linkLabel: "Start a room" },
-  { key: "mail", icon: "mail", title: "Give your Space an email", body: "Ask Tara for an address like yourspace@mail.taraspace.space and read its mail in webmail with one click.", href: "/chat", linkLabel: "Ask Tara" },
+/** How the code is run in the open. True of `LICENSE`, the checks a deploy waits for, `CONTRIBUTING.md` and `SECURITY.md`. */
+export const openSource = [
+  { title: "Anyone can read it", body: "All of Taraspace’s code is on GitHub, under the Elastic License 2.0." },
+  { title: "Checked before it is live", body: "Every change is tested, and a failed test stops it from reaching you." },
+  { title: "Open to your help", body: "Small fixes can come straight in. For bigger ideas, open an issue and we talk first." },
+  { title: "Safe to report", body: "Found a security problem? There is a private way to tell us." },
 ];
+export const repository = "https://github.com/taraspace/tara-v2";
 
-export type OrbitApp = { name: string; icon: "notes" | "calendar" | "messages" | "spaces" | "artifacts" | "pictures" | "paint" | "code" | "secrets" | "servers" };
-
-/** Apps that open in Orbit today (`lib/orbit/apps.ts`). */
-export const orbitApps: OrbitApp[] = [
-  { name: "Notes", icon: "notes" },
-  { name: "Calendar", icon: "calendar" },
-  { name: "Messages", icon: "messages" },
-  { name: "Spaces", icon: "spaces" },
-  { name: "Artifacts", icon: "artifacts" },
-  { name: "Pictures", icon: "pictures" },
-  { name: "Paint", icon: "paint" },
-  { name: "Code", icon: "code" },
-  { name: "Secrets", icon: "secrets" },
-  { name: "Servers", icon: "servers" },
-];
-
-export type Testimonial = { key: string; title: string; body: string };
-
-/** What students are using TaraSpace for today, shown as reasons and not as quotes until real member quotes are added. */
-export const testimonials: Testimonial[] = [
-  { key: "fast", title: "Fast enough to keep up.", body: "Students tell us TaraSpace feels quick, from a first question to a finished project, without waiting around." },
-  { key: "one-account", title: "One account for everything.", body: "Chat, notes, calendar, files, Spaces and Orbit apps all live under one sign-in, so there is no juggling separate tools." },
-  { key: "experiment-connect", title: "Try ideas and find people to build with.", body: "Start with a question, test a rough direction, and meet other students who are curious about the same things." },
-];
-
-export type ProviderItem = { name: string; icon: "connectors" | "gateway" | "storage" | "compute"; href: string };
-
-/** The providers Tara works through, each matching a docs page. */
-export const providers: ProviderItem[] = [
-  { name: "Connectors", icon: "connectors", href: "/docs/providers/connectors" },
-  { name: "Bring your own gateway", icon: "gateway", href: "/docs/providers/bring-your-own" },
-  { name: "Storage", icon: "storage", href: "/docs/providers" },
-  { name: "Compute", icon: "compute", href: "/docs/providers/compute" },
+/** Examples, not taken from the library: a guest cannot open LSI, so no real question or total is claimed here. */
+export const sampleQuestions = [
+  { question: "Does sleep after study help you remember it?", field: "Psychology" },
+  { question: "Why do some batteries age faster in the cold?", field: "Materials" },
+  { question: "Can soil bacteria slow the loss of nitrogen?", field: "Biology" },
 ];
