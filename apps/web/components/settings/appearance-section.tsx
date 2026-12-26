@@ -6,6 +6,8 @@ import { useTheme } from "next-themes";
 
 import { SectionHeading } from "@/components/settings/section-heading";
 import { ActingBuddy } from "@/components/chat/look-buddy";
+import { BUDDY_SOURCES, lookOf } from "@/lib/buddy";
+import { buddyClient, useBuddyStore } from "@/stores/buddy-store";
 import { changeLook } from "@/components/workspace/look-keys";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
@@ -45,6 +47,27 @@ const hint = "text-[13px] text-muted-foreground";
 const picked = "relative has-checked:border-ring has-checked:bg-muted has-focus-visible:ring-2 has-focus-visible:ring-ring";
 
 const subscribeTheme = () => () => {};
+
+/** Which apps the buddy may bring things from. Only for whoever it is open to; kept with the account. */
+function BuddyBrings() {
+  const now = useBuddyStore((state) => state.now);
+  const appearance = useSyncExternalStore(subscribeAppearance, getAppearanceSnapshot, getAppearanceServerSnapshot);
+  const [problem, setProblem] = useState(false);
+  if (!now || appearance.buddy === "off") return null;
+  const quiet = now.look?.quiet ?? [];
+  const set = (id: string, on: boolean) => {
+    setProblem(false);
+    buddyClient.choose(lookOf(appearance, on ? quiet.filter((other) => other !== id) : [...quiet, id]))
+      .then(() => useBuddyStore.getState().refresh(), () => setProblem(true));
+  };
+  return <div className="space-y-1 pt-1">
+    <p className="text-[13px] font-medium">Brings you</p>
+    {BUDDY_SOURCES.map(({ id, label }) => <label key={id} className="flex min-h-10 cursor-pointer items-center gap-3 text-sm">
+      <input type="checkbox" checked={!quiet.includes(id)} onChange={(event) => set(id, event.target.checked)} className="size-4 accent-accent" />{label}
+    </label>)}
+    {problem ? <p role="alert" className="text-sm text-destructive">That could not be saved. Try again.</p> : null}
+  </div>;
+}
 
 export function AppearanceSection() {
   const { theme, setTheme } = useTheme();
@@ -115,6 +138,7 @@ export function AppearanceSection() {
           <span className="text-center text-xs font-medium capitalize">{id === "look" ? "Surprise" : id === "off" ? "Nobody" : id}</span>
         </label>)}
       </div>
+      <BuddyBrings />
       {appearance.buddy === "look" ? <p className={hint}>Each One of a kind backdrop (Alt+B) brings its own.</p> : null}
       {appearance.buddy === "off" ? null : <>
         <label className="block space-y-1.5 pt-1"><span className="block text-[13px] font-medium">Name</span>

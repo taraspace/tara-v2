@@ -153,3 +153,46 @@ async fn every_change_is_a_version_and_a_repeated_call_saves_nothing_twice() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn only_the_owner_signed_in_may_delete_one_and_all_of_it_goes() {
+    let Some((db, auth, app)) = setup().await else { return };
+    let (owner, token) = sign_in(&db).await;
+    let (_, stranger) = sign_in(&db).await;
+    let once = |n: u32| format!("{owner}:{n}");
+    let made = call(&db, owner, "create_artifact", json!({"title": "Old", "code": page("one")}), &once(1))
+        .await
+        .unwrap();
+    let kept = call(&db, owner, "create_artifact", json!({"title": "Kept", "code": page("kept")}), &once(2))
+        .await
+        .unwrap();
+    let edit = json!({"artifactId": made["artifactId"], "note": "two", "rewrite": page("two")});
+    call(&db, owner, "edit_artifact", edit.clone(), &once(3)).await.unwrap();
+    let id = made["artifactId"].as_str().unwrap();
+    let path = format!("/v1/artifacts/{id}");
+
+    // No key may, not even one that reaches everything else about artifacts.
+    for kind in ["gateway", "taraspace"] {
+        let key = add_scoped_key(&auth, owner, kind, kind, &[], None, None).await.unwrap().key;
+        assert_eq!(request(&app, Some(&key), "DELETE", &path, None).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(request(&app, None, "DELETE", &path, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(request(&app, Some(&stranger), "DELETE", &path, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(request(&app, Some(&token), "GET", &path, None).await.0, StatusCode::OK);
+
+    // An archived one can be deleted too, and what is left is only the other one.
+    request(&app, Some(&token), "PATCH", &path, Some(json!({"archived": true}))).await;
+    assert_eq!(request(&app, Some(&token), "DELETE", &path, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(request(&app, Some(&token), "DELETE", &path, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(request(&app, Some(&token), "GET", &path, None).await.0, StatusCode::NOT_FOUND);
+    let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM core.artifact_version WHERE artifact_id = $1")
+        .bind(Uuid::parse_str(id).unwrap())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(versions, 0);
+    assert_eq!(call(&db, owner, "edit_artifact", edit, &once(4)).await.unwrap_err(), "No such artifact");
+    let (_, left) = request(&app, Some(&token), "GET", "/v1/artifacts", None).await;
+    assert_eq!(left["artifacts"].as_array().unwrap().len(), 1);
+    assert_eq!(left["artifacts"][0]["id"], kept["artifactId"]);
+}

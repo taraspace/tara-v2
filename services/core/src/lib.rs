@@ -80,6 +80,13 @@ pub fn full_router(
         auth: account.auth.clone(),
     });
     let polar = tara_polar::router(tara_polar::Polar::new(account.db.clone(), account.auth.clone(), web_origin.clone()));
+    let buddy = tara_buddy::router(tara_buddy::Buddy {
+        db: account.db.clone(),
+        auth: account.auth.clone(),
+        messages: services.messages.clone(),
+        live: services.live.clone(),
+        open: tara_buddy::Open::from_env(),
+    });
     let teams = tara_teams::Teams {
         db: account.db.clone(),
         auth: account.auth.clone(),
@@ -119,6 +126,7 @@ pub fn full_router(
         tool_routes(app)
             .merge(actions)
             .merge(teams)
+            .merge(buddy)
             .merge(factory_routes)
             .merge(meet)
             .merge(public_reviews)

@@ -49,7 +49,9 @@ pub use brainnote::{note as brain_note, watch as brain_watch};
 pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
-pub use store::{FellowSession, Sent, SentPicture, editor_open, send as send_message, send_in as send_message_in, sent_picture, set_pinned, tool_calls};
+pub use store::{
+    FellowSession, Sent, SentPicture, editor_open, send as send_message, send_in as send_message_in, sent_picture, set_pinned, tool_calls, waiting_asks,
+};
 pub use tool_catalog::calls_for;
 pub use worker::work;
 

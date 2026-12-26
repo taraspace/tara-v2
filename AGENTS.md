@@ -35,7 +35,7 @@ What CI runs, and the local command for it:
 |---|---|---|
 | `apps/`, `packages/`, `services/api` | `web`, `web-build`, `apps-build` | `bun run lint`, `bun run typecheck`, `bun run test`, `bun run build` |
 | `crates/`, `services/core`, `Cargo.lock` | `core-lint`, `core-test` | `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test` (with `TEST_DATABASE_URL` and `TEST_REDIS_URL` for the DB tests) |
-| an engine folder (`tarafold/`, `taraference/`, `taralab/`, `ringos/`) | that engine's workflow | `scripts/check-engines.sh` (only the engines changed against `origin/main`; name them to pick) |
+| an engine folder (`tarafold/`, `taraference/`, `taralab/`) | that engine's workflow | `scripts/check-engines.sh` (only the engines changed against `origin/main`; name them to pick) |
 | `.github/workflows/rust-engine.yml` or `rust-toolchain.toml` | every engine's workflow | `scripts/check-engines.sh` (it checks all four then) |
 | anything | `security` (secret scan) | never commit a secret; `.env*` files stay out |
 
@@ -83,7 +83,7 @@ or production. Use no AWS for this (the person said so). The person uses it only
 
 - `apps/`: `web` (Next.js, screens only), `hq` (staff screens, own deployment, `docs/hq.md`), `cli` (CLI and TUI), `desktop` (Tauri), `android` (LinguaLocal, a reference). `packages/ui` is `@tara/ui`, `packages/sdk` the client every app uses.
 - `services/core` is the Rust server, `services/api` Better Auth and booking (TypeScript). `crates/` holds the core's areas, one job each; a new area gets its own crate when it exists, not before. Only `crates/wallet` writes credit.
-- `tarafold/`, `taraference/`, `ringos/`, `taralab/` are engines, each its own Cargo workspace with its own CI. `ml/`, `tarac/` and `doorway/` are outside the Bun and Cargo workspaces.
+- `tarafold/`, `taraference/`, `taralab/` are engines, each its own Cargo workspace with its own CI. `ml/`, `tarac/` and `doorway/` are outside the Bun and Cargo workspaces.
 - `config/routes.json`: providers, and the first routes and prices; the database holds them after that.
 
 A product feature goes in its own crate in the core, never in `services/api` or a web route. Apps are screens.
@@ -120,6 +120,7 @@ everywhere. A new area gets a new file and one line below.
 - `people-messages.md`: `crates/people`, `crates/messages`, `crates/realtime`
 - `teams.md`: `crates/teams`, team sessions, credit and shared notes. **Read before any query on `core.chat` or `core.note`**
 - `calendar.md`: `crates/calendar`
+- `buddy.md`: `crates/buddy`, what needs the person; read before an app notifies anyone
 - `platform.md`: `crates/platform`, `run_on_server`
 - `connectors.md`: `crates/connectors`, GitHub and Vercel sign-in
 - `mcp.md`: `crates/mcp`
@@ -138,7 +139,6 @@ everywhere. A new area gets a new file and one line below.
 - `argus.md`: `crates/argus`, own database
 - `audit.md`: `crates/audit`
 - `nexteditor.md`: `crates/nexteditor`
-- `arcade.md`: `arcade-app.tsx`, `ringos/` games
 - `on-device-ai.md`: `local-ai-app.tsx`, browser tools
 - `leaderboard.md`: `crates/leaderboard`
 - `projects.md`: `crates/projects`
@@ -162,7 +162,7 @@ Follow `docs/adding-a-provider.md`. Most often forgotten: the provider id must b
 - `web_search` is offered only when a search provider is configured: Tara search (`SEARCH_BASE_URL` and
   `SEARCH_API_KEY`), else Exa (`EXA_API_KEY`). It costs the person credit on each call without asking, and is never repeated after a crash. Gap: Tara reads search snippets, not whole pages.
 - `open_app` and `close_app` change only what Orbit shows (`SCREENS` in `services/core/src/apps.rs`). A new screen
-  app is added there and in `apps/web/lib/orbit/apps.ts`.
+  app is added there and in `apps/web/lib/orbit/apps.ts`. Asked to open something, a phone shows it over the chat.
 - Gaps: the desktop app has chat but no Orbit; the CLI follows a job (`tara status <id> --watch`) but answers
   what Tara asks only in `tara local`.
 

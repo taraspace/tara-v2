@@ -14,7 +14,6 @@ import { OrbitRail, OrbitTabs, PhoneBar } from "@/components/panel/orbit-dock";
 import { OrbitAppView, preloadApp, TeamAppView } from "@/components/panel/orbit-app-view";
 import { OrbitHome } from "@/components/panel/orbit-home";
 import { ORBIT_APPS, TEAM_APPS, type AppId } from "@/lib/orbit/apps";
-import { stopLinux } from "@/lib/orbit/linux";
 import { swipeDown } from "@/lib/orbit/swipe-down";
 import { useOrbitPrefs } from "@/lib/orbit/prefs";
 import type { Picture } from "@/lib/pictures";
@@ -100,12 +99,10 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
   };
   const close = async (app: AppId) => {
     if (!await mayClose([app])) return;
-    if (app === "linux") stopLinux();
     closeTab(app);
   };
   const closeEvery = async () => {
     if (!await mayClose(tabs)) return;
-    if (tabs.includes("linux")) stopLinux();
     closeAll();
   };
   // How many AppBars are drawn in the header now: with none, Orbit draws its own ⋯ for its actions.
@@ -274,7 +271,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
           </div>}
           {/* Open apps stay alive behind the one shown, so switching loses nothing. */}
           {tabs.map((app) => <div key={app} id={`${team ? "team" : "orbit"}-app-${app}`} role={prefs.railLayout === "tabs" ? "tabpanel" : undefined} aria-label={prefs.railLayout === "tabs" ? label(app) : undefined} className={active === app ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-            {team ? <TeamAppView app={app} /> : <OrbitAppView app={app} shown={active === app} bar={active === app ? bar : null} onText={sayAndShow} onAdd={add} />}
+            {team ? <TeamAppView app={app} /> : <OrbitAppView app={app} bar={active === app ? bar : null} onText={sayAndShow} onAdd={add} />}
           </div>)}
         </div>
       </div>

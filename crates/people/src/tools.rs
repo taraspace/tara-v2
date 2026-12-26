@@ -42,7 +42,7 @@ impl People {
             spec(
                 "save_profile",
                 "save",
-                "Change the person's profile; send only what changes. handle is their @name. listed lets other members find them and write to them by it.",
+                "Change the person's profile; send only what changes. handle is their @tag, one owner each. listed lets other members find them and write to them by it.",
                 json!({"handle": {"type": "string", "maxLength": 31}, "about": {"type": "string", "maxLength": 500}, "listed": {"type": "boolean"}}),
                 &[],
                 true,

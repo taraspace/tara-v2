@@ -248,3 +248,30 @@ async fn a_profile_is_found_only_when_listed() {
     let kept = world.people.run(id, "get_profile", json!({})).await.unwrap();
     assert_eq!((&kept["profile"]["handle"], &kept["profile"]["about"]), (&json!(handle), &json!("hi")));
 }
+
+#[tokio::test]
+async fn a_tag_has_one_owner_and_kept_names_are_refused() {
+    let Some(world) = world().await else { return };
+    let (ada, bob) = (world.account("Ada").await, world.account("Bob").await);
+    let claim = async |who: Uuid, tag: &str| world.people.run(who, "save_profile", json!({"handle": tag})).await.map_err(|error| error.0);
+    let tag = format!("t{}", &ada.simple().to_string()[..20]);
+
+    // Claimed as typed with a mark and capitals, and then nobody else's however they write it.
+    assert_eq!(claim(ada, &format!("@{}", tag.to_uppercase())).await.unwrap()["profile"]["handle"], tag);
+    assert_eq!(claim(bob, &tag).await.unwrap_err(), StatusCode::CONFLICT);
+    assert_eq!(claim(bob, &format!("@{}", tag.to_uppercase())).await.unwrap_err(), StatusCode::CONFLICT);
+    assert!(claim(ada, &tag).await.is_ok());
+    // Claiming shows nobody anything: being found is a choice of its own.
+    assert_eq!(world.people.by_handle(bob, &tag).await.unwrap_err().0, StatusCode::NOT_FOUND);
+
+    for kept in ["tara", "@Admin", "tara_support"] {
+        assert_eq!(claim(bob, kept).await.unwrap_err(), StatusCode::CONFLICT);
+    }
+    for wrong in ["ab", "a b c", "_bob"] {
+        assert_eq!(claim(bob, wrong).await.unwrap_err(), StatusCode::BAD_REQUEST);
+    }
+    // Two people reaching for the same free tag at once: one gets it.
+    let free = format!("r{}", &bob.simple().to_string()[..20]);
+    let (one, two) = tokio::join!(claim(ada, &free), claim(bob, &free));
+    assert!(one.is_ok() != two.is_ok());
+}

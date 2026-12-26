@@ -105,7 +105,7 @@ export type PanelState = OrbitView & {
   setScreen: (screen: ScreenNote | null) => void;
   /** Tara changed something in this app: its tab appears without taking over what is shown. */
   appChanged: (app: AppId) => void;
-  /** Tara's action says to open this. A narrow screen is not covered: the app is ready when Orbit is opened. */
+  /** Tara's action says to open this. A change of hers does not cover a narrow screen: the app is ready when Orbit is opened. Asked to open or close something, she does so there too. */
   reveal: (show: ActionShow, wide: boolean) => void;
   /** Opens Orbit on its home, as the phone's Apps button does. Open apps stay in the switcher. */
   browse: () => void;
@@ -294,7 +294,10 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         // Anything else is from a newer server.
         if (!isApp(app)) return;
         if (action === "close") {
+          const shown = get().active === app;
           get().closeTab(app);
+          // On a phone Orbit covers the chat they asked from.
+          if (shown && !wide) set({ open: false });
           return;
         }
         // A change Tara made (no `open`) never takes the screen from someone who is looking at an app: the app is added
@@ -339,11 +342,11 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
             const [, name, kind] = id.split(":");
             set({ secretAsk: { name, kind: kind ?? "api_key" } });
           }
-          // The calendar, the leaderboard, the arcade, on-device AI and Gather's queue have no one thing to select; any other change that names nothing shows nothing.
-          else if (!action && app !== "calendar" && app !== "leaderboard" && app !== "gather" && app !== "secrets" && app !== "markets" && app !== "projects" && app !== "tipitaka" && app !== "arcade" && app !== "local-ai" && app !== "images") return;
+          // The calendar, the leaderboard, on-device AI and Gather's queue have no one thing to select; any other change that names nothing shows nothing.
+          else if (!action && app !== "calendar" && app !== "leaderboard" && app !== "gather" && app !== "secrets" && app !== "markets" && app !== "projects" && app !== "tipitaka" && app !== "local-ai" && app !== "images") return;
         }
         get().launch(app);
-        if (wide) set({ open: true });
+        if (wide || action === "open") set({ open: true });
       },
       reset: () => {
         setAttached([]);

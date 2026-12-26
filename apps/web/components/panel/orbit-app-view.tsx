@@ -49,7 +49,6 @@ function lazyApp<T extends ComponentType<any>>(id: AppId | "actions" | "team", l
 
 const ActionsApp = lazyApp("actions", () => import("@/components/panel/actions-app").then((module) => module.ActionsApp));
 const AdsApp = lazyApp("ads", () => import("@/components/panel/ads-app").then((module) => module.AdsApp));
-const ArcadeApp = lazyApp("arcade", () => import("@/components/panel/arcade-app").then((module) => module.ArcadeApp));
 const ArgusApp = lazyApp("argus", () => import("@/components/panel/argus-app").then((module) => module.ArgusApp));
 const ArtifactsApp = lazyApp("artifacts", () => import("@/components/panel/artifacts-app").then((module) => module.ArtifactsApp));
 const AuditApp = lazyApp("audit", () => import("@/components/panel/audit-app").then((module) => module.AuditApp));
@@ -66,7 +65,6 @@ const HostedAppFrame = lazyApp("inswarmgen", () => import("@/components/panel/ho
 const ImagesApp = lazyApp("images", () => import("@/components/panel/images-app").then((module) => module.ImagesApp));
 const InterpreterApp = lazyApp("interpreter", () => import("@/components/panel/interpreter-app").then((module) => module.InterpreterApp));
 const LeaderboardApp = lazyApp("leaderboard", () => import("@/components/panel/leaderboard-app").then((module) => module.LeaderboardApp));
-const LinuxApp = lazyApp("linux", () => import("@/components/panel/linux-app").then((module) => module.LinuxApp));
 const LiveApp = lazyApp("live", () => import("@/components/panel/live-app").then((module) => module.LiveApp));
 const LocalAiApp = lazyApp("local-ai", () => import("@/components/panel/local-ai-app").then((module) => module.LocalAiApp));
 const LsiApp = lazyApp("lsi", () => import("@/components/panel/lsi-app").then((module) => module.LsiApp));
@@ -104,7 +102,7 @@ function Loading({ app }: { app: AppId }) {
 }
 
 /** One open Orbit app. Drawn again only when what it is given changes, so moving the panel's edge leaves it alone. */
-export const OrbitAppView = memo(function OrbitAppView({ app, shown, bar, onText, onAdd }: { app: AppId; shown: boolean; bar: HTMLElement | null; onText: (text: string) => void; onAdd: (picture: Picture) => string | null }) {
+export const OrbitAppView = memo(function OrbitAppView({ app, bar, onText, onAdd }: { app: AppId; bar: HTMLElement | null; onText: (text: string) => void; onAdd: (picture: Picture) => string | null }) {
   return <AppBoundary>
     <Suspense fallback={<Loading app={app} />}>
       {app === "paint" ? <PaintApp bar={bar} onAdd={onAdd} />
@@ -129,7 +127,6 @@ export const OrbitAppView = memo(function OrbitAppView({ app, shown, bar, onText
         : app === "spaces" ? <SpacesApp bar={bar} onText={onText} />
         : app === "settings" ? <SettingsApp />
         : app === "skills" ? <SkillsApp bar={bar} onText={onText} />
-        : app === "arcade" ? <ArcadeApp bar={bar} />
         : app === "local-ai" ? <LocalAiApp bar={bar} />
         : app === "images" ? <ImagesApp bar={bar} />
         : app === "ads" ? <AdsApp bar={bar} />
@@ -138,7 +135,6 @@ export const OrbitAppView = memo(function OrbitAppView({ app, shown, bar, onText
         : app === "argus" ? <ArgusApp bar={bar} />
         : app === "lsi" ? <LsiApp bar={bar} onText={onText} />
         : app === "inswarmgen" ? <HostedAppFrame app={app} bar={bar} onText={onText} />
-        : app === "linux" ? (shown ? <LinuxApp /> : null)
         : app === "connectors" ? <ConnectorsApp bar={bar} />
         : app === "models" ? <ModelsApp bar={bar} />
         : app === "code" ? <CodeApp onText={onText} />

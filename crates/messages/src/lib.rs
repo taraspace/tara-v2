@@ -220,7 +220,76 @@ const MINE: &str = "SELECT t.id, t.kind, t.subject, m.status, m.muted, m.archive
 const NOT_BLOCKED: &str = " AND NOT (t.kind = 'direct' AND EXISTS (SELECT 1 FROM core.thread_member o
          JOIN core.block b ON b.blocker_id = m.account_id AND b.blocked_id = o.account_id WHERE o.thread_id = t.id))";
 
+/// A conversation with something new in it that only this person can answer.
+pub struct Waiting {
+    pub thread: Uuid,
+    /// The id of the newest message, so a later one makes it a new thing.
+    pub newest: i64,
+    /// A first message from a stranger.
+    pub request: bool,
+    pub from: Person,
+    pub subject: String,
+    /// The newest unread messages, oldest first.
+    pub text: Vec<String>,
+    /// Older ones, or the rest of a long one, are not in `text`.
+    pub more: bool,
+    /// When the first unread one came, in seconds since 1970.
+    pub since: i64,
+}
+
+/// How much of what waits is shown outside the conversation.
+const WAITING_MESSAGES: i64 = 3;
+const WAITING_CHARS: i32 = 600;
+
 impl Messages {
+    /// Unread one-to-one conversations that are not muted or archived, and open requests, the longest waiting first.
+    /// It marks nothing as read.
+    pub async fn waiting(&self, account: Uuid) -> Result<Vec<Waiting>> {
+        let sql = format!(
+            "SELECT t.id, t.subject, m.status, u.newest, u.author, u.since, u.unread, u.long, u.text
+             FROM core.thread_member m JOIN core.thread t ON t.id = m.thread_id
+             CROSS JOIN LATERAL (
+                 SELECT max(x.id) AS newest, count(*) AS unread, extract(epoch FROM min(x.created_at))::bigint AS since,
+                        (array_agg(x.author_id ORDER BY x.id DESC))[1] AS author,
+                        coalesce(bool_or(char_length(x.body) > $2) FILTER (WHERE x.back <= $3), false) AS long,
+                        array_agg(left(x.body, $2) ORDER BY x.id) FILTER (WHERE x.back <= $3) AS text
+                 FROM (SELECT id, author_id, body, created_at, row_number() OVER (ORDER BY id DESC) AS back
+                       FROM core.thread_message WHERE thread_id = t.id AND id > m.last_read AND author_id <> $1) x) u
+             WHERE m.account_id = $1 AND u.newest IS NOT NULL
+               AND ((m.status = 'active' AND t.kind = 'direct' AND NOT m.archived AND NOT m.muted) OR m.status = 'request'){NOT_BLOCKED}
+             ORDER BY u.since LIMIT {THREADS}"
+        );
+        let rows = sqlx::query(&sql)
+            .bind(account)
+            .bind(WAITING_CHARS)
+            .bind(WAITING_MESSAGES)
+            .fetch_all(&self.db)
+            .await?;
+        let authors: Vec<Uuid> = rows.iter().map(|row| row.get("author")).collect();
+        let who: HashMap<Uuid, Person> = self.people.some(&authors).await?.into_iter().map(|person| (person.id, person)).collect();
+        Ok(rows
+            .iter()
+            .map(|row| {
+                let author: Uuid = row.get("author");
+                Waiting {
+                    thread: row.get("id"),
+                    newest: row.get("newest"),
+                    request: row.get::<String, _>("status") == "request",
+                    from: who.get(&author).cloned().unwrap_or(Person {
+                        id: author,
+                        name: "Member".into(),
+                        image: None,
+                        handle: None,
+                    }),
+                    subject: row.get("subject"),
+                    text: row.get("text"),
+                    more: row.get::<bool, _>("long") || row.get::<i64, _>("unread") > WAITING_MESSAGES,
+                    since: row.get("since"),
+                }
+            })
+            .collect())
+    }
+
     pub fn new(db: PgPool) -> Self {
         Self {
             people: People::new(db.clone()),

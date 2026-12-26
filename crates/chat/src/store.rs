@@ -1478,6 +1478,70 @@ pub async fn answer(db: &PgPool, account: Uuid, turn: Uuid, call: &str, reply: &
     Ok(kind)
 }
 
+/// A question or an approval that is open now in one of a person's own chats.
+pub struct WaitingAsk {
+    pub chat: Uuid,
+    pub turn: Uuid,
+    pub call: String,
+    pub approval: bool,
+    /// The question, or the name of the tool that needs a yes.
+    pub text: String,
+    pub options: Vec<String>,
+    pub title: String,
+    /// The Fellow whose channel it is in.
+    pub fellow: Option<String>,
+    pub until: String,
+    pub soon: bool,
+    pub since: i64,
+}
+
+/// What Tara waits for in this person's personal chats, except `open`, which is in front of them. Never a team's chat,
+/// and never a call on their computer: the app that sent the message answers those.
+pub async fn waiting_asks(db: &PgPool, account: Uuid, open: Option<Uuid>, soon_minutes: i32) -> Result<Vec<WaitingAsk>> {
+    let rows = sqlx::query(
+        "SELECT c.id AS chat, c.title, f.name AS fellow, a.turn_id, a.call_id, a.kind, a.body,
+                to_char(a.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS until,
+                a.expires_at < now() + make_interval(mins => $3) AS soon,
+                extract(epoch FROM t.created_at)::bigint AS since
+         FROM core.turn t JOIN core.ask a ON a.turn_id = t.id JOIN core.chat c ON c.id = t.chat_id
+         LEFT JOIN core.fellow f ON f.id = c.id
+         WHERE t.account_id = $1 AND t.status = 'waiting' AND c.account_id = $1 AND c.member_id IS NULL AND c.archived_at IS NULL
+           AND c.id IS DISTINCT FROM $2 AND a.kind <> 'device' AND a.answered_at IS NULL AND a.closed_at IS NULL AND a.expires_at > now()
+         ORDER BY a.n",
+    )
+    .bind(account)
+    .bind(open)
+    .bind(soon_minutes)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| {
+            let body: Value = row.get("body");
+            let approval = row.get::<String, _>("kind") == "approval";
+            WaitingAsk {
+                chat: row.get("chat"),
+                turn: row.get("turn_id"),
+                call: row.get("call_id"),
+                approval,
+                text: body[if approval { "tool" } else { "question" }].as_str().unwrap_or_default().to_owned(),
+                options: body["options"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                title: row.get("title"),
+                fellow: row.get("fellow"),
+                until: row.get("until"),
+                soon: row.get("soon"),
+                since: row.get("since"),
+            }
+        })
+        .collect())
+}
+
 /// A stopped reply's open questions are closed with an answer that says nothing was done.
 async fn close_asks(tx: &mut Transaction<'_, Postgres>, turn: Option<Uuid>, chat: Option<Uuid>) -> Result<()> {
     sqlx::query(

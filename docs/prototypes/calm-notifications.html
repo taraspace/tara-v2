@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Calm notifications</title>
+<meta name="claude:search" content="A playful clickable prototype of notifications for a chat home. A small whale on the message box catches one thing at a time from an app. Tapping it turns the message box into the answer: a ready reply, buttons, times to pick, or a short form one step at a time. Each answered one becomes a coloured star until the stars draw a whale. Night-time, deep red and pink.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#22080c;--deep:#170508;--card:#321217;--line:#55252b;--ink:#fff1ee;--soft:#d3a9a3;--pink:#ffb0a6;--on:#3a0c0a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Geist,system-ui,sans-serif;overflow:hidden}
+button,textarea{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+main{height:100%;display:flex;flex-direction:column;position:relative;background:radial-gradient(90% 60% at 50% 0,var(--deep),transparent)}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;z-index:3}
+header b{font-weight:600}
+.try{display:flex;gap:8px}h1:focus{outline:0}.born{animation:born .35s .55s cubic-bezier(.2,1.6,.4,1) both;transform-box:fill-box;transform-origin:center}@keyframes born{from{opacity:0;scale:.2}}
+header button{min-height:44px;padding:0 16px;border-radius:99px;border:1px dashed var(--line);color:var(--soft);font-size:15px}header button:hover{color:var(--ink)}
+.sky{flex:1;position:relative;min-height:0;display:grid;place-items:center;padding:0 16px}
+.sky svg{position:absolute;inset:0 16px 22px;width:calc(100% - 32px);height:calc(100% - 22px)}
+.dust circle{fill:var(--soft);opacity:.35}
+.hole{fill:none;stroke:var(--soft);stroke-width:1;stroke-dasharray:1 5;stroke-linecap:round;opacity:.5}
+.star{cursor:pointer}.star path{animation:tw 3.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes tw{50%{transform:scale(.82)}}
+.out{fill:none;stroke:var(--pink);stroke-width:.4;stroke-linejoin:round;stroke-dasharray:200;stroke-dashoffset:200;opacity:0}
+.full .out{animation:dr 3s ease forwards}@keyframes dr{to{stroke-dashoffset:0;opacity:1}}
+.full .fillin{opacity:.16;transition:opacity 2s 1.8s}.fillin{opacity:0;fill:var(--pink)}
+.foot{width:min(640px,100% - 32px);margin:0 auto;padding-bottom:max(20px,env(safe-area-inset-bottom));position:relative;z-index:2}
+h1{font-size:clamp(24px,5vw,32px);font-weight:500;letter-spacing:-.02em;text-align:center;margin:0 0 74px;transition:opacity .3s}
+.from{display:flex;justify-content:center;align-items:center;gap:8px;color:var(--soft);font-size:15px;min-height:22px;margin-bottom:8px}.from i{width:12px;height:12px;border-radius:50%}
+.from u{width:7px;height:7px;border-radius:50%;background:var(--line)}.from u.on{background:var(--pink)}
+.has h1{margin-bottom:0;font-size:clamp(23px,5vw,30px);line-height:1.2;text-wrap:balance;animation:up .4s cubic-bezier(.2,1.3,.4,1)}
+.hint{color:var(--soft);text-align:center;min-height:24px;margin:0;display:none}.has .hint{display:block;margin:8px 0 66px}
+@keyframes up{from{opacity:0;transform:translateY(16px) scale(.97)}}
+.box{display:flex;flex-direction:column;gap:4px;flex:1;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:8px}
+.box textarea{resize:none;field-sizing:content;max-height:136px;line-height:1.4;width:100%;padding:12px 10px;border:0;background:none;outline:0;min-height:48px;font-size:17px}.box textarea::placeholder{color:var(--soft)}
+.box:focus-within{border-color:var(--pink)}
+.has .box{border-color:var(--pink);animation:pop .35s cubic-bezier(.2,1.4,.4,1)}@keyframes pop{from{transform:scale(.97)}}
+.box .opt{flex:1 1 0;width:auto;height:auto;min-height:48px;padding:6px 8px;background:#4a2026;color:var(--ink);font-weight:500;line-height:1.2}.box .opt.best{background:var(--pink);color:var(--on)}
+.box .opt:hover{filter:brightness(1.08)}.box .opt:active{transform:scale(.97)}
+.row{display:flex;gap:8px;min-height:48px}.tools{display:flex;align-items:center;gap:2px}.tools .gap{flex:1}
+.box .tool{background:none;color:var(--soft);width:44px;height:44px;border-radius:99px}.box .tool:hover{color:var(--ink);background:#fff1}
+.box .who{width:auto;max-width:190px;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:15px}.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.has .box .who{color:var(--pink);font-weight:500}
+.box .on{background:var(--pink)!important;color:var(--on)!important}.wave{display:flex;gap:3px;align-items:center}.wave i{width:3px;height:16px;border-radius:9px;background:currentColor;animation:wv .7s ease-in-out infinite alternate}.wave i:nth-child(2){animation-delay:-.4s}.wave i:nth-child(3){animation-delay:-.2s}@keyframes wv{from{height:5px}}
+.box .opt.got{outline:2px solid var(--ink);outline-offset:-2px}
+.chip{display:flex;align-items:center;gap:6px;align-self:flex-start;margin:2px 0 0 8px;padding-left:12px;border:1px solid var(--line);border-radius:12px;font-size:14px;color:var(--soft)}.box .chip button{width:36px;height:36px;background:none;color:var(--soft)}
+.menu{position:absolute;right:120px;bottom:64px;z-index:6;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px;box-shadow:0 12px 40px #0008;animation:up .2s}.menu button{display:block;width:100%;min-height:44px;padding:0 14px;border-radius:12px;text-align:left;white-space:nowrap}.menu button:hover{background:#4a2026}
+.apps{flex:none;width:56px;height:56px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;color:var(--soft);align-self:flex-end}.apps:hover{color:var(--ink)}
+.num{flex:1;display:flex;align-items:center;justify-content:center;gap:14px}.num b{font-size:22px;font-weight:600;min-width:110px;text-align:center}.box .num button{background:#4a2026;color:var(--ink);font-size:24px}
+.box button{flex:none;width:48px;height:48px;border-radius:17px;background:var(--pink);color:var(--on);display:grid;place-items:center}
+.pal{position:absolute;right:90px;bottom:calc(100% - 1px);width:62px;height:50px;padding:0}
+.seat{position:relative;display:flex;gap:8px}
+.pal>svg{display:block;width:100%;overflow:visible}
+.pal.act>svg{animation:dive 1.2s}@keyframes dive{25%{transform:translateY(-34px) rotate(-14deg)}50%{transform:translateY(6px) rotate(10deg)}70%{transform:translateY(-10px)}}
+.pal.hold>svg{animation:sway 2.6s ease-in-out infinite}@keyframes sway{50%{transform:rotate(-4deg) translateY(-2px)}}
+.orb{position:absolute;left:50%;top:-40px;width:34px;height:34px;margin-left:-17px;border-radius:50%;box-shadow:inset -6px -6px 0 #0003;animation:bob 2.6s ease-in-out infinite}
+.orb:after{content:"";position:absolute;left:-7px;right:-7px;top:13px;height:8px;border:2px solid #fff9;border-radius:50%;transform:rotate(-18deg)}
+.pal.nap>svg{animation:nap 4.5s ease-in-out infinite;transform-origin:50% 100%}@keyframes nap{50%{transform:scaleY(.93)}}
+.zz i{position:absolute;left:4px;top:-6px;font-style:normal;font-weight:600;font-size:15px;color:var(--soft);opacity:0;animation:zz 4.5s ease-out infinite}.zz i+i{font-size:20px;animation-delay:1.1s}@keyframes zz{25%{opacity:.9}70%,100%{opacity:0;transform:translate(-14px,-30px)}}
+h1 em{font-style:normal;color:var(--pink)}.face{display:grid;place-items:center;color:#102433;font-weight:600;font-size:17px}.face:after{display:none}
+@keyframes bob{50%{translate:0 -5px}}
+.bub{position:absolute;right:164px;bottom:calc(100% + 12px);background:var(--ink);color:var(--deep);border-radius:18px 18px 4px 18px;padding:9px 14px;font-weight:500;max-width:calc(100% - 172px);animation:up .35s}
+.note{min-height:44px;display:flex;justify-content:center;align-items:center;gap:6px;color:var(--soft);font-size:15px;text-align:center}
+.note button{min-height:44px;padding:0 8px;color:var(--pink);font-weight:500}
+.bit{position:fixed;z-index:9;pointer-events:none}
+@media(max-width:600px){h1{margin-bottom:112px}.has h1{margin-bottom:0}.pal{right:66px}.bub{right:134px;max-width:calc(100% - 134px)}.apps{width:48px;height:48px}.box .who{padding:0 6px;flex:0 1 auto;max-width:130px}.menu{right:84px}.box .tool{flex:none}.box .tool.who{flex:0 1 auto}}
+@media(max-height:560px){h1{margin-bottom:62px}.sky svg{opacity:.7}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition:none!important}.full .out{opacity:1;stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+<main id="app">
+  <header><b>Tara</b><span class="try"><button id="work">Busy day</button><button id="send">Send one</button></span></header>
+  <div class="sky"><svg id="sky" viewBox="-3 -8 54 48" role="group" aria-label="Your sky"></svg></div>
+  <div class="foot">
+    <div class="from" id="from"></div><h1 id="hi" tabindex="-1" aria-live="polite">Where should we start?</h1><p class="hint" id="hint"></p>
+    
+    <div class="seat"><div id="bub"></div><button class="pal" id="pal" aria-label="Your whale"></button>
+    <form class="box" id="box"></form><div id="menu"></div><button class="apps" id="apps" aria-label="Your apps"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.500" y="3.500" width="7" height="7" rx="2"/><rect x="13.500" y="3.500" width="7" height="7" rx="2"/><rect x="3.500" y="13.500" width="7" height="7" rx="2"/><rect x="13.500" y="13.500" width="7" height="7" rx="2"/></svg></button></div>
+    <div class="note" id="note" role="status"></div>
+  </div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),touch=matchMedia('(pointer:coarse)').matches,calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const BODY='M2 34V24C2 13 10 8 20 8c12 0 14 12 20 12q1-5-2-9 5-1 6 2 2-4 4-3 0 11-5 15-2 5-4 9z';
+const STAR='M12 2l3 6.500 7 .8-5.200 4.800 1.400 7L12 17.500 5.800 21l1.400-7L2 9.300l7-.8z';
+const whale=nap=>`<svg viewBox="0 -4 48 38"><path d="M20 5q0-6-6-6M20 5q0-6 6-6" fill="none" stroke="#ffd8d2" stroke-width="2.200" stroke-linecap="round"/><path d="${BODY}" fill="var(--pink)"/><path d="M4 34q0-6 7-6h16q5 0 7 6z" fill="#ffd8d2"/>${nap?'<path d="M8.500 21q2.500 2 5 0" fill="none" stroke="var(--on)" stroke-width="1.800" stroke-linecap="round"/>':'<circle cx="11" cy="21" r="2.300" fill="var(--on)"/>'}<path d="M15 25q3 2 6-1" fill="none" stroke="var(--on)" stroke-width="1.800" stroke-linecap="round"/></svg>`;
+// Where each star belongs on the whale: seven on an ordinary day, twelve on a busy one.
+const FEW=[[2,25],[20,8],[40,20],[48,10],[39,34],[9.5,12],[32.2,14]];
+const MANY=[[2,34],[2,25],[3.4,17],[9.5,12],[20,8],[32.2,14],[40,20],[38,11],[48,10],[44.500,25],[35,34],[18,34]];
+const spots=()=>S.work?MANY:FEW;
+// What an app sends: what it asks, and how it can be answered, with the best answer first.
+const ALL=[
+ {app:'Thiri in Tea shop team',who:'Thiri',face:'T',c:'#8fd0ff',say:'Thiri tagged you',more:'Thiri tagged you, 2 messages',f:[{q:'“@aungkomyint is the menu ready to print?”',k:'text',v:'Yes, it’s ready. Go ahead and print it!',heard:'Yes, print it! Fifty copies, please.',hint:'You finished it in Design this morning.',more:'Thiri added: “The printer closes at 5!”'}],d:v=>`Told Thiri: ${v[0]}`},
+ {app:'Someone new',who:'Kyaw',face:'K',c:'#ffc38f',say:'Someone new says hi',f:[{q:'“Hi! I love your tea shop page. Can we talk?”',k:'pick',plain:1,o:['Let Kyaw in','No thanks'],hint:'From @kyawzin. You have never talked. They can’t see that you read this.'}],d:v=>v[0]==='No thanks'?'Declined quietly. Kyaw isn’t told.':v[0]==='Let Kyaw in'?'You and Kyaw can talk now.':`Told Kyaw: ${v[0]}`},
+ {app:'Fellows',c:'#d6b3ff',say:'Your Fellow needs you',f:[{q:'Can Market watch email its summary to your team?',k:'pick',o:['Let it','No'],hint:'5 people. It has never done this before.'}],d:v=>v[0]==='Let it'?'Market watch is sending it.':v[0]==='No'?'Market watch will keep it here.':`Told Market watch: ${v[0]}`},
+ {app:'Calendar',c:'#ff8d78',say:'Got a second?',f:[{q:'When should Thursday’s review move to?',k:'pick',o:['Fri 10:00','Fri 2:00','Mon 9:00'],hint:'Everyone is free at these times.'}],d:v=>`Review moved: ${v[0]}`},
+ {app:'Servers',c:'#8fe3b8',self:'Your server was almost full. I cleaned it up!',d:()=>'Tara cleaned up your server.'},
+ {app:'Deployments',c:'#ffd77a',say:'Your shop is nearly live!',f:[
+  {q:'What should your shop be called?',k:'text',v:'Golden Tea',hint:'From the name on your logo.'},
+  {q:'Who can see it?',k:'pick',o:['Everyone','Only my team'],hint:'You can change this any time.'},
+  {q:'Most it may spend each month?',k:'num',v:5,by:5,hint:'Shops like yours use about $3.'}],d:v=>`${v[0]} is going live, up to ${v[2]} a month.`},
+ {app:'Spaces',c:'#ff9fd2',say:'Ooh, good news!',f:[{q:'Your Space just got its first visitor!',k:'pick',o:['Yay!'],only:1,hint:''}],d:()=>'Your first visitor.'},
+ // The busy day: customers of a tea shop. `n` is how many people one answer reaches.
+ {app:'May',c:'#8fd0ff',f:[{q:'“Are you open on Sunday?”',k:'text',v:'Yes! We’re open 9 to 6 on Sunday.',hint:'From your opening hours.'}]},
+ {app:'Ko Htet',c:'#ffd77a',f:[{q:'“Where is my order?”',k:'text',v:'It left this morning and should arrive tomorrow!',hint:'Order 214, sent at 8:40.'}]},
+ {app:'Nilar',c:'#ff8d78',f:[{q:'“Can I book a table for 4 on Friday?”',k:'pick',o:['6:00','7:00','8:00'],hint:'These times are free.'}]},
+ {app:'Su, Zaw and Phyu',n:3,c:'#8fd0ff',f:[{q:'3 more people ask if you’re open on Sunday',k:'pick',o:['Send all 3 the same answer'],hint:'“Yes! We’re open 9 to 6 on Sunday.”'}]},
+ {app:'Aye',c:'#ff9fd2',f:[{q:'“My cup arrived broken”',k:'pick',plain:1,o:['Send a new one','Refund $8'],hint:'The photo shows a crack. Both cost you money, so you choose.'}]},
+ {app:'Thura',c:'#8fe3b8',f:[{q:'“Do you deliver to Bago?”',k:'pick',o:['Not yet','Yes, we do'],hint:'You said “not yet” last week.'}]},
+ {app:'Lin',c:'#ffd77a',f:[{q:'“How much for 20 boxes?”',k:'num',v:90,by:5,hint:'Your last price for 20 was $90.'}]},
+ {app:'Hla and Min',n:2,c:'#d6b3ff',f:[{q:'2 people just said thank you',k:'pick',o:['Send them a heart'],hint:'Nothing to answer.'}]},
+ {app:'Wai',c:'#ffc38f',f:[{q:'“The tea tasted different this time…”',k:'text',plain:1,v:'Sorry about that, Wai! What was different? I’ll look into it today.',hint:'I’m not sure about this one, so please read it first.'}]},
+ {app:'Your buddy',c:'#ffb0a6',n:0,f:[{q:'Should I answer “Are you open?” for you next time?',k:'pick',plain:1,o:['Yes, you do it','Keep asking me'],hint:'You sent the same answer to 4 people. You can change this any time.'}]}];
+const DAY=[7,8,9,10,11,12,13,14,15],LEARN=16;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const UP='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',KEYS='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.500 10h.01M10 10h.01M14 10h.01M17.500 10h.01M8 14h8"/></svg>';
+const I=p=>`<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const PLUS=I('<path d="M12 5v14M5 12h14"/>'),MIC=I('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),DOWN='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>',WAVE='<span class="wave"><i></i><i></i><i></i></span>';
+const FRESH=()=>({queue:[0,1,2,3,4,5,6],work:false,ready:false,over:false,t0:0,took:0,done:[],now:null,pick:null,mic:false,heard:false,photo:false,menu:false,more:false,later:[],hold:null,open:false,stars:[],undo:null,typing:false,step:0,vals:[],typed:false,draft:'',num:0});
+let S=FRESH(),busy=false,timer=0,words='',hush=0,asked=0,shown=0;
+const seed=n=>{const x=Math.sin(n*99.7)*1e4;return x-Math.floor(x)};
+const DUST=Array.from({length:34},(_,i)=>`<circle cx="${-24+seed(i)*96}" cy="${-14+seed(i+50)*54}" r="${.1+seed(i+90)*.2}"/>`).join('');
+
+function sky(){
+  const full=S.stars.length===spots().length;
+  $('sky').innerHTML=`<g class="dust">${DUST}</g><g class="${full?'full':''}"><path class="fillin" d="${BODY}"/><path class="out" d="${BODY}"/></g>`+
+  spots().map(([x,y],i)=>{const s=S.stars[i];return s?`<g class="star${Date.now()-(s.at||0)<900?' born':''}" data-star="${i}" tabindex="0" role="button" aria-label="${esc(s.t)}"><circle cx="${x}" cy="${y}" r="4" fill="transparent"/><g transform="translate(${x-2.4} ${y-2.4}) scale(.2)"><path d="${STAR}" fill="${s.c}" style="animation-delay:${i*-.6}s"/></g></g>`:`<circle class="hole" style="stroke-width:.25;stroke-dasharray:.1 .8" cx="${x}" cy="${y}" r="1.300"/>`}).join('');
+}
+function draw(){
+  const t=S.hold===null?null:ALL[S.hold],quiet=(S.typing||S.mic)&&!S.open;
+  $('app').classList.toggle('has',S.open);
+  $('hi').innerHTML=S.open?esc(t.f[S.step].q).replace(/@\w+/,'<em>$&</em>'):S.over?(S.later.length?'That’s enough for now!':'That’s everyone!'):!S.work&&S.stars.length===spots().length?'You drew your whale!':'Where should we start?';
+  $('pal').className='pal'+(t&&!S.open?' hold':'');
+  $('pal').setAttribute('aria-label',t&&!S.open?`Open: something from ${t.app}`:words?'Your whale':'Your whale is asleep. Nothing needs you.');
+  const nap=!t&&!busy&&!words&&!S.ready;if(nap)$('pal').classList.add('nap');
+  $('pal').innerHTML=whale(nap)+(nap?'<span class="zz" aria-hidden="true"><i>z</i><i>z</i></span>':'')+(t&&!S.open?`<span class="orb${t.face?' face':''}" style="background:${t.c}">${t.face||''}</span>`:'');
+  $('bub').innerHTML=S.ready?(S.typing?'':'<button class="bub" data-go>12 customers wrote. Let’s go?</button>'):t&&!S.open&&!quiet&&(t.say||t.self)?`<button class="bub" data-open>${t.self||(S.more&&t.more)||t.say}</button>`:!t&&words?(aside()===undefined?`<div class="bub" role="status">${words}</div>`:`<button class="bub" data-bring>${words}</button>`):'';
+  const f=S.open?t.f[S.step]:null;
+  $('hint').textContent=f?S.heard?'I heard you. Press send if it’s right.':(S.more&&f.more)||f.hint:'';
+  $('menu').innerHTML=S.menu?`<div class="menu">${f?`<button data-stay>✓ To ${who()}</button><button data-tara>Ask Tara instead</button>`:'<button data-stay>✓ nexus-auto</button><button data-stay>Other models…</button>'}</div>`:'';
+  $('from').innerHTML=f?`<i style="background:${t.c}"></i>${t.app}${t.f.length>1?t.f.map((_,i)=>`<u class="${i<=S.step?'on':''}"></u>`).join('')+`<span>${S.step+1} of ${t.f.length}</span>`:''}`:'';
+  if(f)$('note').innerHTML=(S.step?'<button data-back>Back</button>':'')+(S.work&&S.done.length&&S.hold!==LEARN?'<button data-oops>Undo last</button>':'')+(f.only||S.hold===LEARN?'':'<button data-later>Later</button>');
+  box(f);
+  $('send').textContent=S.over||S.stars.length===spots().length?'Start again':'Send one';
+  $('send').style.visibility=t||S.ready?'hidden':'visible';$('work').style.visibility=S.open||S.ready?'hidden':'visible';
+  sky();
+}
+// Only the words part of the box changes with the question. Add, who hears you, the microphone and send never leave.
+const who=()=>{const t=ALL[S.hold];return t.who||t.app};
+function box(f){
+  const place=f?`${S.hold}.${S.step}.${S.typed}`:'say',key=[place,S.mic,S.pick,S.heard,S.photo].join();
+  if($('box').dataset.key===key){if(f&&f.k==='num'&&$('amt'))$('amt').textContent='$'+S.num;return}
+  const moved=$('box').dataset.place!==place;$('box').dataset.key=key;$('box').dataset.place=place;
+  if(moved){$('box').style.animation='none';void $('box').offsetWidth;$('box').style.animation=''}
+  const words=!f||f.k==='text'||S.typed,pick=!words&&f.k==='pick';
+  const text=(v,ph,l)=>`<textarea id="say" rows="1" placeholder="${S.mic?'Listening…':ph}" aria-label="${l}"${S.mic?' readonly':''}>${S.mic?'':esc(v)}</textarea>`;
+  const top=!f?text(S.draft,'Ask Tara…','Message Tara'):words?text(S.now??(S.typed?'':S.vals[S.step]??f.v),'Say it your way…',`Your answer to ${who()}`):
+   pick?f.o.map((x,i)=>`<button type="button" class="opt${i||f.plain?'':' best'}${S.pick===i?' got':''}" data-a="${i}">${x}</button>`).join(''):
+   `<span class="num"><button type="button" data-n="-1" aria-label="Less">−</button><b id="amt" role="status">$${S.num}</b><button type="button" data-n="1" aria-label="More">+</button></span>`;
+  $('box').innerHTML=(S.photo?'<span class="chip">photo.jpg<button type="button" data-photo aria-label="Remove the photo">✕</button></span>':'')+`<div class="row">${top}</div><div class="tools"><button type="button" class="tool" data-photo aria-label="Add a photo or file">${PLUS}</button>${pick&&!f.only?`<button type="button" class="tool" data-keys aria-label="Type your own answer">${KEYS}</button>`:''}<span class="gap"></span><button type="button" class="tool who" data-menu aria-label="${f?`Goes to ${who()}. Change`:'Model: nexus-auto. Change'}"><span>${f?`To ${who()}`:'nexus-auto'}</span>${DOWN}</button><button type="button" class="tool${S.mic?' on':''}" data-mic aria-label="${S.mic?'Stop listening':'Speak'}">${S.mic?WAVE:MIC}</button>${pick&&S.pick===null?'':`<button aria-label="${f?`Send to ${who()}`:'Send'}"${S.mic?' disabled':''}>${UP}</button>`}</div>`;
+  if(!moved){if(S.heard)$('box').querySelector('.tools button[aria-label^=Send]')?.focus({preventScroll:true});return}
+  // Enter sends what is ready. Where the person should read or choose first, nothing is in reach of a quick Enter.
+  if(f&&f.plain)$('hi').focus({preventScroll:true});
+  else if(f&&!(touch&&$('say')))($('box').querySelector('textarea')||$('box').querySelector('.opt,button[aria-label^=Send]')).focus({preventScroll:true});
+}
+// Pretend listening: no real microphone here. It fills the answer in, and never sends it.
+let ear=0;
+function mic(){
+  clearTimeout(ear);S.menu=false;if(S.mic){S.mic=false;return draw()}
+  S.mic=true;S.heard=false;S.pick=null;draw();
+  ear=setTimeout(()=>{
+    if(!S.mic)return;S.mic=false;const f=S.open?ALL[S.hold].f[S.step]:null;
+    if(!f){S.draft='Plan a quiet weekend for me';S.typing=true}
+    else{S.heard=true;if(f.k==='text'||S.typed)S.now=f.heard||f.v||f.o[0];else if(f.k==='pick')S.pick=0;else S.num+=f.by}
+    draw();
+  },2000);
+}
+function clean(){clearTimeout(ear);Object.assign(S,{now:null,pick:null,mic:false,heard:false,photo:false,menu:false})}
+function ask(step){clean();shown=Date.now();S.step=step;S.typed=false;const f=ALL[S.hold].f[step];if(f.k==='num')S.num=parseInt(String(S.vals[step]??f.v).replace('$',''));draw()}
+function answer(v){v=String(v).trim();if(!v||S.work&&Date.now()-shown<300)return;S.vals[S.step]=v;if(S.step<ALL[S.hold].f.length-1)return ask(S.step+1);S.work?sent(v):solve(ALL[S.hold].d(S.vals))}
+// A busy day: the next one is there at once, and the star flies on its own.
+function work(){clearTimeout(timer);clearTimeout(hush);words='';S=FRESH();S.work=S.ready=true;S.queue=[...DAY];$('note').innerHTML='';draw();splash()}
+function go(){S.ready=false;S.t0=Date.now();next()}
+function next(){
+  if(!S.queue.length&&!S.took)S.took=Date.now()-S.t0;
+  if(!S.queue.length&&!S.done.includes(LEARN)&&S.done.includes(7)&&S.done.includes(10))S.queue=[LEARN];
+  if(!S.queue.length)return finish();
+  S.hold=S.queue.shift();S.open=true;S.vals=[];ask(0);
+}
+function sent(v){
+  const id=S.hold,t=ALL[id],n=t.n??1,from=mid($('box')),at=S.stars.length;
+  for(let i=0;i<n;i++)S.stars.push({id,c:t.c,t:`${t.app}: ${v}`,at:Date.now()});
+  S.done.push(id);S.later=S.later.filter(i=>i!==id);S.hold=null;S.open=false;next();
+  const m=$('sky').getScreenCTM();for(let i=0;i<n;i++){const [x,y]=MANY[at+i];fly(star(t.c),30,from,[m.a*x+m.e,m.d*y+m.f],650+i*90,30)}
+}
+function oops(){const id=S.done.pop();S.queue.unshift(S.hold);S.stars=S.stars.filter(x=>x.id!==id);S.hold=id;S.vals=[];ask(0)}
+function finish(){
+  S.over=true;if(S.later.length)S.t0=0;S.hold=null;S.open=false;S.queue=[...S.later];draw();splash();clearTimeout(timer);
+  const s=Math.max(1,Math.round(S.took/1000)),time=s<60?`${s} seconds`:`${Math.floor(s/60)} min ${s%60} s`;
+  $('note').textContent=S.later.length?`${S.later.map(i=>ALL[i].app).join(' and ')} saved for later. Tap your buddy when you’re ready.`:S.t0?`12 customers answered in ${time}.`:'All 12 customers have an answer.';
+  setTimeout(()=>{if(S.over)draw()},1300);
+}
+// Nothing new: say so kindly, and never as an empty list. What was put off for later is offered, not hidden.
+const QUIET=['All quiet. Nothing needs you.','Still nothing. Enjoy your day!','I’ll wake up if someone needs you.'];
+const aside=()=>S.later.find(i=>S.queue.includes(i));
+function quiet(){
+  const a=aside();words=a===undefined?QUIET[asked++%QUIET.length]:`Ready for ${ALL[a].who||ALL[a].app} now?`;
+  draw();splash();clearTimeout(hush);hush=setTimeout(()=>{words='';if(!busy)draw()},4500);
+}
+function bring(){const a=aside();words='';S.queue=S.work?[]:S.queue.filter(i=>i!==a);S.over=false;S.hold=a;if(S.work)S.later=S.later.filter(i=>i!==a);open()}
+const mid=e=>{const r=e.getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]};
+function fly(html,size,[x,y],[X,Y],ms,arc){
+  if(calm)return Promise.resolve();
+  const b=document.createElement('div');b.className='bit';b.innerHTML=html;b.style.cssText=`left:${-size/2}px;top:${-size/2}px;width:${size}px;height:${size}px`;document.body.append(b);
+  return b.animate([{transform:`translate(${x}px,${y}px) scale(.4)`},{transform:`translate(${(x+X)/2}px,${Math.min(y,Y)-arc}px) scale(1.5) rotate(160deg)`,offset:.5},{transform:`translate(${X}px,${Y}px) scale(1) rotate(360deg)`}],{duration:ms,easing:'cubic-bezier(.4,0,.3,1)'}).finished.catch(()=>{}).then(()=>b.remove());
+}
+function splash(){
+  $('pal').classList.remove('hold','nap');void $('pal').offsetWidth;$('pal').classList.add('act');
+  const p=mid($('pal'));if(!calm)for(let i=0;i<9;i++){const a=Math.PI*(1.1+i*.1),d=60+seed(i)*50;fly(`<svg viewBox="0 0 24 24" width="16"><path d="M12 2c4 6 7 9 7 13a7 7 0 0 1-14 0c0-4 3-7 7-13z" fill="${i%2?'#ffd8d2':'#ffb0a6'}"/></svg>`,16,p,[p[0]+Math.cos(a)*d,p[1]+Math.sin(a)*d*.4+30],700+i*30,60)}
+}
+const star=c=>`<svg viewBox="0 0 24 24" width="30"><path d="${STAR}" fill="${c}"/></svg>`;
+function note(t,undo){clearTimeout(timer);$('note').innerHTML=`<span></span>${undo?'<button data-undo>Undo</button>':''}`;$('note').firstChild.textContent=t;timer=setTimeout(()=>{$('note').innerHTML='';S.undo=null},6000)}
+async function arrive(){
+  if(busy||S.hold!==null||S.ready)return;
+  if(S.over||!S.queue.length){S=FRESH();$('note').innerHTML='';return draw()}
+  busy=true;words='';draw();$('send').style.visibility='hidden';const id=S.queue.shift(),t=ALL[id],p=mid($('pal'));
+  await fly(`<span class="orb${t.face?' face':''}" style="background:${t.c};left:0;top:0;margin:0;animation:none">${t.face||''}</span>`,34,[innerWidth*.12,-40],[p[0],p[1]-32],1300,10);
+  S.hold=id;busy=false;draw();
+  // A second message joins the first; it never becomes a second notification.
+  if(t.more&&!S.more)setTimeout(()=>{if(S.hold===id){S.more=true;if(!busy)draw()}},3500);
+  if(t.self)setTimeout(()=>{if(S.hold===id)solve(t.d())},2600);
+}
+async function solve(said){
+  if(busy||S.hold===null)return;busy=true;
+  const id=S.hold,t=ALL[id],from=mid(S.open?$('box'):$('pal')),n=S.stars.length;
+  clean();S.hold=null;S.open=false;S.undo=t.self||t.f[0].only?null:id;$('note').innerHTML='';draw();$('send').style.visibility='hidden';splash();
+  const hole=$('sky').querySelectorAll('.hole')[0];
+  await fly(star(t.c),30,from,mid(hole),1200,50);
+  S.stars.push({id,c:t.c,t:`${t.app}: ${said}`});busy=false;draw();
+  note(said,S.undo!==null);
+  if(n+1===spots().length)splash();
+}
+function open(){if(S.ready)return go();if(S.hold===null)return quiet();if(ALL[S.hold].self)return;S.open=true;S.vals=[];ask(0)}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button,[data-star]');if(!b||busy)return;
+  if(S.menu&&!('menu'in b.dataset)){S.menu=false;if(!('tara'in b.dataset))draw()}
+  if('menu'in b.dataset){S.menu=!S.menu;draw()}else if('stay'in b.dataset);else if('mic'in b.dataset)mic();else if('photo'in b.dataset){S.photo=!S.photo;draw()}
+  else if('tara'in b.dataset){clean();S.open=false;$('note').innerHTML='';draw();$('say').focus()}
+  else if(b.id==='apps')note('Your Orbit apps open from here, as today.');
+  else if(b.id==='send')arrive();else if(b.id==='work')work();else if('go'in b.dataset)go();else if('oops'in b.dataset)oops();
+  else if('later'in b.dataset&&S.work){S.later.push(S.hold);S.hold=null;S.open=false;next()}else if(b.id==='pal'||'open'in b.dataset)open();
+  else if(b.dataset.a)answer(ALL[S.hold].f[S.step].o[b.dataset.a]);
+  else if(b.dataset.n){const f=ALL[S.hold].f[S.step];S.num=Math.max(f.by,S.num+f.by*b.dataset.n);box(f)}
+  else if('keys'in b.dataset){clean();S.typed=true;draw()}
+  else if('back'in b.dataset)ask(S.step-1);
+  else if('bring'in b.dataset)bring();
+  else if('later'in b.dataset){S.queue.push(S.hold);S.later.push(S.hold);S.hold=null;S.open=false;draw();note('No rush. I’ll bring it back later.')}
+  else if('undo'in b.dataset){S.stars.pop();S.hold=S.undo;S.undo=null;S.open=true;clearTimeout(timer);ask(0)}
+  else if(b.dataset.star)note(S.stars[b.dataset.star].t)});
+document.addEventListener('keydown',e=>{const s=e.target.closest?.('[data-star]');if(s&&(e.key==='Enter'||e.key===' ')){e.preventDefault();note(S.stars[s.dataset.star].t)}if(e.key==='Escape'&&S.menu){S.menu=false;draw()}else if(e.key==='Escape'&&S.open){clean();S.open=false;$('note').innerHTML='';draw();$('pal').focus()}});
+$('box').addEventListener('input',()=>{if(S.open){S.now=$('say').value;return}S.draft=$('say').value;const t=!!S.draft.trim();if(t!==S.typing){S.typing=t;if(!busy)draw()}});
+$('box').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='say'&&!e.shiftKey&&!e.isComposing&&!touch){e.preventDefault();$('box').requestSubmit()}});
+$('box').addEventListener('submit',e=>{e.preventDefault();if(busy)return;if(S.mic)return;if(S.open){const f=ALL[S.hold].f[S.step];return $('say')?answer($('say').value):f.k==='num'?answer('$'+S.num):S.pick!==null&&answer(f.o[S.pick])}S.photo=false;const said=$('say').value;$('say').value=S.draft='';S.typing=false;$('box').dataset.key='';if(/messag|notif|new|miss|anything|need/i.test(said))return S.hold===null?quiet():open();draw()});
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+const boot=d=>{if(d&&'menu'in d)S=d;draw();if(!S.stars.length&&S.hold===null)setTimeout(()=>{if(!S.work&&!S.stars.length)arrive()},3500)};
+hot?.ready?hot.ready(boot):boot(hot?.data);
+}
+</script>
+</body>
+</html>

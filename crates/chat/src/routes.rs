@@ -351,6 +351,8 @@ async fn reply(State(chat): State<Chat>, headers: HeaderMap, Path((turn, call)):
     let by_key = user.via == tara_auth::Via::Key;
     let kind = store::answer(&chat.db, user.id, turn, &call, &input, by_key).await?;
     chat.wake.notify_one();
+    // Their other screens stop asking.
+    chat.realtime.ping([user.id], json!({"kind": "ask"}));
     tracing::info!(turn = %turn, account = %user.id, kind = %kind, allow = input.allow, "answered");
     Ok(StatusCode::NO_CONTENT)
 }

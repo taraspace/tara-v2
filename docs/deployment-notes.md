@@ -30,7 +30,7 @@ On the machine, `/opt/tara` holds:
 Every app setting is a secret or variable of the GitHub environment `beta` (Settings > Environments > beta); the
 name is left from before the move and it is production now. Names
 Compose fills in (`DOMAIN`, `DATABASE_URL`, `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `CORE_API_KEY`,
-`CORE_DB_CONNECTIONS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `HQ_ORIGIN`, `SERVERS_ENV`, `MCP_CUSTOM`) go to `.env`; every
+`CORE_DB_CONNECTIONS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `HQ_ORIGIN`, `SERVERS_ENV`, `MCP_CUSTOM`, `BUDDY`) go to `.env`; every
 other one goes to `core.env`, which the core reads. So a new core setting is just a new secret, with no change to the
 workflow. GitHub never shows a value again, only lets it be replaced, and masks it in logs.
 

@@ -24,13 +24,24 @@ export function readArtifact(id: string): Promise<Artifact> {
   warmRunnerScripts();
   const now = reading.get(id);
   if (now) return now;
-  const read = artifactsClient.read(id).then((artifact) => { newest.set(id, artifact); return artifact; }).finally(() => reading.delete(id));
+  const read = artifactsClient.read(id).then((artifact) => {
+    // Not when it was deleted while this read was on its way.
+    if (reading.get(id) === read) newest.set(id, artifact);
+    return artifact;
+  }).finally(() => { if (reading.get(id) === read) reading.delete(id); });
   reading.set(id, read);
   return read;
 }
 
 export function prefetchArtifact(id: string) {
   if (!newest.has(id)) readArtifact(id).catch(() => {});
+}
+
+/** One was deleted: no copy of it stays, so it cannot flash up again. */
+export function forgetArtifact(id: string) {
+  newest.delete(id);
+  reading.delete(id);
+  for (const [archived, artifacts] of listed) listed.set(archived, artifacts.filter((artifact) => artifact.id !== id));
 }
 
 /** Lists by archived or not, for the same reason. */

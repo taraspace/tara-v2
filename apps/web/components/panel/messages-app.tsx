@@ -315,7 +315,7 @@ function Compose({ onBack, onSent }: { onBack: () => void; onSent: (id: string) 
           <Button type="button" size="xs" variant="secondary" aria-label={`Remove ${person.name}`} onClick={() => { changed(); setTo(to.filter((other) => other.id !== person.id)); }}>{person.name}<X aria-hidden="true" /></Button>
         </li>)}
       </ul> : null}
-      <Input aria-label="To" placeholder="To: a name or @handle" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} />
+      <Input aria-label="To" placeholder="To: a name or @tag" autoFocus value={query} onChange={(event) => setQuery(event.target.value)} />
       {options?.length === 0 ? <p className="text-xs text-muted-foreground">Nobody found. Only members who chose to be listed show here.</p> : null}
       {options?.length ? <ul className="space-y-1 rounded-xl border border-border bg-card p-1">
         {options.map((person) => <li key={person.id}>
@@ -389,7 +389,7 @@ function ProfileView({ onBack }: { onBack: () => void }) {
       {!saved && !problem ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       {saved ? <form onSubmit={save} className="space-y-3">
         <div className="space-y-1">
-          <Label htmlFor="profile-handle">Handle</Label>
+          <Label htmlFor="profile-handle">Tag</Label>
           <Input id="profile-handle" placeholder="yourname" maxLength={31} value={handle} onChange={(event) => setHandle(event.target.value)} />
         </div>
         <div className="space-y-1">

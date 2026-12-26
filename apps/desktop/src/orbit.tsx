@@ -2,7 +2,7 @@ import { type AppSummary, type Artifact, type ArtifactSummary } from "@tara/sdk"
 import { buildRunnerHtml, RUNNER_ERROR, RUNNER_READY } from "@tara/ui/artifacts/runner";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
-import { ArrowLeft, LoaderCircle, RefreshCw, X } from "lucide-react";
+import { ArrowLeft, LoaderCircle, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ActionsApp } from "./actions";
@@ -68,6 +68,20 @@ function Viewer({ id, onBack }: { id: string; onBack: () => void }) {
   const [artifact, setArtifact] = useState<Artifact | undefined>(() => readCache.get(id));
   const [problem, setProblem] = useState<string | null>(null);
   const [runError, setRunError] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const remove = async () => {
+    setDeleting(true);
+    try {
+      await artifacts.remove(id);
+      readCache.delete(id);
+      listCache = listCache?.filter((one) => one.id !== id);
+      onBack();
+    } catch (failure) {
+      setProblem(errorText(failure));
+      setDeleting(false);
+    }
+  };
   const fail = useCallback((message: string) => setRunError(message), []);
 
   useEffect(() => {
@@ -81,7 +95,15 @@ function Viewer({ id, onBack }: { id: string; onBack: () => void }) {
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Back to the library" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{artifact?.title ?? "Artifact"}</span>
       {artifact ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">v{artifact.shown}</span> : null}
+      {artifact ? <Button type="button" variant="ghost" size="icon-sm" aria-label="Delete this artifact" onClick={() => setAsking(true)}><Trash2 aria-hidden="true" /></Button> : null}
     </div>
+    {asking ? <div role="alertdialog" aria-label="Delete this artifact?" className="mx-3 mb-2 space-y-2 rounded-md border border-border bg-card p-3 text-sm">
+      <p>Delete it with all its versions? It cannot be brought back.</p>
+      <div className="flex gap-2">
+        <Button type="button" variant="destructive" size="sm" disabled={deleting} onClick={() => void remove()}>Delete</Button>
+        <Button type="button" variant="outline" size="sm" disabled={deleting} onClick={() => setAsking(false)}>Cancel</Button>
+      </div>
+    </div> : null}
     {problem ? <p role="alert" className="px-4 text-sm text-destructive">{problem}</p> : null}
     {runError ? <p role="alert" className="mx-3 mb-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{runError}</p> : null}
     {artifact ? <Frame files={artifact.files} onError={fail} /> : !problem ? <div className="grid flex-1 place-items-center"><LoaderCircle className="size-5 animate-spin text-muted-foreground" aria-hidden="true" /></div> : null}

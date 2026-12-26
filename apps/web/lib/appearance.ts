@@ -31,11 +31,11 @@ export type ThrowsId = "own" | "hearts" | "stars" | "flowers" | "notes";
 export const THROWS_OPTIONS: Array<{ id: ThrowsId; label: string }> = [{ id: "own", label: "Its own" }, { id: "hearts", label: "Hearts" }, { id: "stars", label: "Stars" }, { id: "flowers", label: "Flowers" }, { id: "notes", label: "Music" }];
 export const BUDDY_NAME_MAX = 20;
 
-/** Who is on the message box now, or null for nobody. */
-export function buddyOf({ look, backdrop, buddy, buddyName }: Appearance): { kind: BuddyKind; name: string } | null {
+/** Who is on the message box now, or null for nobody. `always`: this person's buddy brings things, so it is there unless they said nobody. */
+export function buddyOf({ look, backdrop, buddy, buddyName }: Appearance, always = false): { kind: BuddyKind; name: string } | null {
   const own = look !== null && backdrop === "one" ? oneLook(look).buddy : null;
-  if (buddy === "off" || (buddy === "look" && !own)) return null;
-  const kind = buddy === "look" ? own!.kind : buddy;
+  if (buddy === "off" || (buddy === "look" && !own && !always)) return null;
+  const kind = buddy === "look" ? own?.kind ?? "whale" : buddy;
   return { kind, name: buddyName.trim() || own?.name || kind[0].toUpperCase() + kind.slice(1) };
 }
 export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }, { id: "clear", label: "Clear" }];

@@ -23,7 +23,7 @@ Keep this table true: change it in the same PR as the app.
 | Projects, Calendar | not yet | first in line: teams need them every day |
 | Spaces, files | not yet | next: who may open and delete a file needs deciding first |
 | API keys, secrets, Code | not yet | later: a mistake there costs most |
-| Arcade, Tipiṭaka, on-device AI | no plan | nothing in them to share |
+| Tipiṭaka, on-device AI | no plan | nothing in them to share |
 | Everything else | not yet | when a real team asks for it |
 
 The order is a proposal. What teams ask for changes it.

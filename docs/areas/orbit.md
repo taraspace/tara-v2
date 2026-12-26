@@ -3,7 +3,7 @@
 **Orbit** is the panel beside the chat (`apps/web/components/panel/`, state in `stores/panel-store.ts`): open apps
 in a rail down its side on wide screens; on small ones a sheet from the bottom with a labelled bar under it (`PhoneBar`: Chat, Home, then the open apps; hidden while the keyboard is up) (nearly the whole height on
 home and All apps, the whole screen with an app open). On phones the way in is the labelled Apps button in the chat header, and on a tablet also the round button beside the message box
-(signed out too), which always opens Home (the first page; All apps is one tap further, by a wide "See all" button under three suggestions, with a way back). The sheet follows a finger pulled down (`lib/orbit/swipe-down.ts`): from its top strip anywhere, from Home and All apps also when scrolled to the top; inside an app the header always names the app, and the bar at the bottom goes back or switches. On screen the words are "Apps" and "All apps", because people did not know what Orbit was (2026-12-25); Orbit stays the name in code and these notes. Pictures, Paint, Notes, Unkernel Linux and Settings work signed out; Artifacts and Bag need an
+(signed out too), which always opens Home (the first page; All apps is one tap further, by a wide "See all" button under three suggestions, with a way back). The sheet follows a finger pulled down (`lib/orbit/swipe-down.ts`): from its top strip anywhere, from Home and All apps also when scrolled to the top; inside an app the header always names the app, and the bar at the bottom goes back or switches. On screen the words are "Apps" and "All apps", because people did not know what Orbit was (2026-12-25); Orbit stays the name in code and these notes. Pictures, Paint, Notes and Settings work signed out; Artifacts and Bag need an
 account. Open apps stay mounted. Home is a Dock of the apps a person keeps (right-click or the pin to change it), an All apps tile that shows every app by group, and search on `/`, in a field that stays at the top while the apps scroll. All apps has A to Z down its right side (`letter-rail.tsx`): slide along it to show only the apps under a letter. Icons are black and white (`plain`) unless the person picks another style. A new app is one entry in `lib/orbit/apps.ts` (with its group) and one component. Where Orbit is
 going is in `docs/orbit.md`.
 
@@ -13,8 +13,9 @@ alive; an app puts words in the message box with `say`. Each session keeps its o
 
 An **artifact** is a small React project (`App.jsx` plus files) with a version per change. The core decides what may
 be saved (`crates/artifacts/src/rules.rs`); the web only runs it, in a frame with `allow-scripts` and never
-`allow-same-origin` (`apps/web/lib/artifacts/runner.ts`). Never loosen that frame or its CSP. Artifacts are archived,
-never deleted. Tara's tools for them are in `crates/artifacts/src/tools.rs`; routes are `/v1/artifacts`, signed-in
+`allow-same-origin` (`apps/web/lib/artifacts/runner.ts`). Never loosen that frame or its CSP. An artifact can be
+archived (hidden, kept) or deleted with all its versions, for good: only by the person signed in, after a yes, on the
+web and desktop. No API key can delete one. Gap: Tara and the CLI cannot. Tara's tools for them are in `crates/artifacts/src/tools.rs`; routes are `/v1/artifacts`, signed-in
 session only. The client is `createTaraArtifacts` in `packages/sdk`. Artifacts can import `@builderstack/react` (free
 icons and flags, animated press moves and sounds; the prebuilt bundle and its licence are in
 `apps/web/public/runner/`, with its sound kit embedded and no network, and the runner loads it only when imported).
@@ -27,9 +28,6 @@ icons and flags, animated press moves and sounds; the prebuilt bundle and its li
   wallpaper, transparency or corners of its own** (removed 2026-12-27: they made it clash with the rest); Settings, Appearance
   is the look of all of Tara. In Floating with glass, Orbit carries the chat's veil; in Flat one veil covers both. Gap: it does not follow an account
   to another device, and CLI and desktop have no such choices.
-- Unkernel Linux is a bare shell on a Linux kernel running in the browser (`unkernel`, pinned; `lib/orbit/linux.ts`):
-  no network, no disk, nothing sent to a server. The kernel and BusyBox we ship are GPL-2.0. Gap: CLI and desktop have
-  no such app.
 - Bag is credit and saved artifacts. Shop is an Orbit app that only links to the current TaraSpace. Gap: Tarapoints
   and the Shop are not built yet (`docs/plan.md`).
 - **An app's code is downloaded when it is first opened**, not with the chat: add a new app to
@@ -44,7 +42,9 @@ icons and flags, animated press moves and sounds; the prebuilt bundle and its li
 
 **Closing apps:** Home and All apps start with the open ones as cards (`open-apps.tsx`): tap to go back, × or a sideways swipe to close, Close all. Wide screens close from the tabs or rail. Every way of closing asks first if the app has unsaved work (`hasUnsaved`, set by `useUnsavedWarning(unsaved, app)`; Images and Notes use it).
 
-**What Tara made, on a phone:** nothing opens by itself on a small screen (`reveal` in `panel-store.ts`), so the reply has a card to tap (`OpenCard` in `thread.tsx`, `lib/orbit/opens.ts`), from `opens` on the saved message (`docs/areas/chat.md`). A card never repeats an order to draw. Gap: not tried on a real phone; on iPhones the keyboard may cover the bar.
+**Opening and closing by asking:** `open_app` shows the app on a phone too, over the chat, and `close_app` brings the chat back (`reveal`). A picture in the chat is `images` with id `picture` (the newest), `picture:2` or `picture:FILE_ID`, found by `pictureAsked` (`lib/orbit/opens.ts`). Gap: not in a team, and a picture made earlier in the same reply may not be there yet.
+
+**What Tara made, on a phone:** nothing else opens by itself on a small screen (`reveal` in `panel-store.ts`), so the reply has a card to tap (`OpenCard` in `thread.tsx`, `lib/orbit/opens.ts`), from `opens` on the saved message (`docs/areas/chat.md`). A card never repeats an order to draw. Gap: not tried on a real phone; on iPhones the keyboard may cover the bar.
 
 **Models** (`models-app.tsx`, `models-usage.tsx`): three views. Models is the catalogue by kind (`KINDS`, `GROUPS` in `lib/models.ts`), a row opens the model with its price, Try and API example. Usage reads `GET /v1/usage` and groups the models by what they are for, each group with its total (`usageByGroup`; the core sends each model's `kind`, retired ones too), Requests reads `GET /v1/usage/requests` (newest first, 50 at a time, `before` = last id; session or Taraspace key; never the content nor a provider's error text). A new kind of model needs a line in `KINDS`; without one it shows last under its raw name. Both addresses are rewrites in `next.config.ts`. Gaps: the CLI and desktop have no request log; it cannot be filtered or say which API key made a call; Usage lists the 50 costliest models.
 

@@ -10,7 +10,7 @@ on:
   push:
     branches: [main]
     # The same as ci.yml: without a CI run nothing deploys.
-    paths-ignore: ["tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
+    paths-ignore: ["tarafold/**", "taraference/**", "taralab/**"]
   workflow_call:
     outputs:
       deploy:

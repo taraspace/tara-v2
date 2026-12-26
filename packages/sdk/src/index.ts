@@ -48,6 +48,7 @@ export * from "./account";
 export * from "./api";
 export * from "./apps";
 export * from "./artifacts";
+export * from "./buddy";
 export * from "./chat";
 export * from "./models";
 export * from "./sandboxes";

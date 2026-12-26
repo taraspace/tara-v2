@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { Camera, Trash2 } from "lucide-react";
 
+import { TagSetting } from "@/components/settings/tag-setting";
 import { SectionHeading } from "@/components/settings/section-heading";
 import { Button } from "@tara/ui/ui/button";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
@@ -11,7 +12,6 @@ import { PICTURE_TYPES, squareAvatar } from "@/lib/pictures";
 import { api, errorText } from "@/lib/api";
 import { forgetToken } from "@/lib/core";
 import { useWorkspaceStore } from "@/stores/workspace-store";
-import { stopLinux } from "@/lib/orbit/linux";
 import { usePanelStore } from "@/stores/panel-store";
 
 export function AccountSection() {
@@ -54,7 +54,6 @@ export function AccountSection() {
       await api.auth.signOut();
       forgetToken();
       usePanelStore.getState().reset();
-      stopLinux();
       // A full load, not a router push, drops everything this tab remembers about the person.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign("/");
@@ -80,6 +79,7 @@ export function AccountSection() {
         {user.image ? <Button variant="ghost" disabled={saving} onClick={() => void remove()}><Trash2 aria-hidden="true" />Remove</Button> : null}
       </div>
     </Row>
+    <TagSetting />
     <Row title="Sign in another device" note="Enter the code shown by the command line or desktop app.">
       <Button variant="outline" nativeButton={false} render={<Link href="/device" />}>Enter code</Button>
     </Row>

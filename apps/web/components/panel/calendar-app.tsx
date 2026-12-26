@@ -263,7 +263,7 @@ function EventForm({ event, day, onDone }: { event?: Item; day: string; onDone: 
         <Input id="event-minutes" type="number" min={5} max={720} required value={minutes} onChange={(change) => setMinutes(change.target.value)} />
       </div>
       <div className="space-y-1">
-        <Label htmlFor="event-guests">Invite by handle</Label>
+        <Label htmlFor="event-guests">Invite by @tag</Label>
         <Input id="event-guests" placeholder="@alice, @bob" value={guests} onChange={(change) => setGuests(change.target.value)} />
       </div>
       <Textarea aria-label="Notes" placeholder="Notes" maxLength={2000} rows={3} value={notes} onChange={(change) => setNotes(change.target.value)} />

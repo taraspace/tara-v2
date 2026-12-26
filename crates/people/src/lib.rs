@@ -12,6 +12,41 @@ use uuid::Uuid;
 
 pub use tools::Spec;
 
+/// Tags that would let someone pass for Taraspace or its staff. Compared without `-` and `_`, so `tara_support` is
+/// refused with `tarasupport`.
+const RESERVED: &[&str] = &[
+    "admin",
+    "administrator",
+    "billing",
+    "everyone",
+    "help",
+    "helpdesk",
+    "mod",
+    "moderator",
+    "official",
+    "owner",
+    "root",
+    "security",
+    "staff",
+    "support",
+    "system",
+    "tara",
+    "taraadmin",
+    "taraai",
+    "tarabot",
+    "tarahelp",
+    "taraofficial",
+    "tarasecurity",
+    "taraspace",
+    "taraspaceadmin",
+    "taraspaceofficial",
+    "taraspacesupport",
+    "tarastaff",
+    "tarasupport",
+    "tarateam",
+    "team",
+];
+
 const MAX_ABOUT: usize = 500;
 const MAX_FOUND: i64 = 10;
 
@@ -76,6 +111,11 @@ fn valid_handle(handle: &str) -> bool {
     (3..=30).contains(&handle.len()) && handle.starts_with(plain) && handle.chars().all(|c| plain(c) || c == '_' || c == '-')
 }
 
+fn reserved(handle: &str) -> bool {
+    let plain: String = handle.chars().filter(|c| !matches!(c, '-' | '_')).collect();
+    RESERVED.contains(&plain.as_str())
+}
+
 /// What was typed, safe inside a LIKE pattern.
 fn literal(text: &str) -> String {
     text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
@@ -125,7 +165,18 @@ impl People {
     pub async fn save(&self, account: Uuid, change: Change) -> Result<()> {
         let handle = change.handle.as_deref().map(handle_of);
         if handle.as_deref().is_some_and(|handle| !valid_handle(handle)) {
-            return Err(bad("A handle is 3 to 30 letters, digits, - or _, and starts with a letter or digit"));
+            return Err(bad("A tag is 3 to 30 letters, digits, - or _, and starts with a letter or digit"));
+        }
+        if let Some(wanted) = handle.as_deref().filter(|handle| reserved(handle)) {
+            // Someone who had it before the name was kept back keeps it.
+            let has: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM core.profile WHERE account_id = $1 AND handle = $2)")
+                .bind(account)
+                .bind(wanted)
+                .fetch_one(&self.db)
+                .await?;
+            if !has {
+                return Err(Error(StatusCode::CONFLICT, "That tag is kept by Taraspace. Pick another one".into()));
+            }
         }
         let about = change.about.map(|about| about.trim().to_owned());
         if about.as_deref().is_some_and(|about| about.chars().count() > MAX_ABOUT) {
@@ -148,8 +199,8 @@ impl People {
         match saved {
             Ok(_) => Ok(()),
             Err(error) => match error.as_database_error() {
-                Some(refused) if refused.is_unique_violation() => Err(Error(StatusCode::CONFLICT, "That handle is taken".into())),
-                Some(refused) if refused.constraint() == Some("profile_listed_has_handle") => Err(bad("Pick a handle before being listed")),
+                Some(refused) if refused.is_unique_violation() => Err(Error(StatusCode::CONFLICT, "That tag is taken".into())),
+                Some(refused) if refused.constraint() == Some("profile_listed_has_handle") => Err(bad("Claim a tag before being listed")),
                 _ => Err(error.into()),
             },
         }
@@ -239,6 +290,10 @@ mod tests {
         for bad in ["ab", "-ada", "_ada", "ada l", "ada.l", "ädä", &"a".repeat(31)] {
             assert!(!valid_handle(bad), "{bad}");
         }
+        for kept in ["tara", "admin", "tara_support", "t-a-r-a"] {
+            assert!(reserved(kept), "{kept}");
+        }
+        assert!(!reserved("aungkomyint") && !reserved("tarafan"));
         assert_eq!(literal("a_b%"), "a\\_b\\%");
     }
 }

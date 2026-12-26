@@ -10,7 +10,7 @@ it stands, and what bringing it to the browser would take. Nothing here is start
 |---|---|---|
 | Chat with Qwen2/Qwen2.5 (GGUF) | **Yes**: On-device AI, Qwen2.5 0.5B Q8_0 | Done. Limits: context 2048, Qwen2 dense only. |
 | Background removal, BiRefNet Lite (`crates/background-removal`, 115 MB) | No | **Least work.** `wgpu_birefnet.rs` already runs it on Burn's wgpu backend, which also runs on WebGPU in wasm. It needs async loading, weights from bytes instead of a path, and a wasm entry in `crates/web` (or its own crate). Check the model's licence first. |
-| Burmese text-to-speech, F5-Myanmar-TTS v2 (`crates/tts`, `wgpu_f5.rs`) | No | Also on Burn wgpu. The model and its pipeline (Vocos vocoder, text normalising) are bigger. **CC BY-NC 4.0**: free in Tara only, never sold or behind credit (like RingOS). |
+| Burmese text-to-speech, F5-Myanmar-TTS v2 (`crates/tts`, `wgpu_f5.rs`) | No | Also on Burn wgpu. The model and its pipeline (Vocos vocoder, text normalising) are bigger. **CC BY-NC 4.0**: free in Tara only, never sold or behind credit. |
 | Text embeddings, Qwen3-Embedding-4B | No | The wgpu engine has no embeddings and no Qwen3 (per-head q/k norm, no qkv bias). The 4B model (about 2.5 GB) is too heavy for most browsers, so use Qwen3-Embedding-0.6B in the browser. Qwen3 support would also let the chat use small Qwen3 models. |
 | Chat with Qwen3.5 (hybrid attention, DeltaNet) | No | Not in the wgpu engine at all; new WGSL kernels. Large. |
 | Image generation, SDXS-512 (`crates/imagegen`) | No | ONNX Runtime only, with no Rust GPU path. Either port to Burn or add onnxruntime-web (a new library). Large. |

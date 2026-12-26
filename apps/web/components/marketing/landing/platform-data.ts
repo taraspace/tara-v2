@@ -53,7 +53,7 @@ export const explore: ExploreItem[] = [
   { key: "mail", icon: "mail", title: "Give your Space an email", body: "Ask Tara for an address like yourspace@mail.taraspace.space and read its mail in webmail with one click.", href: "/chat", linkLabel: "Ask Tara" },
 ];
 
-export type OrbitApp = { name: string; icon: "notes" | "calendar" | "messages" | "spaces" | "artifacts" | "pictures" | "paint" | "linux" | "code" | "secrets" | "servers" };
+export type OrbitApp = { name: string; icon: "notes" | "calendar" | "messages" | "spaces" | "artifacts" | "pictures" | "paint" | "code" | "secrets" | "servers" };
 
 /** Apps that open in Orbit today (`lib/orbit/apps.ts`). */
 export const orbitApps: OrbitApp[] = [
@@ -64,7 +64,6 @@ export const orbitApps: OrbitApp[] = [
   { name: "Artifacts", icon: "artifacts" },
   { name: "Pictures", icon: "pictures" },
   { name: "Paint", icon: "paint" },
-  { name: "Linux", icon: "linux" },
   { name: "Code", icon: "code" },
   { name: "Secrets", icon: "secrets" },
   { name: "Servers", icon: "servers" },

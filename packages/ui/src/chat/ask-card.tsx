@@ -85,6 +85,14 @@ function BrowserCall({ ask, title }: { ask: Extract<ChatAsk, { kind: "device" }>
   </section>;
 }
 
+/** A message Tara wrote for the person, when these are all its parts; anything unexpected keeps the full card. */
+export function letter(tool: string, args: unknown): { to: string; subject: string; body: string } | null {
+  if (tool !== "send_message" || !args || typeof args !== "object" || Array.isArray(args)) return null;
+  const { to, subject = "", body, ...rest } = args as Record<string, unknown>;
+  if (Object.keys(rest).length || !Array.isArray(to) || !to.length || !to.every((one) => typeof one === "string") || typeof subject !== "string" || typeof body !== "string") return null;
+  return { to: to.map((one: string) => `@${one.trim().replace(/^@/, "")}`).join(", "), subject, body };
+}
+
 /** A question from Tara, or an action waiting for a yes. */
 export function AskCard({ ask, onReply }: { ask: ChatAsk; onReply: (reply: ChatReply) => Promise<void> }) {
   const [text, setText] = useState("");
@@ -96,6 +104,19 @@ export function AskCard({ ask, onReply }: { ask: ChatAsk; onReply: (reply: ChatR
   const title = ask.kind === "question" ? ask.question : ask.kind === "device" ? `${BROWSER_TOOLS[ask.tool] ? "In this browser" : "On your computer"}: ${BROWSER_TOOLS[ask.tool] ?? ask.tool.replace("local_", "").replaceAll("_", " ")}` : friendlyTool(ask.tool);
 
   if (ask.kind === "device" && BROWSER_TOOLS[ask.tool]) return <BrowserCall ask={ask} title={title} />;
+
+  const mail = ask.kind === "approval" ? letter(ask.tool, ask.arguments) : null;
+  if (mail && ask.kind === "approval" && ask.state === "open") return <section aria-label={`Send to ${mail.to}?`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
+    <p className="font-medium break-words">Send to {mail.to}?</p>
+    <div className="rounded-lg bg-muted/50 px-3 py-2">
+      {mail.subject ? <p className="font-medium break-words">{mail.subject}</p> : null}
+      <p className="break-words whitespace-pre-wrap">{mail.body}</p>
+    </div>
+    <div className="flex gap-2">
+      <Button type="button" className="min-h-10 px-4" disabled={sending} onClick={() => reply({ allow: true })}>Send</Button>
+      <Button type="button" variant="outline" className="min-h-10 px-4" disabled={sending} onClick={() => reply({ allow: false })}>Don’t send</Button>
+    </div>
+  </section>;
 
   // Once decided, an approval or question shrinks to one line; the full arguments stay one click away.
   if (ask.kind !== "device" && ask.state !== "open") {

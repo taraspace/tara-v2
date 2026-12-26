@@ -1,9 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 import { buddyOf, getAppearanceServerSnapshot, getAppearanceSnapshot, subscribeAppearance } from "@/lib/appearance";
+import { buddyLine } from "@/lib/buddy";
 import { type BuddyKind } from "@/lib/one-look";
+import { useBuddyStore } from "@/stores/buddy-store";
+import { TaraLogo } from "@tara/ui/brand/tara-logo";
+import { UserAvatar } from "@tara/ui/ui/user-avatar";
 
 const HEAD = <path d="M7 34V24a17 15 0 0 1 34 0v10z" />;
 const line = { fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" } as const;
@@ -36,13 +40,20 @@ const LOOKS: Record<BuddyKind, Look> = {
 };
 
 /** In the look's own button colours, whose contrast is already held. */
-export function Buddy({ kind, className }: { kind: BuddyKind; className?: string }) {
+export function Buddy({ kind, asleep, className }: { kind: BuddyKind; asleep?: boolean; className?: string }) {
   const { body, face, eyes = EYES } = LOOKS[kind];
   return <svg viewBox="0 -4 48 38" className={`overflow-visible text-accent-foreground ${className ?? ""}`} aria-hidden="true">
     <g fill="var(--accent)">{body}</g>
-    <g fill="currentColor">{eyes.map(([x, y, size]) => <circle key={x} cx={x} cy={y} r={size} />)}</g>
+    {asleep
+      ? <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">{eyes.map(([x, y, size]) => <path key={x} d={`M${x - size} ${y}q${size} ${size} ${size * 2} 0`} />)}</g>
+      : <g fill="currentColor">{eyes.map(([x, y, size]) => <circle key={x} cx={x} cy={y} r={size} />)}</g>}
     {face}
   </svg>;
+}
+
+/** Only its outline, for a drawing made of stars. */
+export function BuddyShape({ kind, className }: { kind: BuddyKind; className: string }) {
+  return <g className={className} strokeWidth="0.7"><g className="[&_*]:[fill:inherit] [&_*]:[stroke-width:inherit] [&_*]:[stroke:inherit]">{LOOKS[kind].body}</g></g>;
 }
 
 /** What can fly, each drawn in a 24 box. */
@@ -96,18 +107,48 @@ export const ACTS: Record<BuddyKind, { move: string; ms: number; throws: keyof t
 const actStyle = (kind: BuddyKind): CSSProperties => ({ "--move": `look-${ACTS[kind].move}`, "--move-ms": `${ACTS[kind].ms}ms` } as CSSProperties);
 
 /** Plays its move each time `play` grows, and is still at 0. */
-export function ActingBuddy({ kind, play, className }: { kind: BuddyKind; play: number; className?: string }) {
-  return <span key={play} style={play ? actStyle(kind) : undefined} className={`block ${play ? "look-act" : ""}`}><Buddy kind={kind} className={className} /></span>;
+export function ActingBuddy({ kind, play, asleep, className }: { kind: BuddyKind; play: number; asleep?: boolean; className?: string }) {
+  return <span key={play} style={play ? actStyle(kind) : undefined} className={`block ${play ? "look-act" : ""}`}><Buddy kind={kind} asleep={asleep} className={className} /></span>;
 }
 
 type Throw = { id: number; kind: BuddyKind };
 
-/** Sits on the message box: the one chosen in Settings, or the one that came with a one of a kind look. For fun only: it moves when poked, and nothing needs it. */
-export function LookBuddy() {
+const QUIET = ["All quiet. Nothing needs you.", "Still nothing. Enjoy your day!", "I’ll wake up if someone needs you."];
+const SAYS_MS = 4500;
+
+/**
+ * Sits on the message box: the one chosen in Settings, or the one that came with a one of a kind look. Poked, it moves.
+ * For whoever it is open to it also brings what needs them (`stores/buddy-store.ts`): it holds whose it is, and sleeps
+ * when nothing does. `working`: in a session it only holds it, without a word. `quiet`: they are writing or speaking.
+ * `held`: the microphone is on, and its words must not lose their box.
+ */
+export function LookBuddy({ quiet = false, working = false, held = false }: { quiet?: boolean; working?: boolean; held?: boolean }) {
   const appearance = useSyncExternalStore(subscribeAppearance, getAppearanceSnapshot, getAppearanceServerSnapshot);
+  const open = useBuddyStore((state) => state.open === true);
+  const lost = useBuddyStore((state) => state.lost);
+  const now = useBuddyStore((state) => state.now);
+  const answering = useBuddyStore((state) => state.answering);
+  const sending = useBuddyStore((state) => state.sending);
+  const cheers = useBuddyStore((state) => state.cheers);
   const [poked, setPoked] = useState<{ kind: BuddyKind; count: number } | null>(null);
   const [flying, setFlying] = useState<readonly Throw[]>([]);
-  const buddy = buddyOf(appearance);
+  const [words, setWords] = useState<{ text: string; later: boolean } | null>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    if (!words) return;
+    const timer = setTimeout(() => setWords(null), SAYS_MS);
+    return () => clearTimeout(timer);
+  }, [words]);
+  const buddy = buddyOf(appearance, open);
+  // Something was answered: it is glad once, right after the person's own press.
+  const [cheered, setCheered] = useState(cheers);
+  if (cheers !== cheered) {
+    setCheered(cheers);
+    if (buddy && cheers) {
+      setPoked((was) => ({ kind: buddy.kind, count: (was?.count ?? 0) + 1 }));
+      setFlying((all) => [...all, { id: (all.at(-1)?.id ?? 0) + 1, kind: buddy.kind }].slice(-4));
+    }
+  }
   if (!buddy) return null;
   const { kind, name } = buddy;
   // One that has just moved in has not been poked yet.
@@ -115,12 +156,39 @@ export function LookBuddy() {
   const poke = () => {
     setPoked({ kind, count: count + 1 });
     // Quick pokes overlap; only the last few throws are kept.
-    setFlying((now) => [...now, { id: (now.at(-1)?.id ?? 0) + 1, kind }].slice(-4));
+    setFlying((all) => [...all, { id: (all.at(-1)?.id ?? 0) + 1, kind }].slice(-4));
   };
-  return <div data-look-home aria-hidden="true" className="pointer-events-none relative">
+  // Being answered or on its way: it is not waiting any more.
+  const next = open && !answering && !sending ? now?.next ?? null : null;
+  const later = open && !answering && !sending ? now?.later ?? null : null;
+  const asleep = open && !lost && !!now && !next && !answering && !sending && !words;
+  const bring = () => {
+    const { start } = useBuddyStore.getState();
+    const need = next ?? (words?.later ? later : null);
+    if (need && held) return;
+    if (need) { setWords(null); start(need); return; }
+    poke();
+    if (!open || answering || sending) return;
+    if (lost) setWords({ text: "I can’t reach Taraspace right now. I’ll keep trying.", later: false });
+    else if (later) setWords({ text: `Ready for ${later.from} now?`, later: true });
+    else { setWords({ text: QUIET[asked % QUIET.length], later: false }); setAsked(asked + 1); }
+  };
+  const says = words?.text ?? (lost && open && !working && !quiet ? "I can’t reach Taraspace right now." : next && !working && !quiet ? buddyLine(next) : null);
+  const label = next ? `${name}: ${buddyLine(next)}. Open it` : lost ? `${name} can’t reach Taraspace` : `${name} is ${asleep ? `asleep. ${later ? "Something waits for later" : "Nothing needs you"}` : "here"}`;
+  const drawn = <ActingBuddy kind={kind} play={count} asleep={asleep} className="block w-full" />;
+  return <div data-look-home aria-hidden={open ? undefined : true} className="pointer-events-none relative">
+    {says ? <div className="absolute right-24 bottom-2 z-10 flex max-w-[calc(100%-7rem)] justify-end">
+      <button type="button" onClick={bring} className="pointer-events-auto min-h-10 min-w-0 rounded-2xl rounded-br-sm border border-border bg-card px-4 py-2 text-left text-sm text-foreground outline-none hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring"><span role="status">{says}</span></button>
+    </div> : null}
     {/* Cut off only along the box's edge, so a dive goes behind it and a leap is seen whole. */}
     <div className="absolute right-9 bottom-0 -mb-px w-11 [clip-path:inset(-10rem_-10rem_0)]">
-      <div title={name} onClick={poke} className="pointer-events-auto cursor-pointer"><ActingBuddy kind={kind} play={count} className="block w-full" /></div>
+      {next ? <span aria-hidden="true" className="absolute -top-6 left-1/2 z-10 -translate-x-1/2">
+        {next.source === "messages" ? <UserAvatar name={next.from} image={next.image} className="size-6 border border-border bg-card text-xs" /> : <span className="grid size-6 place-items-center rounded-pill border border-border bg-card"><TaraLogo markClassName="size-4" className="[&>span]:hidden" /></span>}
+      </span> : lost && open ? <span aria-hidden="true" className="absolute -top-5 left-1/2 -translate-x-1/2 text-sm font-semibold text-muted-foreground">?</span>
+        : asleep ? <span aria-hidden="true" className="absolute -top-3 -right-1 text-[10px] text-muted-foreground">z z</span> : null}
+      {open
+        ? <button type="button" aria-label={label} title={label} onClick={bring} className="pointer-events-auto relative block w-full cursor-pointer rounded-lg outline-none before:absolute before:-inset-x-1 before:-top-5 before:bottom-0 focus-visible:ring-2 focus-visible:ring-ring">{drawn}</button>
+        : <div title={name} onClick={poke} className="pointer-events-auto cursor-pointer">{drawn}</div>}
     </div>
     {flying.map((one) => {
       const { flight, throws } = ACTS[one.kind];

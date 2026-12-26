@@ -1,8 +1,8 @@
 /** What an Orbit app is, and what a session remembers about the ones it has open. */
-import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, Gamepad2, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, ScrollText, SquareTerminal, Star, Store, Trophy, UserPlus, Users, Wallet, type LucideIcon } from "lucide-react";
+import { GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, ScrollText, Star, Store, Trophy, UserPlus, Users, Wallet, type LucideIcon } from "lucide-react";
 
-export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "linux" | "settings" | "noise"
-  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "arcade" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads" | "tipitaka" | "team-people" | "team-credit";
+export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "settings" | "noise"
+  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "local-ai" | "argus" | "lsi" | "interpreter" | "inswarmgen" | "images" | "video" | "skills" | "unslop" | "ads" | "tipitaka" | "team-people" | "team-credit";
 
 export type OrbitApp = {
   name: string;
@@ -38,7 +38,6 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   pictures: { name: "Pictures", note: "Upload and ask about them", icon: Images, needsAccount: false, group: "everyday" },
   paint: { name: "Paint", note: "Draw, or mark up a photo", icon: Brush, needsAccount: false, group: "everyday" },
   notes: { name: "Notes", note: "Jot things down, and read reports from Tara", icon: NotebookPen, needsAccount: false, group: "everyday" },
-  linux: { name: "Unkernel Linux", note: "A Linux shell in your browser", icon: SquareTerminal, needsAccount: false, group: "more" },
   argus: { name: "ARGUS", note: "Watch places with pictures: what is seen, and alerts to review", icon: Eye, needsAccount: true, group: "more" },
   ads: { name: "Tara Ads", note: "Run ads from your credit, or earn when ads show on your work", icon: Megaphone, needsAccount: true, group: "everyday" },
   unslop: { name: "Unslop", note: "Short vertical videos, rated by a model, in a feed ranked for you", icon: Clapperboard, needsAccount: true, group: "everyday" },
@@ -46,7 +45,6 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   lsi: { name: "LSI research", note: "A public library of research findings, and questions waiting for answers", icon: FlaskConical, needsAccount: true, group: "more" },
   // A hosted app: its own stack and its own sign-in, shown in a sandboxed frame (`lib/orbit/hosted.ts`). Viewable signed out.
   inswarmgen: { name: "Swarm", note: "A live feed of interfaces people make, made personal to you", icon: Clapperboard, needsAccount: false, group: "people" },
-  arcade: { name: "RingOS Arcade", note: "Small games to play free, in your browser", icon: Gamepad2, needsAccount: false, group: "more" },
   "local-ai": { name: "On-device AI", note: "A small AI that runs on your own graphics card, private and free", icon: Cpu, needsAccount: false, group: "more" },
   noise: { name: "Noise classifier", note: "Hear what is around you, on this device", icon: AudioWaveform, needsAccount: false, group: "more" },
   settings: { name: "Settings", note: "Icons, text size and layout", icon: Settings, needsAccount: false, group: "tara" },
