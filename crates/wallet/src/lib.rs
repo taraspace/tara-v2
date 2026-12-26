@@ -13,6 +13,11 @@ use uuid::Uuid;
 /// Free credit in one 7-day window: none. Kept at 0 so old holds that took free credit still settle; promotions
 /// will be grants of ordinary credit.
 pub const FREE_WEEKLY: i64 = 0;
+/// A one-time welcome gift of ordinary paid credit, granted once when a person's account is first created
+/// (`grant_signup_in`). $30, in units of 1000 = $1.
+pub const SIGNUP_GIFT: i64 = 30_000;
+/// The wallet key of the one-time welcome gift, so it is granted at most once per account.
+pub const SIGNUP_KEY: &str = "signup";
 /// The largest single movement.
 const MAX_AMOUNT: i64 = 1_000_000_000;
 /// A hold older than this belongs to a request that died. Provider calls time out well before it.
@@ -127,6 +132,12 @@ pub async fn grant(db: &PgPool, account: Uuid, amount: i64, key: &str, kind: &st
     let fresh = grant_in(&mut tx, account, amount, key, kind).await?;
     tx.commit().await?;
     Ok(fresh)
+}
+
+/// Gives the one-time welcome gift (`SIGNUP_GIFT`) inside the transaction that creates the account, so a person
+/// gets both or neither. Keyed: false, and nothing added, when this account already had it.
+pub async fn grant_signup_in(tx: &mut Transaction<'_, Postgres>, account: Uuid) -> Result<bool> {
+    grant_in(tx, account, SIGNUP_GIFT, SIGNUP_KEY, "signup").await
 }
 
 /// `grant` inside the caller's transaction, so what records the grant is saved with it or not at all.
