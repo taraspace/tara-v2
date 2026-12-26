@@ -272,44 +272,6 @@ html:not([data-booted]) * {
   animation: none !important;
 }
 
-/* Landing page motion. Content is visible by default; the page script marks below-the-fold blocks as pending. */
-@media (prefers-reduced-motion: no-preference) {
-  [data-reveal] {
-    transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  [data-reveal="pending"] {
-    opacity: 0;
-    transform: translateY(1rem);
-  }
-
-  .landing-rise {
-    animation: landing-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .landing-rise-2 { animation-delay: 0.12s; }
-  .landing-rise-3 { animation-delay: 0.24s; }
-
-  .landing-curve {
-    stroke-dasharray: 1;
-    transition: stroke-dashoffset 1.6s cubic-bezier(0.65, 0, 0.35, 1) 0.3s;
-  }
-
-  .landing-handle {
-    transition: opacity 0.5s ease-out 1.6s;
-  }
-
-  [data-reveal="pending"] .landing-curve { stroke-dashoffset: 1; }
-  [data-reveal="pending"] .landing-handle { opacity: 0; }
-}
-
-@keyframes landing-rise {
-  from {
-    opacity: 0;
-    transform: translateY(0.75rem);
-  }
-}
-
 /* Orbit's place before the page is ready (lib/orbit/boot.ts). */
 .orbit-boot { display: none; }
 @media (min-width: 64rem) {
@@ -350,19 +312,6 @@ html {
 .tara-path-draw {
   stroke-dashoffset: 0;
 }
-[data-reveal],
-[data-reveal="pending"] {
-  opacity: 1 !important;
-  transform: none !important;
-}
-[data-reveal="pending"] .landing-curve {
-  stroke-dashoffset: 0 !important;
-}
-[data-reveal="pending"] .landing-handle,
-.landing-handle {
-  opacity: 1 !important;
-}
-
 /* Chat area look (Settings → Appearance): set as data-chat-* on <html> by lib/appearance.ts. */
 html[data-chat-surface="glass"], html[data-chat-surface="clear"] {
   --chat-glass: 58%;

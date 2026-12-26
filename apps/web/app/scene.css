@@ -1,0 +1,61 @@
+/* The forest look for the whole workspace (Settings, Appearance; `scene` in lib/appearance.ts). One ray traced forest in four
+   lights. It lies over the person's own palette, surface, backdrop and layout, and takes nothing away: off brings them back.
+   `:root` is there to win over every palette in tokens.css. The amounts are held to WCAG AA by test/scene.test.ts. */
+html[data-scene="morning"] { --wood-soil: #0B1207; --wood-glass: #1D2A14; --wood-text: #F6F2E4; --wood-soft: #D3D8BE; --wood-line: #46553A; --wood-accent: #FFA962; --wood-page: #F7F8EE; --wood-tint: #E7EBD6; --wood-ink: #1A2212; --wood-faint: #46513A; --wood-deep: #9A4708; }
+html[data-scene="autumn"] { --wood-soil: #160A04; --wood-glass: #351C0D; --wood-text: #FBF1E4; --wood-soft: #EBD3B6; --wood-line: #6B4427; --wood-accent: #F6C349; --wood-page: #FCF6EE; --wood-tint: #F3E3D0; --wood-ink: #2A170A; --wood-faint: #5E4430; --wood-deep: #94400E; }
+html[data-scene="rain"] { --wood-soil: #07110E; --wood-glass: #142824; --wood-text: #ECF5F1; --wood-soft: #C2D8D0; --wood-line: #35534B; --wood-accent: #7FDCC4; --wood-page: #F3F8F6; --wood-tint: #DDEAE5; --wood-ink: #10211C; --wood-faint: #3D524B; --wood-deep: #0B6654; }
+html[data-scene="night"] { --wood-soil: #050A13; --wood-glass: #101B2F; --wood-text: #EEF3FC; --wood-soft: #BFCBE0; --wood-line: #33425F; --wood-accent: #F9CF68; --wood-page: #F4F6FB; --wood-tint: #DFE5F1; --wood-ink: #101829; --wood-faint: #424D64; --wood-deep: #7A5200; }
+
+html:root[data-scene].dark {
+  --background: var(--wood-soil); --foreground: var(--wood-text); --sidebar: var(--wood-soil); --sidebar-foreground: var(--wood-text);
+  --card: var(--wood-glass); --popover: var(--wood-glass); --secondary: var(--wood-glass); --muted: var(--wood-glass); --sidebar-accent: var(--wood-glass); --highlight-bg: var(--wood-line);
+  --card-foreground: var(--wood-text); --popover-foreground: var(--wood-text); --secondary-foreground: var(--wood-text); --sidebar-accent-foreground: var(--wood-text); --highlight-fg: var(--wood-text);
+  --muted-foreground: var(--wood-soft); --border: var(--wood-line); --sidebar-border: var(--wood-line); --input: var(--wood-line);
+  --accent: var(--wood-accent); --accent-foreground: #1B140C; --ring: var(--wood-accent); --sidebar-primary: var(--wood-accent); --sidebar-primary-foreground: #1B140C; --sidebar-ring: var(--wood-accent); --chart-1: var(--wood-accent);
+  --chat-glass: 77%; --scene-sun: rgb(255 247 205 / 0.04); --scene-rim: rgb(255 250 220 / 0.26); --scene-shadow: rgb(0 0 0 / 0.5);
+}
+html:root[data-scene]:not(.dark) {
+  --background: var(--wood-page); --foreground: var(--wood-ink); --sidebar: var(--wood-page); --sidebar-foreground: var(--wood-ink);
+  --card: var(--wood-page); --popover: var(--wood-page); --secondary: var(--wood-tint); --muted: var(--wood-tint); --sidebar-accent: var(--wood-tint); --highlight-bg: var(--wood-tint);
+  --card-foreground: var(--wood-ink); --popover-foreground: var(--wood-ink); --secondary-foreground: var(--wood-ink); --sidebar-accent-foreground: var(--wood-ink); --highlight-fg: var(--wood-ink);
+  --muted-foreground: var(--wood-faint); --border: color-mix(in srgb, var(--wood-faint) 28%, var(--wood-page)); --sidebar-border: var(--border); --input: color-mix(in srgb, var(--wood-faint) 50%, var(--wood-page));
+  --accent: var(--wood-deep); --accent-foreground: #FFFFFF; --ring: var(--wood-deep); --sidebar-primary: var(--wood-deep); --sidebar-primary-foreground: #FFFFFF; --sidebar-ring: var(--wood-deep); --chart-1: var(--wood-deep);
+  --chat-glass: 88%; --scene-sun: rgb(255 255 255 / 0.3); --scene-rim: rgb(255 255 255 / 0.85); --scene-shadow: rgb(20 25 10 / 0.32);
+}
+
+/* The forest itself. Only the light in use is downloaded, and phones get the small one. */
+html:root[data-scene="morning"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/morning-wide.webp"); }
+html:root[data-scene="autumn"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/autumn-wide.webp"); }
+html:root[data-scene="rain"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/rain-wide.webp"); }
+html:root[data-scene="night"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/night-wide.webp"); }
+@media (max-width: 760px) {
+  html:root[data-scene="morning"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/morning-wide-small.webp"); }
+  html:root[data-scene="autumn"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/autumn-wide-small.webp"); }
+  html:root[data-scene="rain"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/rain-wide-small.webp"); }
+  html:root[data-scene="night"] [data-slot="sidebar-wrapper"] { background-image: url("../components/marketing/landing/forest/night-wide-small.webp"); }
+}
+
+/* Glass over the wood, with sun through leaves on it. Still, like the rest of the workspace. The trees stay sharp behind the
+   chat; what is read closely, the lists and apps, is frosted.
+   Flat: edge to edge, one sheet over the chat and Orbit, so nothing is covered twice. */
+html:root[data-scene] :is([data-slot="sidebar-inner"], [data-slot="sidebar-inset"]) {
+  background-color: color-mix(in srgb, var(--background) var(--chat-glass), transparent);
+  background-image: radial-gradient(ellipse 22% 13% at 22% 16%, var(--scene-sun), transparent), radial-gradient(ellipse 14% 18% at 52% 8%, var(--scene-sun), transparent), radial-gradient(ellipse 24% 12% at 80% 26%, var(--scene-sun), transparent), radial-gradient(ellipse 16% 14% at 40% 46%, var(--scene-sun), transparent), radial-gradient(ellipse 20% 16% at 74% 66%, var(--scene-sun), transparent);
+}
+html:root[data-scene] [data-slot="sidebar-inset"]:has([data-slot="chat-frame"]) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:root[data-scene] :is([data-slot="sidebar-inner"], [data-slot="chat-frame"] > aside, [data-slot="orbit-keep"] > aside, [data-slot="sidebar-inset"]:not(:has([data-slot="chat-frame"]))) { -webkit-backdrop-filter: blur(14px) saturate(1.2) !important; backdrop-filter: blur(14px) saturate(1.2) !important; }
+
+/* Floating: each is a pane of its own, with a lit edge and a deep soft shadow, and the lit forest between them. Pages without
+   the chat (settings, billing) are one pane. */
+html:root[data-scene][data-chat-layout="floating"] [data-slot="sidebar-inset"]:has([data-slot="chat-frame"]) { background: transparent; }
+html:root[data-scene][data-chat-layout="floating"] :is([data-slot="sidebar-inner"], [data-slot="chat-column"], [data-slot="chat-frame"] > aside, [data-slot="orbit-keep"] > aside, [data-slot="sidebar-inset"]:not(:has([data-slot="chat-frame"]))) {
+  background-color: color-mix(in srgb, var(--background) var(--chat-glass), transparent);
+  background-image: radial-gradient(ellipse 22% 13% at 22% 16%, var(--scene-sun), transparent), radial-gradient(ellipse 14% 18% at 52% 8%, var(--scene-sun), transparent), radial-gradient(ellipse 24% 12% at 80% 26%, var(--scene-sun), transparent), radial-gradient(ellipse 16% 14% at 40% 46%, var(--scene-sun), transparent), radial-gradient(ellipse 20% 16% at 74% 66%, var(--scene-sun), transparent);
+  border-color: transparent; border-radius: calc(var(--radius) * 2);
+  box-shadow: inset 0 1px 0 var(--scene-rim), inset 1px 0 0 color-mix(in srgb, var(--scene-rim) 45%, transparent), 0 2px 4px var(--scene-shadow), 0 14px 30px var(--scene-shadow);
+}
+@media (min-width: 1024px) {
+  html:root[data-scene][data-chat-layout="floating"] [data-slot="chat-frame"] { gap: 0.875rem; padding: 0.875rem; }
+  html:root[data-scene][data-chat-layout="floating"] [data-slot="sidebar-inner"] { margin: 0.875rem 0 0.875rem 0.875rem; height: calc(100% - 1.75rem); width: calc(100% - 0.875rem); }
+  html:root[data-scene][data-chat-layout="floating"] [data-slot="sidebar-inset"]:not(:has([data-slot="chat-frame"])) { margin: 0.875rem; }
+}
