@@ -13,7 +13,6 @@ cd "$(git rev-parse --show-toplevel)"
 lint_args() {
   case "$1" in
     taralab) echo "--workspace --exclude taralab-studio --exclude taralab-gpu --all-targets" ;;
-    ringos) echo "--workspace --exclude kernel --all-targets" ;;
     *) echo "--workspace --all-targets" ;;
   esac
 }
@@ -23,7 +22,6 @@ test_args() {
     tarafold) printf '%s\n' "--lib -p tarafold-discover" "--workspace --lib --exclude tarafold-discover" ;;
     taraference) echo "--lib -p taraference-gguf" ;;
     taralab) echo "--workspace --exclude taralab-studio --exclude taralab-gpu" ;;
-    ringos) echo "--workspace --exclude kernel" ;;
   esac
 }
 
@@ -33,9 +31,9 @@ if [ ${#engines[@]} -eq 0 ]; then
   changed=$(git diff --name-only origin/main... ; git diff --name-only; git ls-files --others --exclude-standard)
   # A change to the shared workflow runs every engine's checks in CI, so check them all here too.
   if printf '%s\n' "$changed" | grep -q '^.github/workflows/rust-engine.yml$\|^rust-toolchain.toml$'; then
-    engines=(tarafold taraference taralab ringos)
+    engines=(tarafold taraference taralab)
   else
-    for e in tarafold taraference taralab ringos; do
+    for e in tarafold taraference taralab; do
       if printf '%s\n' "$changed" | grep -q "^$e/"; then engines+=("$e"); fi
     done
   fi

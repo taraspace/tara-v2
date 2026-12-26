@@ -3,12 +3,12 @@ name: CI
 # Rule: every job finishes within 5 minutes, except the two Rust jobs, which may take 10 when their cache is cold or changed
 # (raised on 2026-12-24: a new Cargo.lock spent the 5 minutes moving the cache, and the tests never started). Jobs run in parallel.
 on:
-  # A change only inside an engine's folder runs that engine's workflow (tarafold.yml, taraference.yml, ringos.yml, taralab.yml), not this one.
+  # A change only inside an engine's folder runs that engine's workflow (tarafold.yml, taraference.yml, taralab.yml), not this one.
   push:
     branches: [main]
-    paths-ignore: ["tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
+    paths-ignore: ["tarafold/**", "taraference/**", "taralab/**"]
   pull_request:
-    paths-ignore: ["tarafold/**", "taraference/**", "ringos/**", "taralab/**"]
+    paths-ignore: ["tarafold/**", "taraference/**", "taralab/**"]
   schedule:
     - cron: "0 3 * * 1" # new advisories appear even when the code does not change
 

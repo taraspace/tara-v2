@@ -1399,6 +1399,8 @@ async fn ask_person(
     }
     run.profile.mark("asks", json!({"n": new.len()}));
     run.out.say(&json!({"type": "asks"}));
+    // It may be a chat they are not looking at: their buddy brings it.
+    chat.realtime.ping([claimed.account], json!({"kind": "ask"}));
     Ok(Some(Outcome::Waiting))
 }
 

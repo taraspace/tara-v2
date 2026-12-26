@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { Sidebar, SidebarInset, SidebarProvider } from "@tara/ui/ui/sidebar";
 import { WorkspaceSidebar } from "@/components/workspace/workspace-sidebar";
+import { BuddyHost } from "@/components/workspace/buddy-host";
 import { TeamHost } from "@/components/teams/team-host";
 import { LookKeys } from "@/components/workspace/look-keys";
 import { useViewer } from "@/hooks/use-viewer";
@@ -90,6 +91,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
       {allowed ? children : null}
     </SidebarInset>
     {guest ? null : <TeamHost />}
+    {guest ? null : <BuddyHost chat={activeId} />}
     <LookKeys />
   </SidebarProvider>;
 }

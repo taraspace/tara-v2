@@ -77,6 +77,8 @@ services:
       <<: *core-env
       # Members may add their own MCP servers (crates/mcp). The variable MCP_CUSTOM=0 turns it off at the next deploy.
       MCP_CUSTOM: ${MCP_CUSTOM:-1}
+      # The buddy that brings what needs the person (crates/buddy). The variable BUDDY=staff or BUDDY=off closes it.
+      BUDDY: ${BUDDY:-on}
     volumes: ["core-data:/app/.data"]
     stop_grace_period: 15s  # a reply cut here is picked up by the new colour (only its unfinished step is lost)
     depends_on: { api: { condition: service_healthy } }

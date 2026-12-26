@@ -1,5 +1,5 @@
 //! The person's own artifacts. Sessions, Taraspace keys, or Gateway keys holding the `orbits.artifacts.*` scope (or none), and another person's
-//! artifact is reported as not there.
+//! artifact is reported as not there. Deleting needs the person signed in: no key may do it.
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, State},
@@ -24,7 +24,7 @@ struct App {
 pub fn router(db: PgPool, auth: Auth) -> Router {
     Router::new()
         .route("/v1/artifacts", get(list))
-        .route("/v1/artifacts/{id}", get(read).patch(change).post(revert))
+        .route("/v1/artifacts/{id}", get(read).patch(change).post(revert).delete(delete))
         .layer(DefaultBodyLimit::max(4 * 1024))
         .with_state(App { db, auth })
 }
@@ -69,6 +69,13 @@ async fn change(State(app): State<App>, headers: HeaderMap, Path(id): Path<Uuid>
         data::set_archived(&app.db, user.id, id, archived).await?;
     }
     tracing::info!(artifact = %id, account = %user.id, archived = input.archived, renamed = input.title.is_some(), "artifact changed");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete(State(app): State<App>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let user = app.auth.session(&headers).await?;
+    data::delete(&app.db, user.id, id).await?;
+    tracing::info!(artifact = %id, account = %user.id, "artifact deleted");
     Ok(StatusCode::NO_CONTENT)
 }
 

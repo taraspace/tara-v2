@@ -141,7 +141,7 @@ async fn room(db: &mut PgConnection, account: Uuid) -> Result<()> {
         .fetch_one(db)
         .await?;
     if active >= MAX_ACTIVE {
-        return Err(bad("You have 50 saved artifacts. Archive one first."));
+        return Err(bad("You have 50 saved artifacts. Archive or delete one first."));
     }
     Ok(())
 }
@@ -272,6 +272,25 @@ pub async fn set_archived(db: &PgPool, account: Uuid, id: Uuid, archived: bool) 
         .bind(archived)
         .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Deletes the artifact and every version of it, archived or not. It cannot be brought back.
+pub async fn delete(db: &PgPool, account: Uuid, id: Uuid) -> Result<()> {
+    let mut tx = db.begin().await?;
+    // Locked first, so a change being saved at the same moment finishes before or finds nothing.
+    sqlx::query("SELECT id FROM core.artifact WHERE id = $1 AND account_id = $2 FOR UPDATE")
+        .bind(id)
+        .bind(account)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(missing)?;
+    sqlx::query("DELETE FROM core.artifact_version WHERE artifact_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM core.artifact WHERE id = $1").bind(id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

@@ -81,7 +81,7 @@ the one selling or because the call is still made inside the core.
 | Storage, Databases, Runners, Email (Platform) | Tara's Lightsail, Neon, EC2, SES | No: these are Tara selling |
 | Connectors | the person's GitHub, Vercel, MCP | Yes, only theirs |
 | Notes, Calendar, People, Messages, Reviews, Gather, Leaderboard | the core alone | No provider needed |
-| Pictures, Paint, Unkernel Linux, wallpapers | the browser alone | No provider needed |
+| Pictures, Paint, wallpapers | the browser alone | No provider needed |
 
 Each app's manifest in `services/core/src/apps.rs` should say this itself (to build): which kinds it needs and
 whether it takes the person's own, so Orbit can show "uses Tara's" or "uses yours" and refuse plainly when a

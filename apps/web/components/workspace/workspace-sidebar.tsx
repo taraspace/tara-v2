@@ -34,12 +34,21 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
   const { setOpenMobile } = sidebar;
   const navigate = useCallback(() => setOpenMobile(false), [setOpenMobile]);
 
+  const openBrain = () => {
+    const panel = usePanelStore.getState();
+    if (place) useTeamStore.getState().launch("brain");
+    else panel.launch("brain");
+    panel.setOpen(true, isWide());
+    navigate();
+  };
+
   return <section aria-label="Sidebar" className="contents" data-team-colour={place?.colour}>
     <SidebarHeader className="h-12 shrink-0 flex-row items-center justify-start gap-2 px-4 py-0">
       <Button type="button" variant="ghost" size="icon-sm" className="group/mark h-8 w-auto min-w-8 rounded-lg px-1.5" aria-label="Close sidebar" title="Close sidebar" onClick={() => { sidebar.setOpen(false); sidebar.setOpenMobile(false); }}>
         <SidebarMark />
       </Button>
       <div className="ml-auto flex items-center gap-1">
+        {signedIn ? <Button type="button" variant="ghost" size="icon-sm" className="size-8 rounded-lg" aria-label="Brain" title="Brain" onClick={openBrain}><Network className="size-4 text-accent" aria-hidden="true" /></Button> : null}
         {signedIn ? <SearchDialog onNavigate={navigate} /> : null}
         {showNewChat ? <Button nativeButton={false} render={<Link href="/chat" onClick={() => { startNewChat(); navigate(); }} />} variant="ghost" size="sm" title="New session (Ctrl/Cmd+Shift+O)" className="h-8 gap-2 rounded-lg px-3 text-sm [&_svg]:size-3.5">
           <SquarePen /><span>New</span>
@@ -60,16 +69,6 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
     {signedIn ? <SidebarFooter className="px-3 py-1.5">
       {teamsOpen ? <WaitingButton onNavigate={navigate} /> : null}
       <SidebarMenu>
-        <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label="Brain" tooltip="Brain" onClick={() => {
-          const panel = usePanelStore.getState();
-          if (place) useTeamStore.getState().launch("brain");
-          else panel.launch("brain");
-          panel.setOpen(true, isWide());
-          navigate();
-        }}>
-          <Network className="size-4 text-accent" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">Brain</span>
-        </SidebarMenuButton></SidebarMenuItem>
         <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label={`${name} profile`} render={<a href="?settings=account" onClick={(event) => {
           // A click with a key held opens a new tab, as any link does.
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

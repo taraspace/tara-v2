@@ -4040,6 +4040,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "tara-buddy"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tara-auth",
+ "tara-chat",
+ "tara-db",
+ "tara-messages",
+ "tara-people",
+ "tara-realtime",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "tara-calendar"
 version = "0.1.0"
 dependencies = [
@@ -4160,6 +4181,7 @@ dependencies = [
  "tara-audit",
  "tara-auth",
  "tara-brain",
+ "tara-buddy",
  "tara-calendar",
  "tara-chat",
  "tara-cloud",

@@ -12,7 +12,9 @@ import { sendUpload, withUploads, wantsUpload, type Upload } from "@/lib/chat/at
 import { isPicture, readTextFiles, withFiles, type TextFile } from "@/lib/chat/files";
 import { ChatHeaderActions, ExportConversation } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
-import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
+import { MentionMenu, asTyped, matches, mentionQuery, usePeople, useProjects, withMentions, type Member, type Mention } from "@/components/chat/project-mention";
+import { BuddyAnswer, BuddyAsk, BuddyNote } from "@/components/chat/buddy-answer";
+import { BuddySky } from "@/components/chat/buddy-sky";
 import { LookBuddy } from "@/components/chat/look-buddy";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { VoiceButton } from "@/components/chat/voice-button";
@@ -33,6 +35,7 @@ import { useSidebar } from "@tara/ui/ui/sidebar";
 import { useChatStyle } from "@/hooks/use-chat-style";
 import { orbitSync } from "@/lib/orbit/sync";
 import { MAX_PICTURES } from "@/lib/pictures";
+import { useBuddyStore } from "@/stores/buddy-store";
 import { SEEN_KEY, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
 import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
@@ -174,12 +177,22 @@ ${said.text}` : said.text));
   const query = viewer.status === "user" && !menuOff && !inTeam ? mentionQuery(input) : undefined;
   const projects = useProjects(query !== undefined);
   const found = query === undefined ? [] : matches(projects, query);
+  const { people, loading: findingPeople } = usePeople(query);
+  const name = (tag: string) => {
+    setInput((now) => now.replace(/@[\w.-]{0,40}$/, `@${tag} `));
+    composer.current?.focus();
+  };
+  const pickPerson = (person: Member) => name(person.tag);
   const pick = (mention: Mention) => {
     setMentions((now) => [...now.filter((m) => m.id !== mention.id), mention]);
     setInput((now) => now.replace(/@[\w.-]{0,40}$/, `@${mention.name.replace(/\s+/g, "-")} `));
     composer.current?.focus();
   };
   const centered = !id;
+  // What the buddy brought and is being answered: the box is for that until it is sent or put off.
+  const answering = useBuddyStore((state) => state.answering);
+  // Room for its words, so they never cover the greeting.
+  const speaks = useBuddyStore((state) => state.open === true);
 
   // While the microphone is on the box is for reading: the words arrive by themselves, and nothing is sent by accident.
   const [recording, setRecording] = useState(false);
@@ -311,10 +324,14 @@ ${said.text}` : said.text));
   // Members find this, and what replies cost, in Settings > Usage; a guest has no Settings.
   const disclaimer = guest ? <p className="mt-1 truncate text-center text-xs leading-4 text-muted-foreground"><Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p> : null;
   const composerInput = <>
-    {query !== undefined ? <MentionMenu found={found} loading={!projects} onPick={pick} /> : null}
-    <LookBuddy />
     <div className="flex items-end gap-2">
-    <PromptInput data-composer className="@container/box min-w-0 flex-1 rounded-3xl border-border/70 bg-card/85 p-1.5 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
+    <div className="min-w-0 flex-1">
+    {answering && !centered ? <BuddyAsk need={answering} big={false} /> : null}
+    {/* On the box alone, not the row: the Apps button beside it would push it off the edge. */}
+    {query !== undefined ? <MentionMenu people={people} found={found} loading={!projects || findingPeople} onPerson={pickPerson} onPick={pick} /> : <LookBuddy quiet={recording || !!input.trim()} working={!centered} held={recording} />}
+    {answering ? <BuddyAnswer need={answering} onProblem={setPictureProblem} /> : null}
+    {/* Kept as it is while someone else is answered: what was being written to Tara is still there after. */}
+    <PromptInput data-composer={answering ? undefined : true} hidden={!!answering} className="@container/box min-w-0 flex-1 rounded-3xl border-border/70 bg-card/85 p-1.5 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
@@ -374,7 +391,14 @@ ${said.text}` : said.text));
         onKeyDown={(event) => {
           if (query !== undefined) {
             if (event.key === "Escape") { event.preventDefault(); setMenuOff(true); return; }
-            if ((event.key === "Enter" || event.key === "Tab") && found[0]) { event.preventDefault(); pick(found[0]); return; }
+            // A whole tag already typed is meant as it is: Enter sends it. So does Enter before the search is back, or
+            // someone with a similar tag could be taken for the one meant.
+            const whole = event.key === "Enter" && asTyped(people, query, findingPeople);
+            if ((event.key === "Enter" || event.key === "Tab") && !whole && (people[0] ?? found[0])) {
+              event.preventDefault();
+              if (people[0]) pickPerson(people[0]); else if (found[0]) pick(found[0]);
+              return;
+            }
           }
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
           // On phones and tablets Enter adds a new line; the send button submits.
@@ -410,8 +434,10 @@ ${said.text}` : said.text));
       </PromptInputActions>
       </div>
     </PromptInput>
+    </div>
     <AppsIconButton onOpen={openApps} title={team ? `Apps in ${team.name}` : undefined} />
     </div>
+    <BuddyNote />
     {pictureProblem ? <p role="status" className="mt-2 text-center text-xs text-muted-foreground">{pictureProblem}</p> : null}
   </>;
   const privacy = team ? <p className="mt-2 flex items-center justify-center gap-1.5 px-2 text-center text-xs text-muted-foreground">
@@ -439,7 +465,7 @@ ${said.text}` : said.text));
     main = <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-8">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
-          <h1 className="mb-6 text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl">Where should we start?</h1>
+          {answering ? <BuddyAsk need={answering} big /> : <><BuddySky /><h1 className={`${speaks ? "mb-16" : "mb-6"} text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl`}>Where should we start?</h1></>}
           <div className="mb-3 empty:hidden">{notice ? <Notice text={notice} /> : null}</div>
           {composerInput}
           {privacy}

@@ -42,7 +42,7 @@ function OpenCard({ link }: { link: OpenLink }) {
   const open = () => {
     const panel = usePanelStore.getState();
     if (link.app === "team-notes") useTeamStore.getState().showNote(link.id);
-    else if (link.id) panel.reveal({ app: link.app, id: link.id, action: "open" }, false);
+    else if (link.id) panel.reveal({ app: link.app, id: link.id, action: "open" }, isWide());
     else panel.launch(link.app);
     panel.setOpen(true, isWide());
   };

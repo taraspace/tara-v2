@@ -56,6 +56,52 @@ struct Manifest {
     keywords: &'static [&'static str],
 }
 
+/// Apps with something that may need the person. It reaches them through their buddy and in no other way: no badge,
+/// pop-up or sound of its own. Each has its place in `tara_buddy::SOURCES`. Every app in `APPS` is in one of these two
+/// lists; `scripts/app-lint.ts` checks it.
+pub const NEEDS_THE_PERSON: &[&str] = &["messages"];
+/// Apps where nothing waits for the person, or not yet through the buddy.
+pub const NEEDS_NOBODY: &[&str] = &[
+    "spaces",
+    "servers",
+    "deployments",
+    "people",
+    "calendar",
+    "reviews",
+    "leaderboard",
+    "code",
+    "secrets",
+    "markets",
+    "tipitaka",
+    "projects",
+    "brain",
+    "notes",
+    "fellows",
+    "skills",
+    "audit",
+    "nexteditor",
+    "interpreter",
+    "unslop",
+    "ads",
+    "argus",
+    "inswarmgen",
+    "lsi",
+    "video",
+    "design",
+    "tarafold",
+    "gather",
+    "live",
+    "support",
+    "announcements",
+    "storage",
+    "databases",
+    "runners",
+    "email",
+    "recs",
+    "distributor",
+    "factory",
+];
+
 const APPS: &[Manifest] = &[
     Manifest {
         app: "spaces",
@@ -502,8 +548,6 @@ pub const SCREENS: &[&str] = &[
     "pictures",
     "images",
     "paint",
-    "linux",
-    "arcade",
     "local-ai",
     "argus",
     "interpreter",
@@ -547,12 +591,12 @@ pub fn screen_tools() -> [ScreenTool; 2] {
     [
         ScreenTool {
             name: "open_app",
-            description: "Show an Orbit app on the person's screen, or switch to it. id selects one thing in it: a Space's address, a conversation, a reviewed thing or a note. Opening reads nothing: use the app's own tools for that.",
+            description: "Show an Orbit app on the person's screen, or switch to it. id selects one thing in it: a Space's address, a conversation, a reviewed thing, a note or an artifact. For a picture in this chat use app images with id `picture` for the newest one (theirs or yours), `picture:2` for the one before it, and so on, or `picture:FILE_ID` for one you saved. It works on a phone too, where it covers the chat: only when they ask. Opening reads nothing: use the app's own tools for that.",
             input_schema: json!({"type": "object", "properties": {"app": app, "id": {"type": "string", "maxLength": 120}}, "required": ["app"], "additionalProperties": false}),
         },
         ScreenTool {
             name: "close_app",
-            description: "Close an Orbit app on the person's screen.",
+            description: "Close an Orbit app on the person's screen; on a phone the chat is shown again. For an open picture, close images.",
             input_schema: json!({"type": "object", "properties": {"app": app}, "required": ["app"], "additionalProperties": false}),
         },
     ]

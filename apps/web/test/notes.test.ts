@@ -37,6 +37,18 @@ describe("Notes", () => {
 });
 
 describe("Tara opening and closing apps", () => {
+  test("on a phone, asking to open covers the chat and closing brings it back; her own changes do neither", () => {
+    const store = fresh();
+    store.getState().reveal({ app: "notes", id: "n1" }, false);
+    expect(store.getState()).toMatchObject({ active: "notes", open: false });
+    store.getState().reveal({ app: "calendar", id: "", action: "open" }, false);
+    expect(store.getState()).toMatchObject({ active: "calendar", open: true });
+    store.getState().reveal({ app: "notes", id: "", action: "close" }, false);
+    expect(store.getState().open).toBe(true);
+    store.getState().reveal({ app: "calendar", id: "", action: "close" }, false);
+    expect(store.getState().open).toBe(false);
+  });
+
   test("opening switches and keeps what was selected; closing closes the tab", () => {
     const store = fresh();
     store.getState().reveal({ app: "reviews", id: "food-sakura", action: "open" }, true);

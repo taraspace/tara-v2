@@ -100,6 +100,8 @@ const nextConfig: NextConfig = {
       { source: "/v1/sandboxes/:path*", destination: `${core}/v1/sandboxes/:path*` },
       { source: "/v1/teams", destination: `${core}/v1/teams` },
       { source: "/v1/teams/:path*", destination: `${core}/v1/teams/:path*` },
+      { source: "/v1/buddy", destination: `${core}/v1/buddy` },
+      { source: "/v1/buddy/:path*", destination: `${core}/v1/buddy/:path*` },
       { source: "/v1/live", destination: `${core}/v1/live` },
       { source: "/v1/markets/stream", destination: `${core}/v1/markets/stream` },
       { source: "/v1/apps", destination: `${core}/v1/apps` },

@@ -30,7 +30,7 @@ const textLink = "inline-flex min-h-11 items-center gap-1 rounded-sm text-sm tex
 const isExternal = (href: string) => href.startsWith("http");
 const externalProps = (href: string) => (isExternal(href) ? { target: "_blank", rel: "noreferrer" } : {});
 
-const orbitIcons: Record<(typeof orbitApps)[number]["icon"], LucideIcon> = { notes: NotebookPen, calendar: CalendarDays, messages: MessageCircle, spaces: FolderOpen, artifacts: Box, pictures: Image, paint: Paintbrush, linux: SquareTerminal, code: Code2, secrets: KeyRound, servers: Server };
+const orbitIcons: Record<(typeof orbitApps)[number]["icon"], LucideIcon> = { notes: NotebookPen, calendar: CalendarDays, messages: MessageCircle, spaces: FolderOpen, artifacts: Box, pictures: Image, paint: Paintbrush, code: Code2, secrets: KeyRound, servers: Server };
 const providerIcons: Record<(typeof providers)[number]["icon"], LucideIcon> = { connectors: Plug, gateway: ArrowLeftRight, storage: Database, compute: Cpu };
 const exploreIcons: Record<(typeof explore)[number]["icon"], LucideIcon> = { people: UserSearch, messages: MessageCircle, social: Users, booking: CalendarClock, meet: Video, mail: Mail };
 

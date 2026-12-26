@@ -18,7 +18,7 @@ export const GROUPS = ["everyday", "people", "cloud", "tara", "more"] as const;
 /** Core apps with no Orbit screen yet. A new app must have a screen (or set `"screen": false` with a reason). */
 export const NO_SCREEN_APPS = ["people", "design", "tarafold", "factory"] as const;
 /** Screens that live only in the web app and have no core actions app. */
-export const WEB_ONLY_APPS = ["artifacts", "bag", "shop", "paint", "pictures", "linux", "settings", "noise", "connectors", "models", "editor", "arcade", "local-ai", "images"] as const;
+export const WEB_ONLY_APPS = ["artifacts", "bag", "shop", "paint", "pictures", "settings", "noise", "connectors", "models", "editor", "local-ai", "images"] as const;
 
 /** Orbit apps that exist only in a team. Session-only routes (`crates/teams`), so not core actions; drawn by `teams/team-app.tsx`. */
 export const TEAM_ONLY_APPS = ["team-people", "team-credit"] as const;
@@ -75,6 +75,12 @@ export function parseCoreApps(src: string): CoreApps {
     for (const match of block.matchAll(/"([^"]+)"/g)) screens.push(match[1]);
   }
   return { ids: apss, manifests, screens };
+}
+
+/** The names in a `pub const NAME: &[&str] = &[...]`, on one line or many. */
+export function parseList(src: string, name: string): string[] {
+  const list = new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([\\s\\S]*?)\\];`).exec(src)?.[1] ?? "";
+  return [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
 }
 
 export function parseWebApps(src: string): WebApps {
@@ -209,6 +215,18 @@ export function lint(options: { app?: string; root?: string } = {}): LintResult 
       report(`apps.rs: app "${id}" needs a name, description and at least one keyword`);
     }
   }
+  // --- What may need the person: every app says, and goes through the buddy (docs/areas/buddy.md) ---
+  const needs = parseList(coreSrc, "NEEDS_THE_PERSON");
+  const nobody = parseList(coreSrc, "NEEDS_NOBODY");
+  const sources = exists(root, "crates/buddy/src/lib.rs") ? parseList(read(root, "crates/buddy/src/lib.rs"), "SOURCES") : [];
+  for (const id of core.ids) {
+    if (needs.includes(id) === nobody.includes(id)) report(`apps.rs: app "${id}" must be in NEEDS_THE_PERSON or in NEEDS_NOBODY, and not both`);
+  }
+  for (const id of new Set([...needs, ...nobody])) if (!core.ids.includes(id)) report(`apps.rs: "${id}" is said to need the person or nobody, but is not in APPS`);
+  for (const id of needs) if (!sources.includes(id)) report(`crates/buddy: app "${id}" may need the person but is not in SOURCES`);
+  // Tara's own questions are the one source that is not an app.
+  for (const id of sources) if (id !== "chat" && !needs.includes(id)) report(`apps.rs: "${id}" is a buddy source but not in NEEDS_THE_PERSON`);
+
   const noScreen = new Set<string>(NO_SCREEN_APPS);
   for (const id of core.ids) {
     if (!core.screens.includes(id) && !noScreen.has(id)) {

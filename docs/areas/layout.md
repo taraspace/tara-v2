@@ -2,12 +2,12 @@
 
 `apps/web` (Next.js, screens only), `apps/hq` (staff screens, its own deployment, see `docs/hq.md`), `apps/cli` (CLI and TUI), `packages/ui` (`@tara/ui`: tokens, primitives, brand and the chat's drawing, shared by web and desktop), `apps/desktop` (Tauri, see Desktop; its Rust shell is its own
 Cargo workspace), `services/api` (Better Auth and booking, TypeScript), `services/core` (the Rust server),
-`packages/sdk` (the client every app uses), `tarafold/`, `taraference/` and `ringos/` and `taralab/` (engines copied in from their own repos,
-`tarafold` at `4939fc6`, `taraference` at `b110b0c` and `ringos` at `fd86aad`; `taralab` has no recorded commit (Elastic-2.0, its own notes in `taralab/AGENTS.md`): each its own Cargo workspace with its own CI,
-`tarafold.yml`, `taraference.yml`, `ringos.yml` and `taralab.yml` over the shared `rust-engine.yml`, run only when its folder changes, while
+`packages/sdk` (the client every app uses), `tarafold/`, `taraference/` and `taralab/` (engines copied in from their own repos,
+`tarafold` at `4939fc6` and `taraference` at `b110b0c`; `taralab` has no recorded commit (Elastic-2.0, its own notes in `taralab/AGENTS.md`): each its own Cargo workspace with its own CI,
+`tarafold.yml`, `taraference.yml` and `taralab.yml` over the shared `rust-engine.yml`, run only when its folder changes, while
 `ci.yml` skips such pushes; `crates/tarafold` still calls the first as a program,
 `TARAFOLD_BIN`; the drawing engine is a crate of ours, `crates/pentool` (see `design.md`); taraference, the CUDA and wgpu inference engine `tarafer`, is not called by the core yet and its CI
-runs only the GGUF reader's tests, since the engines need a GPU; `taraference/crates/web` builds it for browsers, header and tokenizer anywhere and Qwen2 text on WebGPU, see `taraference/web/wasm/README.md`; RingOS's kernel builds only for UEFI, so its CI lints and tests the rest), `config/routes.json` (providers, and the first routes and prices; the database holds them after that).
+runs only the GGUF reader's tests, since the engines need a GPU; `taraference/crates/web` builds it for browsers, header and tokenizer anywhere and Qwen2 text on WebGPU, see `taraference/web/wasm/README.md`), `config/routes.json` (providers, and the first routes and prices; the database holds them after that).
 `ml/` is the **ML lab** (Python; see ML lab below). `tarac/` is **Tarac**, Tara's C-native training stack (see Tarac below; plain C11, its own `build.sh`, not in the Bun or Cargo workspaces).
 `doorway/` is **Tara Doorway** (brought in from `localtoprod` with its history): reach your own computer from a browser, with a terminal, files and the screen, end-to-end encrypted. `doorway/agent` is a Rust program on the computer (its own Cargo workspace) and `doorway/web` a Bun relay and page. It still runs on its own relay; moving the relay into the core, an Orbit screen and Tara's use of it are not built yet. The labels `localtoprod/v1` and `localtoprod-update-v1`, the releases it updates from and its settings folder keep the old name so installed agents keep working.
 

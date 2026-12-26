@@ -13,11 +13,11 @@ import { changesMarkets } from "@/lib/markets/client";
 import { changesProjects } from "@/lib/projects/client";
 import { changesNotes } from "@/lib/notes/client";
 import { changesSkills } from "@/lib/skills/client";
-import { stopLinux } from "@/lib/orbit/linux";
 import { browserDevice, watchBrowserCalls } from "@/lib/taraference/tools";
 import { changesMessages } from "@/lib/messages/client";
 import { changesSpaces } from "@/lib/spaces/client";
-import { pictureBudget, uploadPicture, type Picture } from "@/lib/pictures";
+import { asksPicture, pictureAsked } from "@/lib/orbit/opens";
+import { pictureBudget, pictureSrc, uploadPicture, type Picture } from "@/lib/pictures";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
 
@@ -92,7 +92,7 @@ type Options = {
   /** A tool a reply used has finished well. */
   onToolDone?: (name: string) => void;
   /** A tool asks for something to be opened. */
-  onShow?: (show: ActionShow) => void;
+  onShow?: (show: ActionShow, chat: ChatView | undefined) => void;
   /** The device the next message may name, so the reply is offered its tools (this browser's, when allowed). */
   device?: () => ChatDevice | undefined;
   /** The team the person is in; null or left out is Personal. */
@@ -253,7 +253,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
               const key = `${turn}:${event.show.action ?? ""}:${event.show.app}:${event.show.id}`;
               if (!shown.has(key)) {
                 shown.add(key);
-                onShow?.(event.show);
+                onShow?.(event.show, get().chats[id]);
               }
             }
           }
@@ -553,9 +553,7 @@ export const useWorkspaceStore = createWorkspaceStore({
     if (changesNotes(name)) usePanelStore.getState().appChanged("notes");
     if (changesSkills(name)) usePanelStore.getState().appChanged("skills");
   },
-  onShow: (show) => {
-    // Its machine lives outside the panel, so closing the tab alone would leave it running.
-    if (show.app === "linux" && show.action === "close") stopLinux();
+  onShow: (show, chat) => {
     if (useTeamStore.getState().place) {
       if (show.app === "team-notes" && show.id) {
         useTeamStore.getState().showNote(show.id);
@@ -563,7 +561,12 @@ export const useWorkspaceStore = createWorkspaceStore({
       }
       return;
     }
-    usePanelStore.getState().reveal(show, isWide());
+    const panel = usePanelStore.getState();
+    const picture = asksPicture(show) && show.action === "open" ? pictureAsked(show.id, chat?.messages ?? [], pictureSrc) : null;
+    if (picture) {
+      panel.showPicture(picture);
+      panel.setOpen(true, isWide());
+    } else panel.reveal(show, isWide());
   },
   device: browserDevice,
   place: () => useTeamStore.getState().place,

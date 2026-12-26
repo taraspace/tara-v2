@@ -52,7 +52,7 @@ impl Messages {
             spec(
                 "send_message",
                 "send",
-                "Write to listed members by their handles. Show the person the exact text and who gets it before calling. A first message to a stranger waits in their requests.",
+                "Write to listed members by their @tags (handles). The person is shown the exact text and who gets it and says yes before it goes, so call this at once and do not ask for that yes yourself. A first message to a stranger waits in their requests.",
                 json!({"to": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_RECIPIENTS}, "body": body, "subject": {"type": "string", "maxLength": MAX_SUBJECT}}),
                 &["to", "body"],
                 true,
@@ -60,7 +60,7 @@ impl Messages {
             spec(
                 "reply_message",
                 "reply",
-                "Reply in a conversation. Show the person the exact text before calling.",
+                "Reply in a conversation. The person is shown the exact text and says yes before it goes, so call this at once.",
                 json!({"threadId": thread, "body": body}),
                 &["threadId", "body"],
                 true,

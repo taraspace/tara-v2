@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ActionShow, ChatMessage } from "@tara/sdk";
 
-import { linksOf } from "../lib/orbit/opens";
+import { linksOf, pictureAsked } from "../lib/orbit/opens";
 
 const message = (id: string, ...opens: ActionShow[]) => ({ id, turn: "t", role: "assistant", text: "", tools: [], at: "", opens }) as ChatMessage;
 
@@ -22,4 +22,17 @@ test("closing, artifacts, apps this version does not know, and older replies hav
   expect(linksOf(none, [none])).toEqual([]);
   const old = { ...none, opens: undefined };
   expect(linksOf(old, [old])).toEqual([]);
+});
+
+test("Tara finds the picture she was asked to open, whoever put it in the chat", () => {
+  const theirs = { ...message("1"), role: "user", images: ["a", "b"] } as ChatMessage;
+  const hers = { ...message("2"), pictures: [{ id: "f1", space: "s", name: "kite.png" }] } as ChatMessage;
+  const find = (id: string) => pictureAsked(id, [theirs, hers], (value) => `/u/${value}`);
+  expect(find("picture")).toEqual({ space: "s", id: "f1" });
+  expect(find("picture:2")).toEqual({ url: "/u/b" });
+  expect(find("picture:f1")).toEqual({ space: "s", id: "f1" });
+  expect(find("picture:9")).toBeNull();
+  expect(find("picture:other")).toBeNull();
+  const opened = message("3", { app: "images", id: "picture", action: "open" });
+  expect(linksOf(opened, [opened])).toEqual([]);
 });

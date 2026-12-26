@@ -72,7 +72,7 @@ Small, labelled cards; a person can hide one and report one.
 | **Chat** | A small card **outside the reply**, under the composer or between turns. Never inside the reply text, never in the stream, never while an approval or a question is waiting, never on a reply that failed. It is not part of `replyParts`, and `docs/chat-style.md` gets a line saying so. |
 | **Messages** | In the conversation **list** (and requests), never inside a thread between two people and never worded as if a member sent it. |
 | Settings, Bag, Secrets, Servers, wallet and sign-in screens, anything with a key or a payment | No. |
-| Signed-out pages and Orbit apps that work signed out (Pictures, Paint, Notes, Unkernel Linux), landing and docs | Yes, with the rules below. Never on sign-in, sign-up or payment pages. |
+| Signed-out pages and Orbit apps that work signed out (Pictures, Paint, Notes), landing and docs | Yes, with the rules below. Never on sign-in, sign-up or payment pages. |
 
 ### Signed-out visitors
 

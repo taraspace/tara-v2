@@ -2,15 +2,17 @@
 
 import type { Artifact, ArtifactSummary } from "@tara/sdk";
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, Search, Sparkles } from "lucide-react";
+import { Archive, ArchiveRestore, Ellipsis, Search, Sparkles, Trash2 } from "lucide-react";
 
 import { SignedIn } from "@/components/account/signed-in";
+import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
 import { ArtifactFrame } from "@/components/panel/artifact-frame";
 import { Button } from "@tara/ui/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
-import { artifactsClient, cachedArtifact, listed, prefetchArtifact, readArtifact } from "@/lib/artifacts/client";
+import { artifactsClient, cachedArtifact, forgetArtifact, listed, prefetchArtifact, readArtifact } from "@/lib/artifacts/client";
 import { Skeleton } from "@tara/ui/ui/skeleton";
 import { usePanelStore } from "@/stores/panel-store";
 
@@ -75,8 +77,8 @@ function List({ changed, onOpen, onText }: { changed: number; onOpen: (id: strin
       </ul> : null}
       {artifacts?.length === 0 ? <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">{needle ? "No artifact matches." : archived ? "Nothing is archived." : "Nothing yet. Ask Tara in the chat to make a game, a tool or a beat."}</p> : null}
       <ul className="grid grid-cols-1 gap-3 @md:grid-cols-2 @3xl:grid-cols-3">
-        {artifacts?.map((artifact) => <li key={artifact.id}>
-          <button type="button" onClick={() => onOpen(artifact.id)} onPointerEnter={() => prefetchArtifact(artifact.id)} onPointerDown={() => prefetchArtifact(artifact.id)} onFocus={() => prefetchArtifact(artifact.id)} className="group flex min-h-24 w-full flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 text-left outline-none transition-[border-color,transform,box-shadow] duration-150 hover:border-accent/60 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100">
+        {artifacts?.map((artifact) => <li key={artifact.id} className="relative">
+          <button type="button" onClick={() => onOpen(artifact.id)} onPointerEnter={() => prefetchArtifact(artifact.id)} onPointerDown={() => prefetchArtifact(artifact.id)} onFocus={() => prefetchArtifact(artifact.id)} className="group flex min-h-24 w-full flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 pr-11 text-left outline-none transition-[border-color,transform,box-shadow] duration-150 hover:border-accent/60 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100">
             <span className="flex items-start gap-3">
               <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-sm font-semibold uppercase text-accent">{artifact.title.trim().charAt(0) || "A"}</span>
               <span className="line-clamp-2 min-w-0 pt-1 text-sm font-medium leading-snug">{artifact.title}</span>
@@ -86,11 +88,52 @@ function List({ changed, onOpen, onText }: { changed: number; onOpen: (id: strin
               <span className="rounded-pill bg-muted px-2 py-0.5">v{artifact.version}</span>
             </span>
           </button>
+          <span className="absolute right-1 top-1">
+            <CardMenu artifact={artifact} onProblem={setProblem} />
+          </span>
         </li>)}
       </ul>
       {archived ? null : <Button type="button" variant="outline" size="sm" onClick={() => onText(IDEA)}><Sparkles aria-hidden="true" />Ask Tara to make one</Button>}
     </div>
   </ScrollArea>;
+}
+
+/** The lists read again after a change. */
+const listsChanged = () => usePanelStore.setState((state) => ({ changed: state.changed + 1 }));
+
+/** Asks, then deletes for good. False when the person said no. */
+async function deleteArtifact({ id, title }: ArtifactSummary) {
+  if (!await confirmAction({
+    title: `Delete "${title}"?`,
+    description: "It goes with all its versions and cannot be brought back. To only hide it, archive it.",
+    confirm: "Delete",
+    destructive: true,
+  })) return false;
+  await artifactsClient.remove(id);
+  forgetArtifact(id);
+  return true;
+}
+
+function CardMenu({ artifact, onProblem }: { artifact: ArtifactSummary; onProblem: (problem: string | null) => void }) {
+  const run = async (change: () => Promise<unknown>) => {
+    try {
+      onProblem(null);
+      if (await change() !== false) listsChanged();
+    } catch (failure) {
+      onProblem(errorText(failure));
+    }
+  };
+  return <DropdownMenu>
+    <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon" className="size-10 text-muted-foreground" aria-label={`Actions for ${artifact.title}`} />}>
+      <Ellipsis aria-hidden="true" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      <DropdownMenuItem onClick={() => void run(() => artifactsClient.archive(artifact.id, !artifact.archived))}>
+        {artifact.archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}{artifact.archived ? "Restore" : "Archive"}
+      </DropdownMenuItem>
+      <DropdownMenuItem className="text-destructive" onClick={() => void run(() => deleteArtifact(artifact))}><Trash2 aria-hidden="true" />Delete</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>;
 }
 
 const VIEWS = [["preview", "Preview"], ["code", "Code"], ["versions", "Versions"]] as const;
@@ -121,8 +164,17 @@ function Viewer({ bar, id, changed, onBack }: { bar: HTMLElement | null; id: str
       await change();
       setVersion(null);
       setReload((now) => now + 1);
-      // The lists read again too.
-      usePanelStore.setState((state) => ({ changed: state.changed + 1 }));
+      listsChanged();
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+  };
+
+  const remove = async (gone: Artifact) => {
+    try {
+      if (!await deleteArtifact(gone)) return;
+      onBack();
+      listsChanged();
     } catch (failure) {
       setProblem(errorText(failure));
     }
@@ -136,7 +188,7 @@ function Viewer({ bar, id, changed, onBack }: { bar: HTMLElement | null; id: str
       slot={bar}
       crumbs={[{ label: "Artifacts", onSelect: onBack }, { label: artifact?.title ?? "Artifact" }]}
       views={{ value: view, options: VIEWS, onChange: setView }}
-      menu={artifact ? [{ label: artifact.archived ? "Restore" : "Archive", icon: artifact.archived ? ArchiveRestore : Archive, onSelect: () => void act(() => artifactsClient.archive(id, !artifact.archived)) }] : []}
+      menu={artifact ? [{ label: artifact.archived ? "Restore" : "Archive", icon: artifact.archived ? ArchiveRestore : Archive, onSelect: () => void act(() => artifactsClient.archive(id, !artifact.archived)) }, { label: "Delete", icon: Trash2, onSelect: () => void remove(artifact) }] : []}
     />
     {artifact && artifact.shown !== artifact.version ? <p role="status" className="border-b border-border px-3 py-1 text-xs text-muted-foreground">Looking at v{artifact.shown}</p> : null}
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}

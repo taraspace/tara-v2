@@ -25,8 +25,6 @@ body.tara-dashboard-shell {
   --orbit-artifacts-to: #4338B8;
   --orbit-bag-from: #C0653A;
   --orbit-bag-to: #8A3B22;
-  --orbit-linux-from: #3A3F47;
-  --orbit-linux-to: #15171B;
   --orbit-settings-from: #7A8290;
   --orbit-settings-to: #464D59;
   --orbit-spaces-from: #3B8BD0;
@@ -53,8 +51,6 @@ body.tara-dashboard-shell {
   --orbit-interpreter-to: #613C11;
   --orbit-lsi-from: #2C7E70;
   --orbit-lsi-to: #114B43;
-  --orbit-arcade-from: #E05672;
-  --orbit-arcade-to: #97274A;
   --orbit-local-ai-from: #2E9E75;
   --orbit-local-ai-to: #0E5B43;
   --orbit-projects-from: #8659D8;
@@ -111,7 +107,6 @@ body.tara-dashboard-shell {
 .orbit-icon-artifacts { --orbit-tint: var(--orbit-artifacts-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-artifacts-from), var(--orbit-artifacts-to)); }
 .orbit-icon-spaces { --orbit-tint: var(--orbit-spaces-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-spaces-from), var(--orbit-spaces-to)); }
 .orbit-icon-bag { --orbit-tint: var(--orbit-bag-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-bag-from), var(--orbit-bag-to)); }
-.orbit-icon-linux { --orbit-tint: var(--orbit-linux-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-linux-from), var(--orbit-linux-to)); }
 .orbit-icon-settings { --orbit-tint: var(--orbit-settings-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-settings-from), var(--orbit-settings-to)); }
 .orbit-icon-messages { --orbit-tint: var(--orbit-messages-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-messages-from), var(--orbit-messages-to)); }
 .orbit-icon-team-people { --orbit-tint: var(--orbit-messages-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-messages-from), var(--orbit-messages-to)); }
@@ -126,7 +121,6 @@ body.tara-dashboard-shell {
 .orbit-icon-argus { --orbit-tint: var(--orbit-argus-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-argus-from), var(--orbit-argus-to)); }
 .orbit-icon-interpreter { --orbit-tint: var(--orbit-interpreter-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-interpreter-from), var(--orbit-interpreter-to)); }
 .orbit-icon-lsi { --orbit-tint: var(--orbit-lsi-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-lsi-from), var(--orbit-lsi-to)); }
-.orbit-icon-arcade { --orbit-tint: var(--orbit-arcade-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-arcade-from), var(--orbit-arcade-to)); }
 .orbit-icon-local-ai { --orbit-tint: var(--orbit-local-ai-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-local-ai-from), var(--orbit-local-ai-to)); }
 .orbit-icon-projects { --orbit-tint: var(--orbit-projects-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-projects-from), var(--orbit-projects-to)); }
 .orbit-icon-brain { --orbit-tint: var(--orbit-brain-from); --orbit-gradient: linear-gradient(160deg, var(--orbit-brain-from), var(--orbit-brain-to)); }
