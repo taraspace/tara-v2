@@ -184,7 +184,12 @@ async fn a_signed_in_person_falls_back_to_a_working_provider_and_pays_from_their
 async fn an_api_key_spends_only_paid_credit_and_stops_when_revoked() {
     let Some(s) = setup().await else { return };
     let (user, _, token) = sign_in(&s.db).await;
-    // The first signed-in request creates the account a key hangs on.
+    // Their account is already there, so signing in brings no welcome gift: they start with no credit.
+    sqlx::query("INSERT INTO core.account (id) VALUES ($1)")
+        .bind(user)
+        .execute(&s.db)
+        .await
+        .unwrap();
     assert_eq!(ask(&s.app, &token, "nope", false).await.0, StatusCode::NOT_FOUND);
     let key = add_key(&s.auth, user, "ci", "gateway").await.unwrap();
 

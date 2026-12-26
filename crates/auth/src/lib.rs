@@ -400,14 +400,26 @@ impl Auth {
         match row.get::<Option<bool>, _>("active") {
             Some(true) => {}
             Some(false) => return Err(Error(StatusCode::FORBIDDEN, "This account is turned off".into())),
-            None => {
-                sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
-                    .bind(user)
-                    .execute(&self.db)
-                    .await?;
-            }
+            None => self.ensure_account(user).await?,
         }
         Ok(user)
+    }
+
+    /// Gives a brand-new person their account in the core and the one-time welcome gift, together or not at all.
+    /// An account that already exists is left untouched, so nobody who joined earlier gets the gift.
+    async fn ensure_account(&self, user: Uuid) -> Result<()> {
+        let mut tx = self.db.begin().await?;
+        let created = sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(user)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 1;
+        if created {
+            tara_wallet::grant_signup_in(&mut tx, user).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// The token must verify and its session must still exist, so signing out takes effect at once.
@@ -429,10 +441,7 @@ impl Auth {
             Some(_) => return Err(Error(StatusCode::FORBIDDEN, "This account is turned off".into())),
             // First request from a new person: give them an account in the core.
             None => {
-                sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
-                    .bind(user)
-                    .execute(&self.db)
-                    .await?;
+                self.ensure_account(user).await?;
                 "member".into()
             }
         };
