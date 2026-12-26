@@ -23,6 +23,11 @@ describe("the forest look", () => {
         for (const patch of PATCHES[id]) {
           const pane = over(wood[page], glass, patch);
           for (const ground of [pane, over(sun.colour, sun.amount, pane)]) for (const text of texts) expect(contrast(wood[text], ground)).toBeGreaterThanOrEqual(4.5);
+          // Orbit's bar: its own glass over the pane, with the light pooled on it.
+          const glow = css.match(new RegExp(`data-scene="${id}"\\] \\{ --wood-glow: (\\d+) (\\d+) (\\d+)`))!.slice(1).map(Number);
+          const pool = Number(block.match(/--scene-pool: ([\d.]+)/)![1]);
+          const bar = over(wood[theme === "dark" ? "glass" : "page"], 0.86, pane);
+          for (const ground of [bar, over(glow, pool, bar)]) for (const text of texts.slice(0, 2)) expect(contrast(wood[text], ground)).toBeGreaterThanOrEqual(4.5);
         }
       });
     }
