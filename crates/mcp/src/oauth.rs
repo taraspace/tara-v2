@@ -5,9 +5,9 @@
 //! rules as the server itself (`safe.rs`): https, a public name, a pinned connection, no redirects.
 use std::time::Duration;
 
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use base64::Engine;
-use reqwest::{Client, Url, redirect::Policy};
+use reqwest::{Url, redirect::Policy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tara_db::{Error, Result};
@@ -29,6 +29,47 @@ pub struct Meta {
     pub registration: Option<String>,
     pub resource: String,
     pub scope: Option<String>,
+    /// How Tara proves who it is at the token endpoint: `none` (a public client) or `client_secret_post`.
+    pub method: &'static str,
+    /// The server reads a client's description from its id, an https address (client ID metadata documents).
+    pub cimd: bool,
+}
+
+/// Tara as an authorization server knows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Client {
+    pub id: String,
+    pub secret: Option<String>,
+    /// When the secret stops working, in seconds since 1970; 0 for never.
+    pub expires_at: i64,
+}
+
+const BROWSER: &str = "tara_sign_in";
+
+/// The browser that starts a sign-in must be the one that finishes it. Without this, anyone could send a member their
+/// own sign-in link and have the member's access saved to the sender's account. Gives the hash to keep with the
+/// sign-in and the cookie to set; a cookie already there is kept, so sign-ins in two tabs both finish.
+pub fn remember(headers: &HeaderMap, web: &str) -> (String, HeaderValue) {
+    let value = cookie(headers).unwrap_or_else(random);
+    let secure = if web.starts_with("https://") { "; Secure" } else { "" };
+    let set = format!("{BROWSER}={value}; Path=/v1; Max-Age=600; HttpOnly; SameSite=Lax{secure}");
+    (challenge(&value), HeaderValue::from_str(&set).expect("hex and fixed text"))
+}
+
+/// The hash of this browser's cookie, to compare with the one kept when the sign-in started.
+pub fn browser(headers: &HeaderMap) -> Option<String> {
+    cookie(headers).map(|value| challenge(&value))
+}
+
+fn cookie(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|line| line.to_str().ok())
+        .flat_map(|line| line.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, value)| *name == BROWSER && value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|(_, value)| value.to_owned())
 }
 
 pub fn challenge(verifier: &str) -> String {
@@ -51,9 +92,12 @@ pub fn well_known(base: &Url, kind: &str) -> Vec<String> {
     out
 }
 
-async fn client(url: &Url, allow_local: bool) -> Result<Client> {
+async fn client(url: &Url, allow_local: bool) -> Result<reqwest::Client> {
     let addr = safe::resolve(url, allow_local).await?;
-    let mut builder = Client::builder().redirect(Policy::none()).timeout(Duration::from_secs(20)).user_agent("Tara");
+    let mut builder = reqwest::Client::builder()
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(20))
+        .user_agent("Tara");
     if let Some(host) = url.host_str() {
         builder = builder.resolve(host, addr);
     }
@@ -107,11 +151,7 @@ pub async fn discover(mcp_url: &Url, allow_local: bool) -> Result<Meta> {
         .and_then(|d| d["resource"].as_str())
         .unwrap_or(mcp_url.as_str())
         .to_owned();
-    let scope = resource_doc
-        .as_ref()
-        .and_then(|d| d["scopes_supported"].as_array())
-        .map(|s| s.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
-        .filter(|s| !s.is_empty());
+    let mut scopes: Vec<String> = resource_doc.as_ref().map(|d| words(&d["scopes_supported"])).unwrap_or_default();
     let mut meta = None;
     let mut candidates = well_known(&issuer, "oauth-authorization-server");
     candidates.extend(well_known(&issuer, "openid-configuration"));
@@ -123,6 +163,12 @@ pub async fn discover(mcp_url: &Url, allow_local: bool) -> Result<Meta> {
         }
     }
     let meta = meta.ok_or_else(|| upstream("That server does not say where to sign in (no OAuth metadata)"))?;
+    // Without this scope some servers give no refresh token, and the sign-in ends within the hour.
+    if !scopes.is_empty() && !scopes.iter().any(|s| s == "offline_access") && words(&meta["scopes_supported"]).iter().any(|s| s == "offline_access") {
+        scopes.push("offline_access".into());
+    }
+    let methods = words(&meta["token_endpoint_auth_methods_supported"]);
+    let public = methods.is_empty() || methods.iter().any(|m| m == "none");
     let endpoint = |key: &str| -> Result<Option<String>> {
         match meta[key].as_str() {
             None => Ok(None),
@@ -136,12 +182,20 @@ pub async fn discover(mcp_url: &Url, allow_local: bool) -> Result<Meta> {
         token: endpoint("token_endpoint")?.ok_or_else(|| upstream("No token endpoint"))?,
         registration: endpoint("registration_endpoint")?,
         resource,
-        scope,
+        scope: (!scopes.is_empty()).then(|| scopes.join(" ")),
+        method: if public { "none" } else { "client_secret_post" },
+        cimd: public && meta["client_id_metadata_document_supported"] == true,
     })
 }
 
-/// Tara's client id at that server (RFC 7591), asked for once per sign-in.
-pub async fn register(endpoint: &str, redirect: &str, allow_local: bool) -> Result<(String, Option<String>)> {
+fn words(list: &Value) -> Vec<String> {
+    list.as_array()
+        .map(|all| all.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Makes Tara a client at that server (RFC 7591), with the `method` it takes at its token endpoint.
+pub async fn register(endpoint: &str, redirect: &str, method: &str, allow_local: bool) -> Result<Client> {
     let url = safe::parse(endpoint, allow_local)?;
     let response = client(&url, allow_local)
         .await?
@@ -151,7 +205,7 @@ pub async fn register(endpoint: &str, redirect: &str, allow_local: bool) -> Resu
             "redirect_uris": [redirect],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
+            "token_endpoint_auth_method": method,
         }))
         .send()
         .await
@@ -159,7 +213,11 @@ pub async fn register(endpoint: &str, redirect: &str, allow_local: bool) -> Resu
     let status = response.status();
     let body = body_json(response).await.unwrap_or(Value::Null);
     match body["client_id"].as_str().filter(|_| status.is_success()) {
-        Some(id) => Ok((id.to_owned(), body["client_secret"].as_str().map(str::to_owned))),
+        Some(id) => Ok(Client {
+            id: id.to_owned(),
+            secret: body["client_secret"].as_str().map(str::to_owned),
+            expires_at: body["client_secret_expires_at"].as_i64().unwrap_or(0),
+        }),
         None => {
             let why = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("refused");
             Err(upstream(format!(
@@ -194,36 +252,76 @@ pub struct Tokens {
     pub refresh: Option<String>,
     /// Seconds since 1970; 0 when the server did not say.
     pub expires_at: i64,
+    pub scope: Option<String>,
 }
 
-pub async fn token_call(endpoint: &str, form: &[(&str, &str)], allow_local: bool) -> Result<Tokens> {
-    let url = safe::parse(endpoint, allow_local)?;
+/// Why a token call gave nothing, by what to do about it.
+#[derive(Debug)]
+pub enum TokenError {
+    /// The server cannot be reached or is in trouble: the sign-in may still be good, so try again later.
+    Later(String),
+    /// The server does not know Tara any more: register again, then sign in again.
+    UnknownClient(String),
+    /// The code or refresh token is no good: only signing in again helps.
+    Refused(String),
+}
+
+impl From<TokenError> for Error {
+    fn from(error: TokenError) -> Self {
+        match error {
+            TokenError::Later(why) => upstream(why),
+            TokenError::UnknownClient(why) | TokenError::Refused(why) => upstream(format!("The server refused the sign-in: {why}")),
+        }
+    }
+}
+
+pub async fn token_call(endpoint: &str, form: &[(&str, &str)], allow_local: bool) -> std::result::Result<Tokens, TokenError> {
+    let later = |error: Error| TokenError::Later(error.1);
+    let url = safe::parse(endpoint, allow_local).map_err(later)?;
     let response = client(&url, allow_local)
-        .await?
+        .await
+        .map_err(later)?
         .post(url)
         .header("accept", "application/json")
         .form(form)
         .send()
         .await
-        .map_err(|_| upstream("The sign-in server could not be reached"))?;
+        .map_err(|_| TokenError::Later("The sign-in server could not be reached".into()))?;
     let status = response.status();
+    if status.is_server_error() || status == 429 {
+        return Err(TokenError::Later(format!("The sign-in server answered {status}")));
+    }
     let body = body_json(response).await.unwrap_or(Value::Null);
-    let Some(access) = body["access_token"].as_str().filter(|_| status.is_success()) else {
-        let why = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("refused");
-        return Err(upstream(format!(
-            "The server refused the sign-in: {}",
-            why.chars().take(200).collect::<String>()
-        )));
+    // GitHub answers 200 with an `error` in the body.
+    let Some(access) = body["access_token"].as_str().filter(|token| status.is_success() && !token.is_empty()) else {
+        let code = body["error"].as_str().unwrap_or_default();
+        let why: String = body["error_description"]
+            .as_str()
+            .unwrap_or(if code.is_empty() { "refused" } else { code })
+            .chars()
+            .take(200)
+            .collect();
+        return Err(match code {
+            "invalid_client" | "unauthorized_client" | "incorrect_client_credentials" => TokenError::UnknownClient(why),
+            // An answer that is not OAuth's (a proxy's page) says nothing about the sign-in.
+            "" if status != 400 && status != 401 => TokenError::Later(format!("The sign-in server answered {status}")),
+            "temporarily_unavailable" | "server_error" | "slow_down" => TokenError::Later(why),
+            _ => TokenError::Refused(why),
+        });
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
     Ok(Tokens {
         access: access.to_owned(),
-        refresh: body["refresh_token"].as_str().map(str::to_owned),
-        expires_at: body["expires_in"].as_i64().map(|s| now + s).unwrap_or(0),
+        refresh: body["refresh_token"].as_str().filter(|token| !token.is_empty()).map(str::to_owned),
+        expires_at: body["expires_in"].as_i64().map(|s| now() + s).unwrap_or(0),
+        scope: body["scope"].as_str().map(str::to_owned),
     })
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -260,6 +358,8 @@ mod tests {
             registration: None,
             resource: "https://mcp.example.com/mcp".into(),
             scope: Some("a b".into()),
+            method: "none",
+            cimd: false,
         };
         let url = authorize_url(&meta, "cid", "https://tara.test/cb", "st", "ver").unwrap();
         for part in [
@@ -273,5 +373,22 @@ mod tests {
             assert!(url.contains(part), "{url} lacks {part}");
         }
         assert!(url.contains(&format!("code_challenge={}", challenge("ver"))));
+    }
+
+    #[test]
+    fn a_browser_is_known_by_its_own_cookie_only() {
+        let (hash, set) = remember(&HeaderMap::new(), "https://tara.test");
+        let set = set.to_str().unwrap();
+        for part in ["HttpOnly", "SameSite=Lax", "Secure", "Max-Age=600"] {
+            assert!(set.contains(part), "{set} lacks {part}");
+        }
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, format!("a=b; {}", set.split(';').next().unwrap()).parse().unwrap());
+        assert_eq!(browser(&headers), Some(hash.clone()));
+        // A second sign-in in the same browser keeps the first one's cookie.
+        assert_eq!(remember(&headers, "http://localhost:3000").0, hash);
+        assert_eq!(browser(&HeaderMap::new()), None);
+        headers.insert(header::COOKIE, "tara_sign_in=short".parse().unwrap());
+        assert_eq!(browser(&headers), None);
     }
 }

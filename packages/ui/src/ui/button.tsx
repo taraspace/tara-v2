@@ -11,7 +11,7 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/80",
         accent: "bg-accent text-accent-foreground hover:bg-accent/90",
-        send: "relative isolate rounded-full bg-transparent text-foreground before:absolute before:inset-1.5 before:-z-10 before:rounded-full before:bg-muted hover:before:bg-secondary disabled:text-muted-foreground",
+        send: "relative isolate rounded-pill bg-transparent text-foreground before:absolute before:inset-1.5 before:-z-10 before:rounded-pill before:bg-muted hover:before:bg-secondary disabled:text-muted-foreground",
         outline:
           "border-border bg-background text-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:

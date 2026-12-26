@@ -17,7 +17,6 @@ import {
   BORDER_OPTIONS,
   BUDDY_NAME_MAX,
   EXOTIC_PALETTES,
-  COMPOSER_SHAPES,
   COMPOSER_SIZES,
   COMPOSER_STYLES,
   LAYOUT_OPTIONS,
@@ -132,7 +131,7 @@ export function AppearanceSection() {
     </fieldset>
     <fieldset className={fieldset}>
       <legend className={legend}>Corners</legend>
-      <p className={hint}>How round buttons, cards and bubbles are.</p>
+      <p className={hint}>How round everything is: buttons, cards, the message box, apps and profile pictures.</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {RADIUS_OPTIONS.map((option) => <label key={option.id} className={`flex cursor-pointer items-center gap-2.5 rounded-lg border border-border px-3 py-2.5 ${picked}`}>
           <input type="radio" name="settings-radius" value={option.id} checked={appearance.radius === option.id} onChange={() => void choose("radius", option.id satisfies RadiusId)} className="sr-only" />
@@ -191,7 +190,7 @@ export function AppearanceSection() {
     </fieldset>
     <fieldset className="space-y-2.5">
       <legend className="pb-1 text-sm font-medium">Message box</legend>
-      {([["Style", "composerStyle", COMPOSER_STYLES], ["Corners", "composerShape", COMPOSER_SHAPES], ["Size", "composerSize", COMPOSER_SIZES]] as const).map(([title, key, options]) => <div key={key} className="space-y-1.5">
+      {([["Style", "composerStyle", COMPOSER_STYLES], ["Size", "composerSize", COMPOSER_SIZES]] as const).map(([title, key, options]) => <div key={key} className="space-y-1.5">
         <p className="text-[13px] font-medium">{title}</p>
         <div className="grid grid-cols-3 gap-2">
           {options.map((option) => <label key={option.id} className={`flex cursor-pointer items-center justify-center rounded-lg border border-border px-3 py-2.5 ${picked}`}>
@@ -231,7 +230,7 @@ function AccentSwatch({ label, selected, onSelect, swatch }: { label: string; se
     aria-label={`${label} accent`}
     title={`${label} accent`}
     onClick={onSelect}
-    className="flex size-11 cursor-pointer items-center justify-center rounded-full border border-border transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring aria-checked:border-2 aria-checked:border-ring"
+    className="flex size-11 cursor-pointer items-center justify-center rounded-pill border border-border transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-ring aria-checked:border-2 aria-checked:border-ring"
     style={{ background: swatch }}
   >
     {selected ? <Check className="size-4 text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.8)]" aria-hidden="true" /> : null}

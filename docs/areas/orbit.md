@@ -2,7 +2,7 @@
 
 **Orbit** is the panel beside the chat (`apps/web/components/panel/`, state in `stores/panel-store.ts`): open apps
 in a rail down its side on wide screens; on small ones a sheet from the bottom with a labelled bar under it (`PhoneBar`: Chat, Home, then the open apps; hidden while the keyboard is up) (nearly the whole height on
-home and All apps, the whole screen with an app open). On phones the way in is the labelled Apps button in the chat header, or the same icon in the message box
+home and All apps, the whole screen with an app open). On phones the way in is the labelled Apps button in the chat header, and on a tablet also the round button beside the message box
 (signed out too), which always opens Home (the first page; All apps is one tap further, by a wide "See all" button under three suggestions, with a way back). The sheet follows a finger pulled down (`lib/orbit/swipe-down.ts`): from its top strip anywhere, from Home and All apps also when scrolled to the top; inside an app the header always names the app, and the bar at the bottom goes back or switches. On screen the words are "Apps" and "All apps", because people did not know what Orbit was (2026-12-25); Orbit stays the name in code and these notes. Pictures, Paint, Notes, Unkernel Linux and Settings work signed out; Artifacts and Bag need an
 account. Open apps stay mounted. Home is a Dock of the apps a person keeps (right-click or the pin to change it), an All apps tile that shows every app by group, and search on `/`, in a field that stays at the top while the apps scroll. All apps has A to Z down its right side (`letter-rail.tsx`): slide along it to show only the apps under a letter. Icons are black and white (`plain`) unless the person picks another style. A new app is one entry in `lib/orbit/apps.ts` (with its group) and one component. Where Orbit is
 going is in `docs/orbit.md`.
@@ -22,9 +22,10 @@ icons and flags, animated press moves and sounds; the prebuilt bundle and its li
 - Every app follows "Screens on every size" in `docs/orbit.md`: its header is an `AppBar` (path, views, a few
   buttons, ⋯), Orbit adds closing to ⋯ on small screens, layout follows the panel's size (container queries), and
   touch targets are at least 40px.
-- Settings changes Orbit only, never the rest of Tara: wallpaper and its dimming, accent colour, icon style, shape and size, text size, app names, spacing, rail size, and the apps kept in the Dock
-  (`lib/orbit/prefs.ts`). It is saved in the browser. Online wallpapers come from Openverse, asked by the browser itself
-  (no key; `lib/orbit/openverse.ts`), and keep their credit line wherever they show. Gap: it does not follow an account
+- Settings changes Orbit only, never the rest of Tara: icon style, shape and size, text size, app names, spacing, rail size, and the apps kept in the Dock
+  (`lib/orbit/prefs.ts`). It is saved in the browser. **Orbit has no colours, backdrop,
+  wallpaper, transparency or corners of its own** (removed 2026-12-27: they made it clash with the rest); Settings, Appearance
+  is the look of all of Tara. In Floating with glass, Orbit carries the chat's veil; in Flat one veil covers both. Gap: it does not follow an account
   to another device, and CLI and desktop have no such choices.
 - Unkernel Linux is a bare shell on a Linux kernel running in the browser (`unkernel`, pinned; `lib/orbit/linux.ts`):
   no network, no disk, nothing sent to a server. The kernel and BusyBox we ship are GPL-2.0. Gap: CLI and desktop have

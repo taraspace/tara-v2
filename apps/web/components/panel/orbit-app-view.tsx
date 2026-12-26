@@ -139,7 +139,7 @@ export const OrbitAppView = memo(function OrbitAppView({ app, shown, bar, onText
         : app === "lsi" ? <LsiApp bar={bar} onText={onText} />
         : app === "inswarmgen" ? <HostedAppFrame app={app} bar={bar} onText={onText} />
         : app === "linux" ? (shown ? <LinuxApp /> : null)
-        : app === "connectors" ? <ConnectorsApp />
+        : app === "connectors" ? <ConnectorsApp bar={bar} />
         : app === "models" ? <ModelsApp bar={bar} />
         : app === "code" ? <CodeApp onText={onText} />
         : app === "editor" ? <EditorApp onText={onText} />

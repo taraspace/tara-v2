@@ -87,7 +87,7 @@ function Projects({ bar, onText }: Props) {
       <Input aria-label="Search projects" placeholder="Search projects" maxLength={200} value={query} onChange={(change) => setQuery(change.target.value)} />
       {tags.length ? <div className="flex flex-wrap gap-1.5">{tags.map((name) => <button key={name} type="button" aria-pressed={tag === name}
         onClick={() => setTag(tag === name ? "" : name)}
-        className={cn("min-h-8 rounded-full border border-border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring", tag === name ? "bg-accent text-accent-foreground" : "hover:bg-muted")}>{name}</button>)}</div> : null}
+        className={cn("min-h-8 rounded-pill border border-border px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring", tag === name ? "bg-accent text-accent-foreground" : "hover:bg-muted")}>{name}</button>)}</div> : null}
       {problem || loadProblem ? <p role="alert" className="text-sm text-destructive">{problem ?? loadProblem}</p> : null}
       {!projects ? (loadProblem ? null : <p className="text-sm text-muted-foreground">Loading…</p>)
         : projects.length === 0 ? <p className="text-sm text-muted-foreground">{query || tag ? "Nothing matches." : view === "mine" ? "You have not listed a project. Press List one and paste a link." : "No projects yet. Be the first: press List one."}</p>
@@ -102,11 +102,11 @@ function Card({ entry, busy, act }: { entry: Project; busy: boolean; act: (work:
   return <article className="space-y-1.5 rounded-xl border border-border p-3">
     <div className="flex items-start justify-between gap-2">
       <h3 className="min-w-0 text-sm font-medium break-words">{entry.featured ? <Star className="mr-1 inline size-3.5 text-amber-500" aria-label="Featured" /> : null}{entry.title}</h3>
-      {entry.status !== "live" ? <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{entry.status === "hidden" ? "Hidden by reports" : "Archived"}</span> : null}
+      {entry.status !== "live" ? <span className="shrink-0 rounded-pill bg-muted px-2 py-0.5 text-xs text-muted-foreground">{entry.status === "hidden" ? "Hidden by reports" : "Archived"}</span> : null}
     </div>
     <p className="text-xs break-words text-muted-foreground">{entry.summary}</p>
     <p className="text-xs text-muted-foreground">{entry.host} · by {entry.by}</p>
-    {entry.tags.length ? <p className="flex flex-wrap gap-1">{entry.tags.map((name) => <span key={name} className="rounded-full bg-muted px-2 py-0.5 text-xs">{name}</span>)}</p> : null}
+    {entry.tags.length ? <p className="flex flex-wrap gap-1">{entry.tags.map((name) => <span key={name} className="rounded-pill bg-muted px-2 py-0.5 text-xs">{name}</span>)}</p> : null}
     <div className="flex flex-wrap items-center gap-2 pt-1">
       {href ? <Button size="sm" variant="outline" className="min-h-10" nativeButton={false} render={<a href={href} target="_blank" rel="noopener noreferrer nofollow" />}>Open<ExternalLink aria-hidden="true" /></Button> : null}
       {entry.mine ? (entry.status === "hidden" ? null

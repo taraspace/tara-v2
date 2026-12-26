@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { accentVariables, appearanceBootScript, BUDDY_NAME_MAX, buddyOf, DEFAULT_APPEARANCE, EXOTIC_PALETTES, foregroundFor, freshLook, PALETTE_OPTIONS, parseAppearance } from "@/lib/appearance";
 import { ACTS } from "@/components/chat/look-buddy";
-import { BUDDIES, LOOKS, newSeed, oneLook, SHAPE, validLook } from "@/lib/one-look";
+import { BUDDIES, FAMILY, LOOKS, newSeed, oneLook, SHAPE, validLook } from "@/lib/one-look";
 
 type Rgb = number[];
 const rgb = (value: string): Rgb => [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16) / 255);
@@ -51,6 +51,21 @@ test("text and buttons keep their contrast on every look, in every palette, ligh
   // WCAG AA for anything read. The accent is held to it too: it colours words as well as buttons.
   for (const [what, value] of Object.entries(worst)) expect([what, value >= 4.5]).toEqual([what, true]);
 }, 30_000);
+
+test("a look is one family of colours, so the sidebar, the chat and Orbit match", () => {
+  const hue = (value: string) => {
+    const [r, g, b] = rgb(value).map(linear);
+    const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+    return Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) * 180 / Math.PI;
+  };
+  let widest = 0;
+  for (let i = 0; i < 2000; i++) for (const theme of ["light", "dark"] as const) {
+    const all = oneLook(Math.floor((i / 2000) * LOOKS)).colours.map((colour) => hue(colour[theme]));
+    for (const a of all) for (const b of all) widest = Math.max(widest, Math.abs(((a - b + 540) % 360) - 180));
+  }
+  // Twice FAMILY, and a few degrees for rounding to #rrggbb.
+  expect(widest).toBeLessThan(2 * FAMILY + 6);
+});
 
 test("the same number is always the same look, and presses do not repeat", () => {
   expect(oneLook(12345)).toEqual(oneLook(12345));

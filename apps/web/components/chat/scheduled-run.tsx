@@ -13,7 +13,7 @@ export function ScheduledRunCard({ run, at, showTime = false }: { run: Scheduled
       <span>{run.fellow}</span>
       <span aria-hidden="true">·</span>
       <span>Run {run.run}</span>
-      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">AI</span>
+      <span className="rounded-pill bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">AI</span>
       {time ? <span className="ml-auto tabular-nums">{time}</span> : null}
     </div>
     <p className="whitespace-pre-wrap break-words text-sm text-foreground">{run.task}</p>

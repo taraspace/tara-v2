@@ -35,7 +35,7 @@ function StarRow({ value, size = 14, label }: { value: number; size?: number; la
 
 /** A round badge with the first letter of a name. */
 function Initial({ name, className = "" }: { name: string; className?: string }) {
-  return <span aria-hidden="true" className={`grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 text-xs font-semibold text-accent uppercase ${className}`}>{name.trim().charAt(0) || "?"}</span>;
+  return <span aria-hidden="true" className={`grid size-8 shrink-0 place-items-center rounded-pill bg-accent/15 text-xs font-semibold text-accent uppercase ${className}`}>{name.trim().charAt(0) || "?"}</span>;
 }
 
 const RECOMMENDS: Record<string, string> = { recommend: "Recommends", neutral: "Neutral", not_recommend: "Doesn't recommend" };
@@ -113,12 +113,12 @@ function List({ item, bar, onForm }: { item: string | null; bar: HTMLElement | n
         </div>
         <form onSubmit={search} className="relative">
           <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label="Search reviews" placeholder="Search reviews" maxLength={200} className="h-10 rounded-full pl-9" value={typed} onChange={(change) => setTyped(change.target.value)} />
+          <Input aria-label="Search reviews" placeholder="Search reviews" maxLength={200} className="h-10 rounded-pill pl-9" value={typed} onChange={(change) => setTyped(change.target.value)} />
         </form>
         <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1" role="radiogroup" aria-label="Kind">
           {([["", "All"], ...KINDS.map((name) => [name, name])] as [Kind | "", string][]).map(([value, label]) => (
             <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}
-              className={`h-8 shrink-0 rounded-full border px-3 text-xs font-medium capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring ${kind === value ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>{label}</button>
+              className={`h-8 shrink-0 rounded-pill border px-3 text-xs font-medium capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring ${kind === value ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-muted-foreground hover:text-foreground"}`}>{label}</button>
           ))}
         </div>
       </div> : <div className="flex items-center gap-1">
@@ -152,7 +152,7 @@ function List({ item, bar, onForm }: { item: string | null; bar: HTMLElement | n
         {entity.website ? <a className="inline-flex items-center gap-1 text-xs break-all text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={entity.website} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" className="size-3" />{entity.website.replace(/^https?:\/\//, "")}</a> : null}
         {related?.length ? <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs text-muted-foreground">Related</span>
-          {related.map((peer) => <button key={peer.id} type="button" className="rounded-full border border-border bg-background px-2.5 py-0.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setItem(peer.slug)}>{peer.name}</button>)}
+          {related.map((peer) => <button key={peer.id} type="button" className="rounded-pill border border-border bg-background px-2.5 py-0.5 text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setItem(peer.slug)}>{peer.name}</button>)}
         </div> : null}
         <div className="flex gap-1">
           <Button type="button" size="xs" variant="ghost" onClick={() => setEditing((open) => !open)}>{editing ? "Close" : "Edit page info"}</Button>
@@ -200,7 +200,7 @@ function Card({ review, onItem, onEdit, onDone, compact }: { review: Review; onI
         <p className="truncate text-sm font-medium">{review.author.name}</p>
         <p className="truncate text-xs text-muted-foreground">{when}{review.edited ? " · edited" : ""}{!compact && review.experienceDate ? ` · visited ${review.experienceDate}` : ""}</p>
       </div>
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"><Star aria-hidden="true" className="size-3 fill-current" />{review.stars}.0</span>
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-pill bg-accent/15 px-2 py-0.5 text-xs font-semibold text-accent tabular-nums"><Star aria-hidden="true" className="size-3 fill-current" />{review.stars}.0</span>
     </div>
     {onItem && review.status === "live"
       ? <button type="button" onClick={onItem} className="block max-w-full truncate rounded text-left text-xs font-medium text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">{place}</button>
@@ -214,9 +214,9 @@ function Card({ review, onItem, onEdit, onDone, compact }: { review: Review; onI
     <p className={`break-words whitespace-pre-wrap text-foreground/90${compact ? " line-clamp-3" : ""}`}>{review.body}</p>
     {!compact && <>
       {review.recommendation || review.price || review.context.relationship ? <div className="flex flex-wrap gap-1.5">
-        {review.recommendation ? <span className="rounded-full border border-border px-2 py-0.5 text-xs">{RECOMMENDS[review.recommendation] ?? review.recommendation}</span> : null}
-        {review.price ? <span className="rounded-full border border-border px-2 py-0.5 text-xs">Paid {review.price.amount} {review.price.currency}</span> : null}
-        {review.context.relationship ? <span className="rounded-full border border-border px-2 py-0.5 text-xs capitalize">{review.context.relationship}</span> : null}
+        {review.recommendation ? <span className="rounded-pill border border-border px-2 py-0.5 text-xs">{RECOMMENDS[review.recommendation] ?? review.recommendation}</span> : null}
+        {review.price ? <span className="rounded-pill border border-border px-2 py-0.5 text-xs">Paid {review.price.amount} {review.price.currency}</span> : null}
+        {review.context.relationship ? <span className="rounded-pill border border-border px-2 py-0.5 text-xs capitalize">{review.context.relationship}</span> : null}
       </div> : null}
       {review.pros.length || review.cons.length ? <div className="grid gap-2 @sm:grid-cols-2">
         {review.pros.length ? <ul className="space-y-0.5 rounded-xl bg-muted/50 p-2.5 text-xs">

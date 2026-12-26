@@ -44,6 +44,9 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* Pills, round buttons and avatars. They follow the person's corners too: square at 0, 0.5rem at 0.375rem, and fully
+     round from 0.5rem (the normal look) up. rounded-full is only for what must be a circle: dots, sliders, progress. */
+  --radius-pill: clamp(0px, calc((var(--radius) - 0.375rem) * 5000 + 0.5rem), 9999px);
   --color-highlight-bg: var(--highlight-bg);
   --color-highlight-fg: var(--highlight-fg);
 }

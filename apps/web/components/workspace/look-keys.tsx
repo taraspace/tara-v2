@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { Buddy } from "@/components/chat/look-buddy";
-import { buddyOf, freshLook, getAppearanceSnapshot, setStoredAppearance, type Appearance } from "@/lib/appearance";
+import { buddyOf, freshLook, getAppearanceSnapshot, refreshLook, setStoredAppearance, type Appearance } from "@/lib/appearance";
 import { oneLook, type OneLook } from "@/lib/one-look";
 
 /** The looks before this one, for the way back. Only while the page is open. */
@@ -37,6 +37,7 @@ export function changeLook(next: Appearance, remember = true) {
 /** Alt+B: a look nobody has seen. Alt+Shift+B: the one before. Its name shows for a moment. */
 export function LookKeys() {
   const shown = useShown((state) => state.shown);
+  useEffect(refreshLook, []);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.code !== "KeyB" || event.repeat) return;
@@ -55,8 +56,8 @@ export function LookKeys() {
   }, [shown]);
 
   return <div role="status" className="pointer-events-none fixed inset-x-0 bottom-20 z-[70] flex justify-center px-4">
-    {shown ? <p key={shown.key} className="flex items-center gap-3 rounded-full border border-border bg-popover py-2 pr-4 pl-2 text-sm text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-90 motion-safe:slide-in-from-bottom-2">
-      <span aria-hidden="true" className="grid size-8 shrink-0 place-items-end justify-center overflow-hidden rounded-full bg-muted">{shown.buddy ? <Buddy kind={shown.buddy.kind} className="w-7" /> : <span className="size-8 bg-accent" />}</span>
+    {shown ? <p key={shown.key} className="flex items-center gap-3 rounded-pill border border-border bg-popover py-2 pr-4 pl-2 text-sm text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-90 motion-safe:slide-in-from-bottom-2">
+      <span aria-hidden="true" className="grid size-8 shrink-0 place-items-end justify-center overflow-hidden rounded-pill bg-muted">{shown.buddy ? <Buddy kind={shown.buddy.kind} className="w-7" /> : <span className="size-8 bg-accent" />}</span>
       <span><span className="block font-medium">{shown.name}</span>{shown.buddy ? <span className="block text-xs text-muted-foreground">with {shown.buddy.name} the {shown.buddy.kind}</span> : null}</span>
       <kbd className="hidden font-sans text-xs text-muted-foreground sm:inline">Alt+B again · Alt+Shift+B back</kbd>
     </p> : null}

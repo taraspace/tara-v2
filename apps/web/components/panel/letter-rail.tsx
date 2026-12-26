@@ -62,7 +62,7 @@ export function LetterRail({ letters, value, onChange }: { letters: string[]; va
         tabIndex={letter === value || (value === null && index === 0) ? 0 : -1}
         // Pointers are handled above; this is Enter and Space.
         onClick={(event) => { if (event.detail === 0) onChange(letter === value ? null : letter); }}
-        className={`flex h-6 min-h-0 shrink items-center justify-center rounded-full text-[11px] leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${letter === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+        className={`flex h-6 min-h-0 shrink items-center justify-center rounded-pill text-[11px] leading-none font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${letter === value ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
       >{letter}</button>)}
       {bubble ? <span aria-hidden="true" style={{ top: bubble.y }} className="pointer-events-none absolute right-11 z-10 grid size-14 -translate-y-1/2 place-items-center rounded-2xl bg-accent text-2xl font-semibold text-accent-foreground shadow-lg">{bubble.letter}</span> : null}
     </div>

@@ -3,16 +3,13 @@ import { PanelLeft } from "lucide-react";
 import { TaraLogo } from "./tara-logo";
 
 /**
- * The Tara mark on the button that opens or closes the sidebar. It turns into the sidebar icon on hover or focus,
- * so people see it is a button; on touch screens, where nothing hovers, the icon sits beside the mark.
+ * The Tara mark on the button that opens or closes the sidebar. The sidebar icon always stands beside it: a logo alone
+ * does not look like a button, and people did not find it.
  * The button needs the `group/mark` class.
  */
 export function SidebarMark() {
-  return <span className="relative inline-flex items-center gap-1.5">
-    <span className="relative inline-flex size-6 items-center justify-center">
-      <TaraLogo showWordmark={false} markClassName="size-6 transition-opacity duration-150 pointer-fine:group-hover/mark:opacity-0 pointer-fine:group-focus-visible/mark:opacity-0" />
-      <PanelLeft aria-hidden="true" className="absolute size-[18px] text-foreground opacity-0 transition-opacity duration-150 pointer-coarse:hidden pointer-fine:group-hover/mark:opacity-100 pointer-fine:group-focus-visible/mark:opacity-100" />
-    </span>
-    <PanelLeft aria-hidden="true" className="hidden size-4 text-muted-foreground pointer-coarse:block" />
+  return <span className="inline-flex items-center gap-1.5">
+    <TaraLogo showWordmark={false} markClassName="size-6" />
+    <PanelLeft aria-hidden="true" className="size-[18px] text-muted-foreground transition-colors group-hover/mark:text-foreground group-focus-visible/mark:text-foreground" />
   </span>;
 }

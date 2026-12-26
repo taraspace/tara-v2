@@ -24,7 +24,7 @@ pub struct Tree {
 
 impl Connectors {
     /// One call to GitHub's API as the member. A refusal carries GitHub's own words, so the person can act on them.
-    async fn github_api(&self, token: &str, method: Method, path: &str, body: Option<Value>) -> Result<(StatusCode, Value)> {
+    async fn github_api(&self, account: Uuid, token: &str, method: Method, path: &str, body: Option<Value>) -> Result<(StatusCode, Value)> {
         let mut request = self
             .client
             .request(method, format!("https://api.github.com/{path}"))
@@ -36,6 +36,7 @@ impl Connectors {
         }
         let response = request.send().await.map_err(upstream)?;
         let status = response.status();
+        self.github_checked(account, token, status).await?;
         let body: Value = response.json().await.unwrap_or(Value::Null);
         Ok((status, body))
     }
@@ -49,12 +50,12 @@ impl Connectors {
     /// The repository's branches (up to 100) and its default one.
     pub async fn github_branches(&self, account: Uuid, repo: &str) -> Result<Value> {
         let token = self.github_token(account).await?;
-        let (status, info) = self.github_api(&token, Method::GET, &format!("repos/{repo}"), None).await?;
+        let (status, info) = self.github_api(account, &token, Method::GET, &format!("repos/{repo}"), None).await?;
         if !status.is_success() {
             return Err(Self::github_refused(status, &info, "open that repository"));
         }
         let (status, list) = self
-            .github_api(&token, Method::GET, &format!("repos/{repo}/branches?per_page=100"), None)
+            .github_api(account, &token, Method::GET, &format!("repos/{repo}/branches?per_page=100"), None)
             .await?;
         if !status.is_success() {
             return Err(Self::github_refused(status, &list, "list its branches"));
@@ -71,6 +72,7 @@ impl Connectors {
         let token = self.github_token(account).await?;
         let (status, head) = self
             .github_api(
+                account,
                 &token,
                 Method::GET,
                 &format!("repos/{repo}/git/ref/heads/{}", branch.split('/').map(urlencode).collect::<Vec<_>>().join("/")),
@@ -85,7 +87,7 @@ impl Connectors {
         }
         let commit = head["object"]["sha"].as_str().ok_or_else(|| upstream("GitHub sent no commit"))?.to_string();
         let (status, tree) = self
-            .github_api(&token, Method::GET, &format!("repos/{repo}/git/trees/{commit}?recursive=1"), None)
+            .github_api(account, &token, Method::GET, &format!("repos/{repo}/git/trees/{commit}?recursive=1"), None)
             .await?;
         if !status.is_success() {
             return Err(Self::github_refused(status, &tree, "list that branch's files"));
@@ -110,6 +112,7 @@ impl Connectors {
         let token = self.github_token(account).await?;
         let (status, body) = self
             .github_api(
+                account,
                 &token,
                 Method::POST,
                 &format!("repos/{repo}/git/refs"),
@@ -145,6 +148,7 @@ impl Connectors {
         for (path, content) in upserts {
             let (status, blob) = self
                 .github_api(
+                    account,
                     &token,
                     Method::POST,
                     &format!("repos/{repo}/git/blobs"),
@@ -160,13 +164,14 @@ impl Connectors {
             entries.push(json!({"path": path, "mode": "100644", "type": "blob", "sha": Value::Null}));
         }
         let (status, base) = self
-            .github_api(&token, Method::GET, &format!("repos/{repo}/git/commits/{}", tree.commit), None)
+            .github_api(account, &token, Method::GET, &format!("repos/{repo}/git/commits/{}", tree.commit), None)
             .await?;
         if !status.is_success() {
             return Err(Self::github_refused(status, &base, "read that branch"));
         }
         let (status, made) = self
             .github_api(
+                account,
                 &token,
                 Method::POST,
                 &format!("repos/{repo}/git/trees"),
@@ -178,6 +183,7 @@ impl Connectors {
         }
         let (status, commit) = self
             .github_api(
+                account,
                 &token,
                 Method::POST,
                 &format!("repos/{repo}/git/commits"),
@@ -190,6 +196,7 @@ impl Connectors {
         let ref_path = branch.split('/').map(urlencode).collect::<Vec<_>>().join("/");
         let (status, moved) = self
             .github_api(
+                account,
                 &token,
                 Method::PATCH,
                 &format!("repos/{repo}/git/refs/heads/{ref_path}"),
@@ -212,6 +219,7 @@ impl Connectors {
         let token = self.github_token(account).await?;
         let (status, made) = self
             .github_api(
+                account,
                 &token,
                 Method::POST,
                 &format!("repos/{repo}/pulls"),
@@ -225,6 +233,7 @@ impl Connectors {
             let owner = repo.split('/').next().unwrap_or_default();
             let (found, open) = self
                 .github_api(
+                    account,
                     &token,
                     Method::GET,
                     &format!("repos/{repo}/pulls?state=open&head={}%3A{}", urlencode(owner), urlencode(head)),

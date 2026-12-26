@@ -49,7 +49,7 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   arcade: { name: "RingOS Arcade", note: "Small games to play free, in your browser", icon: Gamepad2, needsAccount: false, group: "more" },
   "local-ai": { name: "On-device AI", note: "A small AI that runs on your own graphics card, private and free", icon: Cpu, needsAccount: false, group: "more" },
   noise: { name: "Noise classifier", note: "Hear what is around you, on this device", icon: AudioWaveform, needsAccount: false, group: "more" },
-  settings: { name: "Settings", note: "Wallpaper, icons and text size", icon: Settings, needsAccount: false, group: "tara" },
+  settings: { name: "Settings", note: "Icons, text size and layout", icon: Settings, needsAccount: false, group: "tara" },
   projects: { name: "Projects", note: "Things members made: try them, or list your own", icon: FolderKanban, needsAccount: true, group: "people" },
   skills: { name: "Skills", note: "Instructions from skills.sh and GitHub that Tara follows when a task fits", icon: Sparkles, needsAccount: true, group: "tara" },
   nexteditor: { name: "NextEditor courses", note: "Find a course or lesson to study, opened on nexteditor.dev", icon: GraduationCap, needsAccount: true, group: "more" },
@@ -70,7 +70,7 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   runners: { name: "Runners", note: "GitHub Actions runners", icon: GitBranch, needsAccount: true, group: "cloud" },
   email: { name: "Email", note: "Send and receive email from your domain", icon: AtSign, needsAccount: true, group: "cloud" },
   models: { name: "Models", note: "Playground: try models, prices and usage", icon: Bot, needsAccount: true, group: "tara" },
-  connectors: { name: "Connectors", note: "Let Tara use your GitHub and Vercel", icon: Cable, needsAccount: true, group: "tara" },
+  connectors: { name: "Connectors", note: "Let Tara use your GitHub, Notion, Linear and more", icon: Cable, needsAccount: true, group: "tara" },
   recs: { name: "Recommendations", note: "Similar items and picks for each user", icon: Sparkles, needsAccount: true, group: "tara" },
   distributor: { name: "Distributor", note: "Sell Tara credit, and redeem a voucher", icon: HandCoins, needsAccount: true, group: "more" },
   // Only in a team (`TEAM_APPS`).

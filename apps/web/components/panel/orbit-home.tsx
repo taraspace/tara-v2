@@ -45,11 +45,11 @@ function ForYou({ unseen, tabs, onLaunch, onText }: { guest: boolean; unseen: bo
   return <section aria-label="For you" className="space-y-2">
     <div className="flex items-baseline justify-between gap-3"><h3 className="text-base font-semibold text-foreground">For you</h3><span className="text-xs text-muted-foreground">Quick starts</span></div>
     <div className="flex flex-wrap gap-1.5">
-      {unseen ? <button type="button" onClick={() => onLaunch("artifacts")} className="rounded-full border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring">See what Tara made for you</button> : null}
-      {pickUp.map((app) => <button key={app} type="button" onClick={() => onLaunch(app)} className="rounded-full border border-border bg-card px-3 py-1.5 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Continue in {ORBIT_APPS[app].name}</button>)}
+      {unseen ? <button type="button" onClick={() => onLaunch("artifacts")} className="rounded-pill border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring">See what Tara made for you</button> : null}
+      {pickUp.map((app) => <button key={app} type="button" onClick={() => onLaunch(app)} className="rounded-pill border border-border bg-card px-3 py-1.5 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Continue in {ORBIT_APPS[app].name}</button>)}
     </div>
     <div className="flex flex-wrap gap-1.5">
-      {TRY_PROMPTS.map((prompt) => <button key={prompt} type="button" onClick={() => onText(prompt)} className="rounded-full border border-dashed border-border px-3 py-1.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">“{prompt}”</button>)}
+      {TRY_PROMPTS.map((prompt) => <button key={prompt} type="button" onClick={() => onText(prompt)} className="rounded-pill border border-dashed border-border px-3 py-1.5 text-xs text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">“{prompt}”</button>)}
     </div>
   </section>;
 }
@@ -116,12 +116,12 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
             else if (event.key === "ArrowUp") { event.preventDefault(); setPicked(Math.max(chosen - 1, 0)); }
             else if (event.key === "Escape") { setQuery(""); setPicked(0); }
           }}
-          className="h-12 rounded-full border-border/70 bg-card pr-4 pl-11 text-sm shadow-sm"
+          className="h-12 rounded-pill border-border/70 bg-card pr-4 pl-11 text-sm shadow-sm"
         />
       </form>
     </div>
     <ScrollArea className="flex-1"><div className="@container mx-auto w-full max-w-2xl space-y-6 p-4">
-    {unseen ? <button type="button" onClick={() => onLaunch("artifacts")} className="rounded-full border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring">See what Tara made for you</button> : null}
+    {unseen ? <button type="button" onClick={() => onLaunch("artifacts")} className="rounded-pill border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring">See what Tara made for you</button> : null}
 
     {text ? <>
       {found.length ? <ul role="listbox" aria-label="Apps" className="space-y-0.5">
@@ -140,7 +140,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
         })}
       </ul> : <p role="status" className="text-sm text-muted-foreground">No app matches “{text}”.</p>}
       <button type="button" onClick={ask} className="flex w-full items-center gap-3 rounded-xl border border-dashed border-border px-3 py-2.5 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><Sparkles className="size-4" aria-hidden="true" /></span>
+        <span className="grid size-8 shrink-0 place-items-center rounded-pill bg-muted text-muted-foreground"><Sparkles className="size-4" aria-hidden="true" /></span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm text-foreground">Ask Tara: “{text}”</span>
           <span className="block text-xs text-muted-foreground">Puts it in the message box</span>
@@ -155,7 +155,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
             return <button key={app} type="button" data-app={app} onClick={() => onLaunch(app)} className="group flex min-w-0 touch-manipulation flex-col items-center gap-2 rounded-xl py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <span className="relative motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:scale-105 motion-safe:group-active:scale-95">
                 <span className={`orbit-icon orbit-icon-${app} grid size-14 place-items-center`}><Icon className="size-6" strokeWidth={1.75} aria-hidden="true" /></span>
-                {locked(app) ? <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border border-border bg-card text-muted-foreground"><Lock className="size-3" aria-label="Needs an account" /></span> : null}
+                {locked(app) ? <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-pill border border-border bg-card text-muted-foreground"><Lock className="size-3" aria-label="Needs an account" /></span> : null}
               </span>
               <span className="max-w-full truncate text-xs text-foreground">{name}</span>
             </button>;
@@ -183,7 +183,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
       </section> : null}
       {team ? <p className="text-center text-xs leading-5 text-muted-foreground">Everyone in {team} shares these. Your own apps are in Personal.</p> : null}
 
-      {onShowAll ? <Button type="button" variant="accent" onClick={onShowAll} className="h-12 w-full gap-2 rounded-full text-sm">
+      {onShowAll ? <Button type="button" variant="accent" onClick={onShowAll} className="h-12 w-full gap-2 rounded-pill text-sm">
         <LayoutGrid className="size-4" aria-hidden="true" />See all {apps.length} apps
       </Button> : null}
     </>}
@@ -274,7 +274,7 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
           <span className={`orbit-icon orbit-icon-${app} grid size-15 place-items-center ${isLocked ? "opacity-50" : ""}`}>
             <Icon className="size-7" strokeWidth={1.75} aria-hidden="true" />
           </span>
-          {isLocked ? <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full border border-border bg-card text-muted-foreground"><Lock className="size-3" aria-hidden="true" /></span> : null}
+          {isLocked ? <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-pill border border-border bg-card text-muted-foreground"><Lock className="size-3" aria-hidden="true" /></span> : null}
           {fresh ? <span className="absolute -top-1 -right-1 size-3 rounded-full border-2 border-background bg-accent" /> : null}
         </span>
         {named ? <span className="max-w-full truncate text-xs text-foreground">{name}</span> : null}
@@ -285,7 +285,7 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
         aria-label={kept ? `Remove ${name} from the Dock` : `Keep ${name} in the Dock`}
         title={full ? `The Dock holds ${DOCK_MAX} apps` : kept ? "Remove from Dock" : "Keep in Dock"}
         onClick={() => togglePin(app)}
-        className={`absolute -top-1 right-1 grid size-7 place-items-center sm:size-6 rounded-full border border-border bg-card text-muted-foreground shadow-sm outline-none hover:text-foreground focus-visible:visible focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 ${editing ? "visible" : "invisible [@media(hover:hover)]:group-hover:visible"}`}
+        className={`absolute -top-1 right-1 grid size-7 place-items-center sm:size-6 rounded-pill border border-border bg-card text-muted-foreground shadow-sm outline-none hover:text-foreground focus-visible:visible focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 ${editing ? "visible" : "invisible [@media(hover:hover)]:group-hover:visible"}`}
       >
         {kept ? <PinOff className="size-3" aria-hidden="true" /> : <Pin className="size-3" aria-hidden="true" />}
       </button> : null}
@@ -313,7 +313,7 @@ export function OrbitHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCl
 
   const searchFirst = Boolean(team) || prefs.homeLayout === "search";
   // The same field, in the same place, as the search-first home; it opens the search over Orbit.
-  const searchField = <button type="button" onClick={() => setSearching(true)} aria-keyshortcuts={SEARCH_KEY} className="flex h-12 w-full items-center gap-3 rounded-full border border-border/70 bg-card px-4 text-left text-sm text-muted-foreground shadow-sm outline-none hover:border-border focus-visible:ring-2 focus-visible:ring-ring">
+  const searchField = <button type="button" onClick={() => setSearching(true)} aria-keyshortcuts={SEARCH_KEY} className="flex h-12 w-full items-center gap-3 rounded-pill border border-border/70 bg-card px-4 text-left text-sm text-muted-foreground shadow-sm outline-none hover:border-border focus-visible:ring-2 focus-visible:ring-ring">
     <Search className="size-4 shrink-0" aria-hidden="true" />
     <span className="flex-1">Search apps</span>
     <kbd className="hidden rounded border border-border px-1.5 font-mono text-[10px] [@media(hover:hover)]:inline" aria-hidden="true">{SEARCH_KEY}</kbd>

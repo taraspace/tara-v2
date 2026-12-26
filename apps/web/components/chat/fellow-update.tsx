@@ -20,14 +20,14 @@ export function FellowUpdateCard({ update, at, text, showTime = false, onOpen }:
       <span className="min-w-0 max-w-full truncate" title={update.task}>{update.task}</span>
       <span aria-hidden="true">·</span>
       <span>Run {update.run}</span>
-      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">AI</span>
+      <span className="rounded-pill bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide">AI</span>
       {time ? <span className="ml-auto tabular-nums">{time}</span> : null}
     </div>
     <MessageResponse className="text-sm">{text}</MessageResponse>
     {onOpen ? <button
       type="button"
       onClick={() => onOpen(update.sessionId, update.task)}
-      className="inline-flex w-fit items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="inline-flex w-fit items-center gap-1 rounded-pill border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       Open task session <ArrowUpRight className="size-3.5" aria-hidden="true" />
     </button> : null}

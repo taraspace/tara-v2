@@ -1,4 +1,4 @@
-import { asksForMessage, isOpen, liveParts, replyParts, type ChatAsk, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, isOpen, liveParts, threadParts, type ChatAsk, type ThreadStyle } from "@tara/sdk";
 import { AgentList } from "@tara/ui/chat/agent-list";
 import { AskCard } from "@tara/ui/chat/ask-card";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@tara/ui/chat/conversation";
@@ -158,7 +158,7 @@ export function ChatView() {
   const decideLocal = useStore((state) => state.decideLocal);
   const working = isBusy(chat);
   // What each message shows is worked out when the chat or the style changes, not on every keystroke in the box.
-  const rows = useMemo(() => (chat ? chat.messages.map((message, at) => ({ message, at, parts: replyParts(chat, at, look) })) : []), [chat, look]);
+  const rows = useMemo(() => (chat ? chat.messages.map((message, at) => ({ message, at, parts: threadParts(chat, at, look) })) : []), [chat, look]);
   const last = chat?.turns.at(-1);
   const notice = error ?? (last?.status === "failed" ? last.error ?? "Tara could not answer. Try again." : undefined);
   const noticeBox = notice ? <p role="status" className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">{notice}</p> : null;

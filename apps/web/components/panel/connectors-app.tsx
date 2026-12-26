@@ -1,39 +1,38 @@
 "use client";
 
-/** Connectors: the person signs in to GitHub or Vercel once, and Tara can use them in chat.
- * The core keeps the tokens; this screen only lists, starts a sign-in and disconnects. Raw for now. */
+/** Connectors: the services a person lets Tara use. Connected shows theirs, Explore every one there is, and each opens
+ * to its own page with its tools (`connector-page.tsx`). Servers people add themselves sit beside them (`connector-servers.tsx`). The core keeps the sign-ins; this screen only asks. */
 import { useCallback, useEffect, useState } from "react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 
+import { AppBar } from "@/components/panel/app-bar";
+import { ConnectButton, ConnectorPage, SearchField, ServiceIcon, Status } from "@/components/panel/connector-page";
+import { AddServer, ServerCards, ServerPage } from "@/components/panel/connector-servers";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
-import { authorization, failure } from "@/lib/core";
+import { Skeleton } from "@tara/ui/ui/skeleton";
+import { grouped, send, signIn, signInOwn, type Connector, type OwnServer } from "@/lib/connectors";
 
-type Connector = {
-  id: string;
-  name: string;
-  type: "oauth" | "mcp";
-  description: string;
-  connected: boolean;
-  how: "oauth" | null;
-  since: string | null;
-  canSignIn: boolean;
+type View = "connected" | "explore";
+
+/** How a sign-in went, in the words the core puts in the address (`connect=...`). */
+const OUTCOMES: Record<string, string> = {
+  refused: "You did not allow access, so nothing was connected.",
+  expired: "That sign-in ran out or was started in another browser. Press Connect to start again.",
 };
 
-async function send(path: string, init: RequestInit = {}) {
-  const headers = { ...(await authorization()), ...(init.body ? { "content-type": "application/json" } : {}) };
-  const response = await fetch(path, { ...init, headers });
-  if (!response.ok) throw await failure(response);
-  return response.json();
-}
-
-export function ConnectorsApp() {
+export function ConnectorsApp({ bar }: { bar: HTMLElement | null }) {
   const [list, setList] = useState<Connector[]>();
+  /** Servers they added themselves; undefined where the server does not let people add any. */
+  const [own, setOwn] = useState<OwnServer[]>();
+  const [ownId, setOwnId] = useState<string>();
+  const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<View>();
+  const [openId, setOpenId] = useState<string>();
+  const [find, setFind] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [notice, setNotice] = useState<string>();
-
-  const load = useCallback(() => {
-    send("/v1/connectors").then((body: { connectors: Connector[] }) => setList(body.connectors), (problem: Error) => setError(problem.message));
-  }, []);
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     let stale = false;
@@ -41,213 +40,136 @@ export function ConnectorsApp() {
       (body: { connectors: Connector[] }) => { if (!stale) setList(body.connectors); },
       (problem: Error) => { if (!stale) setError(problem.message); },
     );
-    // Back from a service's sign-in page.
-    const query = new URLSearchParams(window.location.search);
-    const outcome = query.get("connect");
+    send("/v1/mcp-servers").then((body: { enabled: boolean; servers: OwnServer[] }) => { if (!stale) setOwn(body.enabled ? body.servers : undefined); }, () => {});
+    return () => { stale = true; };
+  }, [again]);
+
+  useEffect(() => {
+    // Back from a service's sign-in page: open that service, and say so if it did not work.
+    const url = new URL(window.location.href);
+    const outcome = url.searchParams.get("connect");
+    const mcp = url.searchParams.get("mcp");
     if (outcome) {
+      const id = url.searchParams.get("connector");
       // The address is the browser's, read once after the first render (never on the server).
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setNotice(outcome === "ok" ? "Connected." : "The sign-in did not finish. Try again.");
-      query.delete("connect");
-      query.delete("connector");
-      const rest = query.toString();
-      window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+      if (id) setOpenId(id);
+      if (outcome !== "ok") setError(OUTCOMES[outcome] ?? "The service did not finish the sign-in. Try again in a moment.");
+      url.searchParams.delete("connect");
+      url.searchParams.delete("connector");
+      window.history.replaceState(null, "", url.pathname + url.search);
+    } else if (mcp) {
+      const id = url.searchParams.get("mcp_server");
+      if (id) setOwnId(id);
+      if (mcp !== "ok") setError("The sign-in to your server did not finish. Open it and sign in again.");
+      url.searchParams.delete("mcp");
+      url.searchParams.delete("mcp_server");
+      window.history.replaceState(null, "", url.pathname + url.search);
     }
-    return () => { stale = true; };
   }, []);
 
+  const refresh = useCallback(() => setAgain((count) => count + 1), []);
+  const run = async (work: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await work();
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+  const connect = (id: string) => void run(() => signIn(id));
+  const disconnect = (id: string) => void run(() => send(`/v1/connectors/${id}`, { method: "DELETE" }));
+
+  const mine = list?.filter((item) => item.connected) ?? [];
+  const count = mine.length + (own?.length ?? 0);
+  // Someone with nothing connected starts where there is something to do.
+  const view: View = picked ?? (list && !count ? "explore" : "connected");
+  const open = list?.find((item) => item.id === openId);
+  const server = own?.find((item) => item.id === ownId);
+  const home = () => { setOpenId(undefined); setOwnId(undefined); setAdding(false); setError(undefined); };
+  const show = (next: View) => { setPicked(next); home(); setError(undefined); };
+  const menu = [{ label: "Refresh", icon: RefreshCw, onSelect: () => { setError(undefined); refresh(); } }];
+  const options: (readonly [View, string])[] = [["connected", count ? `Connected ${count}` : "Connected"], ["explore", "Explore"]];
+  const problem = error ? <p role="alert" className="rounded-xl border border-border bg-card p-3 text-sm text-destructive">{error}</p> : null;
+
+  if (open) return <ScrollArea key={open.id} className="min-h-0 flex-1">
+    <AppBar slot={bar} crumbs={[{ label: "Connectors", onSelect: home }, { label: open.name }]} menu={menu} />
+    <div className="@container mx-auto w-full max-w-3xl space-y-4 p-4">
+      {problem}
+      <ConnectorPage connector={open} busy={busy} onSignIn={connect} onDisconnect={disconnect} onEnded={refresh} />
+    </div>
+  </ScrollArea>;
+
+  if (server || adding) return <ScrollArea key={server?.id ?? "new"} className="min-h-0 flex-1">
+    <AppBar slot={bar} crumbs={[{ label: "Connectors", onSelect: home }, { label: server?.name ?? "Add your own" }]} menu={menu} />
+    <div className="@container mx-auto w-full max-w-3xl space-y-4 p-4">
+      {problem}
+      {server
+        ? <ServerPage server={server} busy={busy}
+          onSignIn={() => void run(() => signInOwn(server))}
+          onChange={(patch) => void run(() => send(`/v1/mcp-servers/${server.id}`, { method: "PATCH", body: JSON.stringify(patch) }))}
+          onRemove={() => void run(async () => { await send(`/v1/mcp-servers/${server.id}`, { method: "DELETE" }); home(); })} />
+        : <AddServer busy={busy} onAdd={(body) => void run(async () => {
+          const { id } = await send("/v1/mcp-servers", { method: "POST", body: JSON.stringify(body) }) as { id: string };
+          setOwnId(id);
+          setAdding(false);
+        })} />}
+    </div>
+  </ScrollArea>;
+
+  const groups = grouped(list ?? [], find);
   return <ScrollArea className="min-h-0 flex-1">
-    <div className="space-y-4 p-4">
-      <p className="text-sm text-muted-foreground">Connect a service and Tara can read it and, when you say yes, act in it for you.</p>
-      {notice ? <p className="text-sm">{notice}</p> : null}
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      {!list && !error ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
-      <ul className="space-y-3">
-        {list?.map((connector) => <ConnectorRow key={connector.id} connector={connector} onChange={load} onError={setError} />)}
-      </ul>
-      <McpServers onError={setError} />
+    <AppBar slot={bar} crumbs={[{ label: "Connectors" }]} views={{ value: view, options, onChange: show }} menu={menu} />
+    <div className="@container mx-auto w-full max-w-4xl space-y-5 p-4">
+      {problem}
+      {!list ? (error ? null : <div role="status" aria-label="Loading" className="space-y-3">
+        <Skeleton className="h-18" /><Skeleton className="h-18" /><Skeleton className="h-18" />
+      </div>) : view === "connected" ? <>
+        {mine.length ? <Cards items={mine} quiet busy={busy} onOpen={setOpenId} onSignIn={connect} /> : null}
+        {own?.length ? <section aria-label="Your own servers" className="space-y-2">
+          <h3 className="text-sm font-medium">Your own servers</h3>
+          <ServerCards servers={own} onOpen={setOwnId} />
+        </section> : null}
+        {count ? null : <div className="space-y-3 rounded-xl border border-dashed border-border p-6 text-center">
+            <p className="text-sm">Nothing is connected yet. Connect a service and Tara can look things up in it, and change things when you say yes.</p>
+            <Button variant="accent" size="sm" onClick={() => show("explore")}>Explore services</Button>
+        </div>}
+        {count ? <Button variant="outline" className="w-full" onClick={() => show("explore")}>Connect another service</Button> : null}
+      </> : <>
+        <SearchField value={find} onChange={setFind} label="Search services" />
+        {groups.length ? null : <p className="text-sm text-muted-foreground">No service matches.</p>}
+        {groups.map(([title, items]) => <section key={title} aria-label={title} className="space-y-2">
+          <h3 className="text-sm font-medium">{title}</h3>
+          <Cards items={items} busy={busy} onOpen={setOpenId} onSignIn={connect} />
+        </section>)}
+        {own ? <section aria-label="Your own" className="space-y-2">
+          <h3 className="text-sm font-medium">Your own</h3>
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border p-3">
+            <p className="min-w-0 flex-1 basis-48 text-sm text-muted-foreground">Not listed here? Add any MCP server by its address.</p>
+            <Button variant="outline" size="sm" onClick={() => { setError(undefined); setAdding(true); }}>Add your own</Button>
+          </div>
+        </section> : null}
+      </>}
     </div>
   </ScrollArea>;
 }
 
-function ConnectorRow({ connector, onChange, onError }: { connector: Connector; onChange: () => void; onError: (message: string) => void }) {
-  const [busy, setBusy] = useState(false);
-
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await work();
-      onChange();
-    } catch (problem) {
-      onError((problem as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const signIn = () => run(async () => {
-    const { url } = await send(`/v1/connectors/${connector.id}/connect`, {
-      method: "POST",
-      body: JSON.stringify({ returnTo: window.location.pathname + window.location.search }),
-    }) as { url: string };
-    window.location.assign(url);
-  });
-
-  return <li className="space-y-3 rounded-xl border border-border bg-card p-3">
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <p className="flex items-center gap-2 text-sm font-medium">{connector.name}
-          <span className="rounded-md border border-border px-1.5 py-0.5 text-xs font-normal uppercase tracking-wide text-muted-foreground">{connector.type === "mcp" ? "MCP" : "OAuth"}</span>
-        </p>
-        <p className="text-xs text-muted-foreground">{connector.description}</p>
-        {connector.connected
-          ? <p className="mt-1 text-xs text-muted-foreground">Connected by signing in</p>
-          : null}
+function Cards({ items, quiet, busy, onOpen, onSignIn }: { items: Connector[]; /** They are all connected, so only a sign-in that ended is worth saying. */ quiet?: boolean; busy: boolean; onOpen: (id: string) => void; onSignIn: (id: string) => void }) {
+  return <ul className="grid gap-3 @2xl:grid-cols-2">
+    {items.map((item) => <li key={item.id} className="relative flex items-center gap-3 rounded-xl border border-border bg-card p-3 text-card-foreground hover:bg-muted">
+      <ServiceIcon id={item.id} />
+      <div className="min-w-0 flex-1">
+        {/* The button covers the whole card, so a tap anywhere opens the service. */}
+        <button type="button" onClick={() => onOpen(item.id)} className="block max-w-full text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring">{item.name}</button>
+        <p className="text-sm text-muted-foreground">{item.description}</p>
+        {item.needsSignIn || (!quiet && (item.connected || !item.canSignIn)) ? <p className="mt-0.5 text-sm text-muted-foreground"><Status connector={item} /></p> : null}
       </div>
-      {connector.connected
-        ? <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => send(`/v1/connectors/${connector.id}`, { method: "DELETE" }))}>Disconnect</Button>
-        : connector.canSignIn ? <Button variant="accent" size="sm" disabled={busy} onClick={signIn}>Connect</Button> : null}
-    </div>
-    {!connector.connected && !connector.canSignIn
-      ? <p className="text-xs text-muted-foreground">Not set up on this server yet.</p>
-      : null}
-  </li>;
-}
-
-type McpServer = {
-  id: string;
-  name: string;
-  url: string;
-  transport: string;
-  auth: string;
-  headerNames: string[];
-  signedIn?: boolean;
-  enabled: boolean;
-  trustReadOnly: boolean;
-};
-
-/** Your own MCP servers: any address that speaks MCP (streamable HTTP or the older SSE). The core keeps the secrets
- * sealed and never sends them back; every tool call Tara makes on one asks you first unless you trust it read-only. */
-function McpServers({ onError }: { onError: (message: string) => void }) {
-  const [state, setState] = useState<{ enabled: boolean; servers: McpServer[] }>();
-  const [adding, setAdding] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [found, setFound] = useState<Record<string, string>>({});
-  const [form, setForm] = useState({ name: "", url: "", transport: "auto", auth: "none", token: "", headerName: "", headerValue: "", trust: false });
-
-  const load = useCallback(() => {
-    send("/v1/mcp-servers").then(setState, (problem: Error) => onError(problem.message));
-  }, [onError]);
-  useEffect(() => {
-    // Read once when the app opens.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    load();
-  }, [load]);
-  useEffect(() => {
-    // Back from a provider's sign-in page: say how it went and clean the address.
-    const url = new URL(window.location.href);
-    const outcome = url.searchParams.get("mcp");
-    if (!outcome) return;
-    url.searchParams.delete("mcp");
-    url.searchParams.delete("mcp_server");
-    window.history.replaceState(null, "", url.pathname + url.search);
-    if (outcome !== "ok") onError("The sign-in did not finish. Try Sign in again.");
-  }, [onError]);
-
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true);
-    try {
-      await work();
-      load();
-    } catch (problem) {
-      onError((problem as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const add = () => run(async () => {
-    const body: Record<string, unknown> = { name: form.name, url: form.url, transport: form.transport, auth: form.auth, trustReadOnly: form.trust };
-    if (form.auth === "bearer") body.token = form.token;
-    if (form.auth === "headers") body.headers = { [form.headerName]: form.headerValue };
-    await send("/v1/mcp-servers", { method: "POST", body: JSON.stringify(body) });
-    setForm({ name: "", url: "", transport: "auto", auth: "none", token: "", headerName: "", headerValue: "", trust: false });
-    setAdding(false);
-  });
-
-  const signIn = (id: string) => run(async () => {
-    const returnTo = window.location.pathname + window.location.search;
-    const { url } = await send(`/v1/mcp-servers/${id}/connect`, { method: "POST", body: JSON.stringify({ returnTo }) }) as { url: string };
-    window.location.assign(url);
-  });
-
-  const test = (id: string) => run(async () => {
-    const result = await send(`/v1/mcp-servers/${id}/test`, { method: "POST" }) as { tools: { name: string }[] };
-    setFound((was) => ({ ...was, [id]: result.tools.length ? result.tools.map((tool) => tool.name).join(", ") : "Connected, but it offers no tools." }));
-  });
-
-  if (!state) return null;
-  if (!state.enabled) {
-    return <section className="rounded-xl border border-dashed border-border p-3 text-xs text-muted-foreground">Adding your own MCP server is turned off on this server.</section>;
-  }
-  const field = "w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm";
-  return <section className="space-y-3">
-    <div className="flex items-center justify-between gap-3">
-      <div>
-        <p className="text-sm font-medium">Your MCP servers</p>
-        <p className="text-xs text-muted-foreground">Add any server by its address. Tara asks you before each tool call.</p>
-      </div>
-      <Button variant="outline" size="sm" onClick={() => setAdding(!adding)}>{adding ? "Cancel" : "Add server"}</Button>
-    </div>
-    {adding ? <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-      <input className={field} placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-      <input className={field} placeholder="https://example.com/mcp" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
-      <div className="flex gap-2">
-        <select className={field} value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value })} aria-label="Transport">
-          <option value="auto">Transport: detect</option>
-          <option value="http">Streamable HTTP</option>
-          <option value="sse">SSE (older)</option>
-        </select>
-        <select className={field} value={form.auth} onChange={(e) => setForm({ ...form, auth: e.target.value })} aria-label="Sign-in">
-          <option value="none">No sign-in</option>
-          <option value="bearer">Bearer token</option>
-          <option value="headers">A header (e.g. X-API-Key)</option>
-          <option value="oauth">Sign in with OAuth</option>
-        </select>
-      </div>
-      {form.auth === "bearer" ? <input className={field} type="password" autoComplete="off" placeholder="Token" value={form.token} onChange={(e) => setForm({ ...form, token: e.target.value })} /> : null}
-      {form.auth === "headers" ? <div className="flex gap-2">
-        <input className={field} placeholder="Header name" value={form.headerName} onChange={(e) => setForm({ ...form, headerName: e.target.value })} />
-        <input className={field} type="password" autoComplete="off" placeholder="Value" value={form.headerValue} onChange={(e) => setForm({ ...form, headerValue: e.target.value })} />
-      </div> : null}
-      <label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <input type="checkbox" checked={form.trust} onChange={(e) => setForm({ ...form, trust: e.target.checked })} />
-        Trust its read-only tools (Tara may use them without asking)
-      </label>
-      <p className="text-xs text-muted-foreground">{form.auth === "oauth" ? "Save, then press Sign in on the server. You sign in on its own page; Tara keeps only the tokens, sealed." : "The token or header is sealed and never shown again."}</p>
-      <Button variant="accent" size="sm" disabled={busy || !form.name || !form.url} onClick={add}>Save</Button>
-    </div> : null}
-    <ul className="space-y-3">
-      {state.servers.map((server) => <li key={server.id} className="space-y-2 rounded-xl border border-border bg-card p-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{server.name}</p>
-            <p className="truncate text-xs text-muted-foreground">{server.url}</p>
-            <p className="text-xs text-muted-foreground">{server.transport === "auto" ? "detects transport" : server.transport.toUpperCase()} · {server.auth === "none" ? "no sign-in" : server.auth === "bearer" ? "bearer token" : server.auth === "oauth" ? (server.signedIn ? "OAuth, signed in" : "OAuth, not signed in") : server.headerNames.join(", ")}</p>
-          </div>
-          <label className="flex shrink-0 items-center gap-2 text-xs">
-            <input type="checkbox" checked={server.enabled} disabled={busy} onChange={(e) => run(() => send(`/v1/mcp-servers/${server.id}`, { method: "PATCH", body: JSON.stringify({ enabled: e.target.checked }) }))} />
-            On
-          </label>
-        </div>
-        {found[server.id] ? <p className="text-xs text-muted-foreground">Tools: {found[server.id]}</p> : null}
-        <div className="flex gap-2">
-          {server.auth === "oauth" ? <Button variant="accent" size="sm" disabled={busy} onClick={() => signIn(server.id)}>{server.signedIn ? "Sign in again" : "Sign in"}</Button> : null}
-          {server.auth === "oauth" && server.signedIn ? <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => send(`/v1/mcp-servers/${server.id}/connect`, { method: "DELETE" }))}>Sign out</Button> : null}
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => test(server.id)}>Test connection</Button>
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => send(`/v1/mcp-servers/${server.id}`, { method: "DELETE" }))}>Remove</Button>
-        </div>
-      </li>)}
-    </ul>
-  </section>;
+      <ConnectButton connector={item} busy={busy} onSignIn={onSignIn} className="relative z-10" />
+      {item.connected && !item.needsSignIn ? <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : null}
+    </li>)}
+  </ul>;
 }

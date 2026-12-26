@@ -21,3 +21,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 futures-util = "0.3"
+jsonwebtoken.workspace = true
+tower = { version = "0.5", features = ["util"] }

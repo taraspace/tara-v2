@@ -30,13 +30,14 @@ On the machine, `/opt/tara` holds:
 Every app setting is a secret or variable of the GitHub environment `beta` (Settings > Environments > beta); the
 name is left from before the move and it is production now. Names
 Compose fills in (`DOMAIN`, `DATABASE_URL`, `POSTGRES_PASSWORD`, `BETTER_AUTH_SECRET`, `CORE_API_KEY`,
-`CORE_DB_CONNECTIONS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `HQ_ORIGIN`, `SERVERS_ENV`) go to `.env`; every
+`CORE_DB_CONNECTIONS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `HQ_ORIGIN`, `SERVERS_ENV`, `MCP_CUSTOM`) go to `.env`; every
 other one goes to `core.env`, which the core reads. So a new core setting is just a new secret, with no change to the
 workflow. GitHub never shows a value again, only lets it be replaced, and masks it in logs.
 
 - **Change or add one:** `gh secret set NAME --env beta -R taraspace/tara-v2` (it reads the value from the prompt or
   stdin), or the web page; then run the Deploy workflow. Non-secret ones are variables: `gh variable set ... --env beta`.
-- **Turn a feature off:** delete its secret and deploy.
+- **Turn a feature off:** delete its secret and deploy. Members' own MCP servers are on by default in `deploy/app.yml`:
+  `gh variable set MCP_CUSTOM --env beta --body 0 -R taraspace/tara-v2` and a deploy turn them off.
 - Designs are drawn inside the core (`crates/pentool`); the image only adds fonts for them.
 - `BACKUP_*` secrets go to `backup.env`, which only `backup.sh` reads; the app never holds the backup key.
 - A value with a newline or a single quote is refused by the deploy (write it on one line).

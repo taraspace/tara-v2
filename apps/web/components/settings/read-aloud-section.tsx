@@ -18,7 +18,7 @@ const SAMPLES: Record<string, string> = {
   ta: "வணக்கம், நான் தாரா. உங்களுக்கு இப்படித்தான் படித்துக் காட்டுவேன்.",
 };
 
-const pill = (on: boolean) => `rounded-full border px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card hover:border-accent/50"}`;
+const pill = (on: boolean) => `rounded-pill border px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card hover:border-accent/50"}`;
 
 function useDeviceVoices() {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -98,7 +98,7 @@ export function ReadAloudSection() {
               <span className="block truncate text-xs text-muted-foreground">{note}</span>
               {cost ? <span className="block text-xs text-muted-foreground">${cost} per million characters</span> : null}
             </span>
-            <span className={`grid size-5 shrink-0 place-items-center rounded-full border ${picked ? "border-accent bg-accent text-accent-foreground" : "border-border"}`}>{picked ? <Check className="size-3" aria-hidden="true" /> : null}</span>
+            <span className={`grid size-5 shrink-0 place-items-center rounded-pill border ${picked ? "border-accent bg-accent text-accent-foreground" : "border-border"}`}>{picked ? <Check className="size-3" aria-hidden="true" /> : null}</span>
           </button>;
         })}
       </div>

@@ -9,6 +9,7 @@ const style = (changes: Partial<ThreadStyle>): ThreadStyle => ({
   spacing: "normal",
   width: "normal",
   live: "thinking",
+  work: "steps",
   reasoning: "collapsed",
   tools: "names",
   agents: false,

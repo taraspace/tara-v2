@@ -81,7 +81,7 @@ function ThreadList({ pings, bar, onPage, onOpen }: { pings: number; bar: HTMLEl
         {FOLDERS.map(([id, label]) => {
           const count = id === "archived" ? 0 : (loaded?.unread[id] ?? 0);
           return <Button key={id} type="button" size="xs" variant={folder === id ? "secondary" : "ghost"} aria-pressed={folder === id} onClick={() => setFolder(id)}>
-            {label}{count ? <span className="rounded-full bg-accent/20 px-1.5 text-[11px] tabular-nums">{count}</span> : null}
+            {label}{count ? <span className="rounded-pill bg-accent/20 px-1.5 text-[11px] tabular-nums">{count}</span> : null}
           </Button>;
         })}
       </div>
@@ -91,7 +91,7 @@ function ThreadList({ pings, bar, onPage, onOpen }: { pings: number; bar: HTMLEl
       <ul className="space-y-1">
         {threads?.map((thread) => <li key={thread.id}>
           <button type="button" onClick={() => onOpen(thread.id)} className="flex w-full gap-2.5 rounded-xl p-2 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/15 text-xs font-semibold" aria-hidden="true">{thread.title.charAt(0).toLocaleUpperCase()}</span>
+            <span className="grid size-8 shrink-0 place-items-center rounded-pill bg-accent/15 text-xs font-semibold" aria-hidden="true">{thread.title.charAt(0).toLocaleUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="flex items-baseline justify-between gap-2">
                 <span className={`min-w-0 truncate text-sm ${thread.unread ? "font-semibold" : "font-medium"}`}>{thread.title}</span>

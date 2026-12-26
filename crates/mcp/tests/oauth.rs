@@ -50,10 +50,10 @@ async fn finds_registers_and_exchanges() {
     assert_eq!(meta.scope.as_deref(), Some("read"));
     assert_eq!(meta.resource, format!("{base}/mcp"));
 
-    let (id, secret) = oauth::register(meta.registration.as_deref().unwrap(), "https://tara.test/cb", true)
+    let client = oauth::register(meta.registration.as_deref().unwrap(), "https://tara.test/cb", meta.method, true)
         .await
         .unwrap();
-    assert_eq!((id.as_str(), secret), ("client-1", None));
+    assert_eq!((client.id.as_str(), client.secret), ("client-1", None));
 
     let got = oauth::token_call(
         &meta.token,
@@ -70,7 +70,10 @@ async fn finds_registers_and_exchanges() {
     assert_eq!(refreshed.access, "a1");
 
     let refused = oauth::token_call(&meta.token, &[("code", "bad")], true).await.err().unwrap();
-    assert!(refused.1.contains("bad code"), "{}", refused.1);
+    assert!(matches!(&refused, oauth::TokenError::Refused(why) if why.contains("bad code")), "{refused:?}");
+    // Nothing answers there: the sign-in may still be good.
+    let away = oauth::token_call(&format!("{base}/nowhere"), &[], true).await.err().unwrap();
+    assert!(matches!(away, oauth::TokenError::Later(_)), "{away:?}");
 }
 
 #[tokio::test]
@@ -78,6 +81,10 @@ async fn private_sign_in_servers_are_refused_without_allow_local() {
     let base = serve(Router::new()).await;
     let mcp = Url::parse(&format!("{base}/mcp")).unwrap();
     assert!(oauth::discover(&mcp, false).await.is_err());
-    assert!(oauth::register(&format!("{base}/register"), "https://tara.test/cb", false).await.is_err());
+    assert!(
+        oauth::register(&format!("{base}/register"), "https://tara.test/cb", "none", false)
+            .await
+            .is_err()
+    );
     assert!(oauth::token_call(&format!("{base}/token"), &[], false).await.is_err());
 }

@@ -115,7 +115,8 @@ export function SettingsDialog({
               </div>
             ))}
           </nav>
-          <ScrollArea className={`min-h-0 ${listed ? "max-sm:hidden" : ""}`}>
+          {/* Chat thread keeps its preview in sight, so it does its own scrolling. */}
+          {section === "chat" && viewer.status === "user" ? <div className={`min-h-0 min-w-0 ${listed ? "max-sm:hidden" : ""}`}><ChatStyleSection /></div> : <ScrollArea className={`min-h-0 ${listed ? "max-sm:hidden" : ""}`}>
             {/* Keyed so that each section opens at its top. */}
             <div key={section} className="min-w-0 p-4 sm:p-8">
               {viewer.status === "user" ? (
@@ -125,7 +126,6 @@ export function SettingsDialog({
                   {section === "api-keys" ? <ApiKeysSection /> : null}
                   {section === "mcp" ? <McpSection /> : null}
                   {section === "appearance" ? <AppearanceSection /> : null}
-                  {section === "chat" ? <ChatStyleSection /> : null}
                   {section === "voice" ? <VoiceSettings /> : null}
                   {section === "read-aloud" ? <ReadAloudSection /> : null}
                   {section === "genius" ? <GeniusSection /> : null}
@@ -139,7 +139,7 @@ export function SettingsDialog({
               ) : null}
               {viewer.status === "error" ? <p role="alert" className="text-sm text-destructive">{viewer.message}</p> : null}
             </div>
-          </ScrollArea>
+          </ScrollArea>}
         </div>
       </DialogContent>
     </Dialog>

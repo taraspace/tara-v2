@@ -10,10 +10,11 @@ import { PromptInput, PromptInputActions, PromptInputSubmit, PromptInputTextarea
 import { AttachMenu } from "@/components/chat/attach-menu";
 import { sendUpload, withUploads, wantsUpload, type Upload } from "@/lib/chat/attachments";
 import { isPicture, readTextFiles, withFiles, type TextFile } from "@/lib/chat/files";
-import { ChatHeaderActions, CopyConversation } from "@/components/chat/chat-header-actions";
+import { ChatHeaderActions, ExportConversation } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
 import { MentionMenu, matches, mentionQuery, useProjects, withMentions, type Mention } from "@/components/chat/project-mention";
 import { LookBuddy } from "@/components/chat/look-buddy";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { VoiceButton } from "@/components/chat/voice-button";
 import { useVoicePrefs } from "@/lib/voice/client";
 import { read, stopReading } from "@/lib/voice/speak";
@@ -180,17 +181,29 @@ ${said.text}` : said.text));
   };
   const centered = !id;
 
+  // While the microphone is on the box is for reading: the words arrive by themselves, and nothing is sent by accident.
+  const [recording, setRecording] = useState(false);
+  // The message box is one slim row, which leaves the room to the chat. Words that need a second line get the whole
+  // width above the buttons, and keep it until the box is empty: going back on the way would make the text jump.
+  const [wrapped, setWrapped] = useState(false);
+  const slim = !recording && !(wrapped && input);
+  const narrow = useIsMobile();
+
   // Grow the composer with its text, up to its max height, then scroll.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const field = composer.current;
     if (!field) return;
     field.style.height = "auto";
+    const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(field);
+    const lines = (field.scrollHeight - parseFloat(paddingTop) - parseFloat(paddingBottom)) / parseFloat(lineHeight);
+    // How the words fall is only known once they are drawn.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!input) setWrapped(false); else if (slim && (lines > 1.6 || input.includes("\n"))) setWrapped(true);
     // One more than measured: line heights are fractions, and a rounded-down box shows a scrollbar.
-    field.style.height = `${field.scrollHeight + 1}px`;
-  }, [input, centered]);
+    // In the slim row it stays one line, and the row's own height decides.
+    if (!slim) field.style.height = `${field.scrollHeight + 1}px`;
+  }, [input, centered, slim]);
 
-  // While the microphone is on the box is for reading: the words arrive by themselves, and nothing is sent by accident.
-  const [recording, setRecording] = useState(false);
   // Send from the recording bar: done after the render that has the last words and the box unlocked.
   const [sendSaid, setSendSaid] = useState(0);
   const sent = useRef(0);
@@ -271,20 +284,20 @@ ${said.text}` : said.text));
 
   const title = chat?.title ?? "";
   const messages = chat?.messages;
-  const copyInContext = useMemo(() => messages?.length ? <CopyConversation named title={title} messages={messages} /> : null, [title, messages]);
+  const exportInContext = useMemo(() => messages?.length ? <ExportConversation title={title} messages={messages} /> : null, [title, messages]);
   const header = <header className="@container relative flex h-12 shrink-0 items-center gap-1.5 px-3 sm:px-4">
-    {guest ? <TaraLogo markClassName="size-6" className="shrink-0 [&>span]:hidden @md:[&>span]:inline" /> : <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 [&_svg]:size-3.5 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
+    {guest ? <TaraLogo markClassName="size-6" className="shrink-0 [&>span]:hidden @md:[&>span]:inline" /> : <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
       <SidebarMark />
     </Button>}
     {guest ? null : chat ? <h1 className="flex h-5 min-w-0 flex-1 items-center truncate text-sm leading-5 font-medium">{chat.title}</h1> : <h1 className="flex h-5 min-w-0 flex-1 items-center truncate text-sm leading-5 font-medium text-muted-foreground">New chat</h1>}
     {/* An open Orbit has its own hide button. In a narrow column the names give way to the icons. */}
     {guest ? <div className="ml-auto flex shrink-0 items-center gap-2">
       <span className="lg:hidden"><AppsButton onOpen={openApps} /></span>
-      <Button type="button" variant="outline" className="h-9 rounded-full px-4" onClick={() => setLoginOpen(true)}>Sign in</Button>
-      <Button type="button" variant="accent" className="h-9 rounded-full px-4" onClick={() => setLoginOpen(true)}>Sign up</Button>
+      <Button type="button" variant="outline" className="h-9 rounded-pill px-4" onClick={() => setLoginOpen(true)}>Sign in</Button>
+      <Button type="button" variant="accent" className="h-9 rounded-pill px-4" onClick={() => setLoginOpen(true)}>Sign up</Button>
     </div> : <div className="ml-auto flex shrink-0 items-center gap-0.5">
-      {chat ? <ContextPopover chatId={chat.id} actions={copyInContext} /> : null}
-      {chat ? <ChatHeaderActions title={chat.title} messages={chat.messages} /> : null}
+      {chat ? <ContextPopover chatId={chat.id} actions={exportInContext} /> : null}
+      {chat ? <ChatHeaderActions messages={chat.messages} /> : null}
       {/* Desktop opens Orbit from the always-present rail; small screens have no rail, so the planet lives here. */}
       <span className="lg:hidden">{appsButton}</span>
     </div>}
@@ -295,11 +308,13 @@ ${said.text}` : said.text));
     : unsent ?? error ?? (last?.status === "failed" ? last.error ?? "Tara could not answer. Try again." : undefined);
   // Signing in brings them back with what they had typed.
   const next = input.trim() ? `/chat?prompt=${encodeURIComponent(input.trim())}` : "/chat";
-  const disclaimer = <p className="mt-1 truncate text-center text-xs leading-4 text-muted-foreground" title={guest ? undefined : "Replies use your credit and keep running in the background."}>{guest ? null : "Uses credit · "}<Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>;
+  // Members find this, and what replies cost, in Settings > Usage; a guest has no Settings.
+  const disclaimer = guest ? <p className="mt-1 truncate text-center text-xs leading-4 text-muted-foreground"><Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p> : null;
   const composerInput = <>
     {query !== undefined ? <MentionMenu found={found} loading={!projects} onPick={pick} /> : null}
     <LookBuddy />
-    <PromptInput data-composer className="rounded-3xl border-border/70 bg-card/85 p-2 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
+    <div className="flex items-end gap-2">
+    <PromptInput data-composer className="@container/box min-w-0 flex-1 rounded-3xl border-border/70 bg-card/85 p-1.5 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
@@ -318,14 +333,14 @@ ${said.text}` : said.text));
         <span className="flex max-w-56 animate-in items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs duration-150 fade-in zoom-in-95">
           <Orbit className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 truncate">Editor view</span>
-          <button type="button" aria-label="Do not send the editor view" onClick={() => setSkipEditor(true)} className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
+          <button type="button" aria-label="Do not send the editor view" onClick={() => setSkipEditor(true)} className="grid size-5 shrink-0 place-items-center rounded-pill text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
         </span>
       </div> : null}
       {attached.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Pictures to send">
         {attached.map((picture) => <li key={picture.id} className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- a data URL held in the browser */}
           <img src={picture.url} alt={picture.name} className="size-16 rounded-lg border border-border object-cover" />
-          <button type="button" aria-label={`Remove ${picture.name}`} onClick={() => detach(picture.id)} className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-border bg-background text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
+          <button type="button" aria-label={`Remove ${picture.name}`} onClick={() => detach(picture.id)} className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-pill border border-border bg-background text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
         </li>)}
       </ul> : null}
       {uploads.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Big files to send">
@@ -333,16 +348,19 @@ ${said.text}` : said.text));
           <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 truncate" title={file.error ?? file.name}>{file.name}</span>
           <span className={file.state === "failed" ? "shrink-0 text-destructive" : "shrink-0 text-muted-foreground"}>{file.state === "sending" ? `${Math.round(file.progress * 100)}%` : file.state === "ready" ? "Ready" : file.error ?? "Failed"}</span>
-          <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setUploads((now) => now.filter((other) => other.id !== file.id))} className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
+          <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setUploads((now) => now.filter((other) => other.id !== file.id))} className="grid size-5 shrink-0 place-items-center rounded-pill text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
         </li>)}
       </ul> : null}
       {files.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Files to send">
         {files.map((file) => <li key={file.id} className="flex max-w-56 animate-in items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs duration-150 fade-in zoom-in-95">
           <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 truncate" title={file.name}>{file.name}</span>
-          <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((other) => other.id !== file.id))} className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
+          <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((other) => other.id !== file.id))} className="grid size-5 shrink-0 place-items-center rounded-pill text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
         </li>)}
       </ul> : null}
+      {/* What to add on the left, who answers, speak and send on the right, the words between them (or above, see `slim`). */}
+      <div data-composer-row data-slim={slim || undefined} className="group/box flex flex-wrap items-center gap-x-1">
+      {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user" && !inTeam} />}
       <PromptInputTextarea
         ref={composer}
         value={input}
@@ -365,17 +383,14 @@ ${said.text}` : said.text));
           submit();
         }}
         aria-label="Message"
-        placeholder={recording ? "Listening… your words appear here" : placeholder ?? "What are you exploring?"}
+        placeholder={recording ? "Listening… your words appear here" : narrow && slim ? (placeholder ? "Message…" : "Ask Tara…") : placeholder ?? "What are you exploring?"}
         enterKeyHint="enter"
         autoComplete="off"
         rows={1}
-        className={`max-h-[40dvh] min-h-11 overflow-y-auto px-2 pt-2 text-base leading-normal sm:max-h-64 sm:text-sm ${recording ? "cursor-default text-muted-foreground" : ""}`}
+        className={`max-h-[40dvh] min-h-9 w-auto min-w-0 overflow-y-auto px-2 py-2 text-base leading-normal placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap sm:max-h-64 sm:text-sm ${slim ? "-my-1 flex-1 basis-0" : "order-first basis-full"} ${recording ? "cursor-default text-muted-foreground" : ""}`}
       />
-      {/* One row at any width: what to add and who answers on the left, speak and send on the right. The model's name shortens first. */}
-      <PromptInputActions className="items-center justify-end gap-1 px-0">
-        {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user" && !inTeam} />}
-        {recording ? null : <AppsIconButton onOpen={openApps} title={team ? `Apps in ${team.name}` : undefined} />}
-        {recording ? null : <div className="min-w-0 flex-1"><ModelPicker /></div>}
+      <PromptInputActions className={`ml-auto min-w-0 items-center justify-end gap-1 px-0 ${slim ? "max-w-[60%] shrink-0" : "flex-1"}`}>
+        {recording ? null : <ModelPicker />}
         {viewer.status === "user" ? <VoiceButton onProblem={setPictureProblem} onRecording={setRecording} onSend={() => {
           // Speaking again cuts off: a reply still being written stops, so this one is answered now.
           stopReading();
@@ -386,14 +401,17 @@ ${said.text}` : said.text));
         }}
           onWords={(words) => setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))} /> : null}
         {working && id && mayStop
-          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-full duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
+          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-pill duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
           : null}
         {/* Stop stays while a reply runs; the send button joins it only when there is something to queue. */}
         {recording || (working && id && mayStop && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
-          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-full p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
+          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-pill p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
+      </div>
     </PromptInput>
+    <AppsIconButton onOpen={openApps} title={team ? `Apps in ${team.name}` : undefined} />
+    </div>
     {pictureProblem ? <p role="status" className="mt-2 text-center text-xs text-muted-foreground">{pictureProblem}</p> : null}
   </>;
   const privacy = team ? <p className="mt-2 flex items-center justify-center gap-1.5 px-2 text-center text-xs text-muted-foreground">
@@ -425,7 +443,7 @@ ${said.text}` : said.text));
           <div className="mb-3 empty:hidden">{notice ? <Notice text={notice} /> : null}</div>
           {composerInput}
           {privacy}
-          {hint && !inTeam ? <button type="button" onClick={openApps} className="mx-auto mt-3 flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground hover:text-foreground lg:hidden">
+          {hint && !inTeam ? <button type="button" onClick={openApps} className="mx-auto mt-3 flex min-h-10 items-center gap-1.5 rounded-pill px-3 text-sm text-muted-foreground hover:text-foreground lg:hidden">
             <Orbit className="size-4" strokeWidth={2} aria-hidden="true" />
             <span>Paint, Notes, Calendar and more are in <span className="font-medium text-foreground">Apps</span></span>
           </button> : null}
@@ -440,7 +458,7 @@ ${said.text}` : said.text));
   } else {
     main = <>
         <Thread chat={chat} look={look} working={working} notice={notice} onOpenSession={onOpenSession} />
-        <div className="w-full shrink-0 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8">
+        <div className="w-full shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8">
           <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}>{composerBox}</div>
         </div>
     </>;

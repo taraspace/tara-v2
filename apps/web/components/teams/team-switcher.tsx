@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Check, ChevronDown, Plus, RotateCcw } from "lucide-react";
+import { Bell, ChevronDown, Plus, RotateCcw } from "lucide-react";
 import type { TeamRef } from "@tara/sdk";
 
 import { confirmAction } from "@/components/confirm-host";
@@ -43,7 +43,10 @@ export function TeamSwitcher({ name, onNavigate }: { name: string; onNavigate: (
       setProblem(errorText(failure));
     }
   };
-  const row = "min-h-11 gap-2.5";
+  // The button already says where they are, so the list is only the other places, drawn like the sidebar under it.
+  const others = teams.filter((team) => team.id !== place?.id);
+  const row = "min-h-10 gap-2.5 px-1 data-[highlighted]:bg-sidebar-accent";
+  const icon = "grid size-6 shrink-0 place-items-center text-muted-foreground";
 
   return <div className="px-3 pb-1">
     <DropdownMenu>
@@ -55,23 +58,21 @@ export function TeamSwitcher({ name, onNavigate }: { name: string; onNavigate: (
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{place ? place.name : "Personal"}</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuItem className={row} onClick={() => pick(null)}>
-          <Crest name={name} />
-          <span className="min-w-0 flex-1 truncate">Personal</span>
-          {place ? null : <Check className="size-4" aria-hidden="true" />}
-        </DropdownMenuItem>
-        {teams.map((team) => <DropdownMenuItem key={team.id} className={row} onClick={() => pick(team)}>
-          <Crest team={team} name={team.name} />
+      <DropdownMenuContent align="start" className="w-(--anchor-width) border-sidebar-border bg-sidebar text-sidebar-foreground">
+        {place ? <DropdownMenuItem className={row} onClick={() => pick(null)}>
+          <Crest name={name} className="size-6 text-xs" />
+          <span className="min-w-0 flex-1 truncate font-medium">Personal</span>
+        </DropdownMenuItem> : null}
+        {others.map((team) => <DropdownMenuItem key={team.id} className={row} onClick={() => pick(team)}>
+          <Crest team={team} name={team.name} className="size-6 text-xs" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate">{team.name}</span>
+            <span className="block truncate font-medium">{team.name}</span>
             <span className="block text-xs text-muted-foreground">{people(team.members)}</span>
           </span>
-          {team.id === place?.id ? <Check className="size-4" aria-hidden="true" /> : null}
         </DropdownMenuItem>)}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className={row} onClick={() => useTeamStore.getState().openDialog("new")}><Plus aria-hidden="true" />New team</DropdownMenuItem>
-        {closed.map((team) => <DropdownMenuItem key={team.id} className={row} onClick={() => void reopen(team)}><RotateCcw aria-hidden="true" /><span className="min-w-0 truncate">{team.name} (closed)</span></DropdownMenuItem>)}
+        {place || others.length ? <DropdownMenuSeparator /> : null}
+        <DropdownMenuItem className={row} onClick={() => useTeamStore.getState().openDialog("new")}><span className={icon}><Plus aria-hidden="true" /></span>New team</DropdownMenuItem>
+        {closed.map((team) => <DropdownMenuItem key={team.id} className={row} onClick={() => void reopen(team)}><span className={icon}><RotateCcw aria-hidden="true" /></span><span className="min-w-0 truncate">{team.name} (closed)</span></DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
     {problem ? <p role="alert" className="px-1 pt-1 text-xs text-destructive">{problem}</p> : null}
@@ -85,6 +86,6 @@ export function WaitingButton({ onNavigate }: { onNavigate: () => void }) {
   return <button type="button" onClick={() => { onNavigate(); useTeamStore.getState().openDialog("waiting"); }} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium outline-none hover:bg-sidebar-accent/60 focus-visible:ring-2 focus-visible:ring-ring">
     <Bell className="size-4 text-accent" aria-hidden="true" />
     <span className="min-w-0 flex-1 truncate">Waiting for you</span>
-    <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">{count}</span>
+    <span className="rounded-pill bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">{count}</span>
   </button>;
 }

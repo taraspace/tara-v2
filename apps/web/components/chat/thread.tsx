@@ -2,7 +2,7 @@
 
 import { memo, useMemo } from "react";
 import { ChevronRight, NotebookPen, Play } from "lucide-react";
-import { asksForMessage, isOpen, liveParts, parseScheduledRun, replyParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, isOpen, liveParts, parseScheduledRun, threadParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { AgentList } from "@tara/ui/chat/agent-list";
 import { AskCard } from "@tara/ui/chat/ask-card";
@@ -84,7 +84,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
   if (fellowUpdate) return <FellowUpdateCard update={fellowUpdate} at={message.at} text={message.text} showTime={look.time} onOpen={onOpenSession} />;
   if (scheduled) return <ScheduledRunCard run={scheduled} at={message.at} showTime={look.time} />;
   // The speaker button is under every reply, whatever the chat style says about it.
-  const parts = replyParts({ messages: siblings, turns: turn ? [turn] : [] }, siblings.indexOf(message), { ...look, speak: true });
+  const parts = threadParts({ messages: siblings, turns: turn ? [turn] : [] }, siblings.indexOf(message), { ...look, speak: true });
   if (message.role === "user" && wasSpoken(message.text)) parts.meta.unshift("Spoken");
   if (message.by) parts.meta.unshift(message.by);
   // A question or approval stays at the step that asked it, not at the end of the turn.

@@ -30,8 +30,8 @@ export function WorkspacePage({ title, balance, actions, fill, children }: { tit
         <h1 className="truncate text-sm font-medium">{title}</h1>
       </div>
       <div className="ml-auto flex items-center gap-2">{actions}
-      {balance === undefined ? null : <Link href="/bag/points" className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-sm font-medium tabular-nums hover:bg-muted" aria-label={`Tarapoints: ${balance.toLocaleString()}. View activity`}><Sparkles className="size-3.5 text-accent" aria-hidden="true" /><span className="hidden sm:inline">Tarapoints</span>{balance.toLocaleString()}</Link>}
-      {showShop ? <Button nativeButton={false} render={<Link href="/bag/store" prefetch={true} />} variant="accent" size="sm" className="h-8 gap-1.5 rounded-full px-3"><ShoppingBag className="size-3.5" aria-hidden="true" />Shop</Button> : null}</div>
+      {balance === undefined ? null : <Link href="/bag/points" className="inline-flex h-8 items-center gap-1.5 rounded-pill border border-border px-3 text-sm font-medium tabular-nums hover:bg-muted" aria-label={`Tarapoints: ${balance.toLocaleString()}. View activity`}><Sparkles className="size-3.5 text-accent" aria-hidden="true" /><span className="hidden sm:inline">Tarapoints</span>{balance.toLocaleString()}</Link>}
+      {showShop ? <Button nativeButton={false} render={<Link href="/bag/store" prefetch={true} />} variant="accent" size="sm" className="h-8 gap-1.5 rounded-pill px-3"><ShoppingBag className="size-3.5" aria-hidden="true" />Shop</Button> : null}</div>
     </header>
     {fill ? <div className="min-h-0 flex-1">{children}</div> : <ScrollArea className="flex-1">{children}</ScrollArea>}
   </div>;

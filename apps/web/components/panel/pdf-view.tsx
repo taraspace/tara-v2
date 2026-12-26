@@ -109,9 +109,9 @@ export default function PdfView({ url, name, onPage }: Props) {
       </div>
     </ScrollArea>
     {pages ? <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-2">
-      <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-popover/90 px-1.5 py-1 text-xs text-popover-foreground shadow-lg backdrop-blur">
+      <div className="pointer-events-auto flex items-center gap-1 rounded-pill border border-border bg-popover/90 px-1.5 py-1 text-xs text-popover-foreground shadow-lg backdrop-blur">
         <input key={page} aria-label="Page" inputMode="numeric" defaultValue={page}
-          className="h-7 w-10 rounded-full bg-transparent text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-7 w-10 rounded-pill bg-transparent text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onKeyDown={(event) => { if (event.key === "Enter") go(Math.min(Math.max(Number.parseInt(event.currentTarget.value, 10) || page, 1), pages)); }} />
         <span className="pr-1 whitespace-nowrap text-muted-foreground">of {pages}</span>
         <Button type="button" size="icon-xs" variant="ghost" aria-label="Zoom out" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)}><Minus aria-hidden="true" /></Button>

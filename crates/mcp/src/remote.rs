@@ -19,6 +19,8 @@ use crate::safe;
 const VERSION: &str = "2025-06-18";
 /// What a refused sign-in says, so `Auto` knows a different transport will not help.
 pub const REFUSED: &str = "the server refused the sign-in";
+/// The same for a token that no longer works (401), which renewing may cure. A 403 is a good token that may not do this.
+pub const ENDED: &str = "the server refused the sign-in (check the token or headers)";
 const MAX_BODY: usize = 4 * 1024 * 1024;
 const MAX_TEXT: usize = 40_000;
 const STEP: Duration = Duration::from_secs(60);
@@ -287,8 +289,11 @@ fn initialize(id: u64) -> Value {
 }
 
 fn check(status: reqwest::StatusCode) -> Result<(), String> {
-    if status == 401 || status == 403 {
-        return Err(format!("{REFUSED} (check the token or headers)"));
+    if status == 401 {
+        return Err(ENDED.into());
+    }
+    if status == 403 {
+        return Err(format!("{REFUSED}: this account may not do that"));
     }
     if !status.is_success() {
         return Err(format!("the server answered {status}"));

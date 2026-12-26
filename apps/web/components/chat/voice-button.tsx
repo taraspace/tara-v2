@@ -217,14 +217,14 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
     // One quiet row: close, the person's voice, auto send and send. Who is listening is said on the microphone's hover.
     return <div role="group" aria-label="Listening" onKeyDown={(event) => { if (event.key === "Escape") stop(); }}
       className="order-first flex h-9 min-w-0 flex-1 animate-in items-center gap-3 duration-200 fade-in motion-reduce:animate-none">
-      <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 rounded-full text-muted-foreground" aria-label="Close the microphone" title="Close the microphone" onClick={stop}><X aria-hidden="true" /></Button>
+      <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 rounded-pill text-muted-foreground" aria-label="Close the microphone" title="Close the microphone" onClick={stop}><X aria-hidden="true" /></Button>
       <span aria-hidden="true" className="flex h-8 min-w-0 flex-1 items-center justify-end gap-[3px] overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_35%)]">
         {wave.map((level, at) => <span key={at} className={`w-0.5 shrink-0 rounded-full transition-colors ${speaking ? "bg-foreground" : "bg-muted-foreground/40"}`} style={{ height: `${2 + Math.round(level * 26)}px` }} />)}
       </span>
       {writing ? <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-label="Writing" /> : null}
       {onSend ? <Tooltip>
         <TooltipTrigger render={<button type="button" aria-pressed={!!prefs.autoSend} aria-label="Auto send" onClick={() => { hold(); setVoicePrefs({ ...prefs, autoSend: !prefs.autoSend }); }}
-          className={`grid size-7 shrink-0 place-items-center rounded-full outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring active:scale-90 motion-reduce:transition-none ${prefs.autoSend ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`} />}>
+          className={`grid size-7 shrink-0 place-items-center rounded-pill outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring active:scale-90 motion-reduce:transition-none ${prefs.autoSend ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`} />}>
           <Zap key={String(!!prefs.autoSend)} className={`size-3.5 animate-in zoom-in-50 spin-in-12 duration-300 motion-reduce:animate-none ${prefs.autoSend ? "fill-current" : ""}`} aria-hidden="true" />
         </TooltipTrigger>
         <TooltipContent>{prefs.autoSend ? "Auto send is on: pause and it goes" : "Auto send: send by itself when you pause"}</TooltipContent>
@@ -234,7 +234,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
           {counting ? <svg key={counting} aria-hidden="true" viewBox="0 0 40 40" className="pointer-events-none absolute -inset-1 size-11 -rotate-90 motion-reduce:hidden">
             <circle cx="20" cy="20" r="18" fill="none" strokeWidth="2" strokeLinecap="round" pathLength="100" strokeDasharray="100" className="stroke-accent" style={{ animation: `voice-countdown ${PAUSE_MS}ms linear forwards` }} />
           </svg> : null}
-          <Button type="button" size="icon" variant="accent" className="size-9 rounded-full" aria-label="Send and keep listening" title="Send" autoFocus onClick={send}><ArrowUp aria-hidden="true" /></Button>
+          <Button type="button" size="icon" variant="accent" className="size-9 rounded-pill" aria-label="Send and keep listening" title="Send" autoFocus onClick={send}><ArrowUp aria-hidden="true" /></Button>
         </span>
         : null}
     </div>;
@@ -242,7 +242,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
   return <span className="flex shrink-0 items-center gap-1.5">
     {writing ? <span role="status" className="text-xs text-muted-foreground">Writing…</span> : null}
     <Tooltip>
-      <TooltipTrigger render={<Button type="button" size="icon" variant="ghost" aria-label={state === "opening" ? "Cancel opening the microphone" : "Speak your message"} className="size-9 rounded-full text-muted-foreground hover:text-foreground" onClick={() => { if (state === "opening") cancel(); else void start(); }} />}>
+      <TooltipTrigger render={<Button type="button" size="icon" variant="ghost" aria-label={state === "opening" ? "Cancel opening the microphone" : "Speak your message"} className="size-9 rounded-pill text-muted-foreground hover:text-foreground" onClick={() => { if (state === "opening") cancel(); else void start(); }} />}>
         {state === "opening" || writing ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Mic aria-hidden="true" />}
       </TooltipTrigger>
       <TooltipContent>

@@ -262,7 +262,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
 
   return <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
     <header className="@container flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
-      <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 [&_svg]:size-3.5 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
+      <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
         <SidebarMark />
       </Button>
       <FellowIcon icon={fellow.icon} className="size-9" />
@@ -271,7 +271,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
         <p className="truncate text-xs leading-4 text-muted-foreground">{subtitle}</p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {manages ? <><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void togglePause()} className="h-8 gap-1.5 rounded-full px-3">
+        {manages ? <><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void togglePause()} className="h-8 gap-1.5 rounded-pill px-3">
           {fellow.enabled ? <Pause className="size-3.5" aria-hidden="true" /> : <Play className="size-3.5" aria-hidden="true" />}
           <span className="hidden sm:inline">{fellow.enabled ? "Pause" : "Resume"}</span>
         </Button>
@@ -286,7 +286,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
 
     {taskChat ? <>
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 sm:px-4">
-        <Button type="button" variant="ghost" size="sm" onClick={() => setTaskChat(null)} className="h-8 gap-1.5 rounded-full px-2.5 text-xs"><ArrowLeft className="size-3.5" aria-hidden="true" /> Back</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setTaskChat(null)} className="h-8 gap-1.5 rounded-pill px-2.5 text-xs"><ArrowLeft className="size-3.5" aria-hidden="true" /> Back</Button>
         <p className="min-w-0 flex-1 truncate text-sm font-medium">Task session · {taskChat.title}</p>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">
@@ -356,7 +356,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
             <p className="mt-1 text-xs text-muted-foreground">{scheduleText(task.schedule)} · {sessionModeLabel(task.sessionMode)}{task.mayAct ? " · acts without asking" : ""} · {task.runs} {task.runs === 1 ? "run" : "runs"} · {task.sessionCount ?? task.sessions?.length ?? 0} {task.sessionCount === 1 ? "session" : "sessions"} · last {when(task.lastRunAt)}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => openTask(task)} className="h-8 text-xs">Open latest</Button> : null}
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${task.enabled ? "bg-accent/15 text-accent" : "bg-muted text-muted-foreground"}`}>{task.enabled ? (task.nextRunAt ? `Next ${when(task.nextRunAt)}` : "Active") : (task.pausedReason ?? "Stopped")}</span>
+              <span className={`rounded-pill px-2 py-0.5 text-[11px] font-medium ${task.enabled ? "bg-accent/15 text-accent" : "bg-muted text-muted-foreground"}`}>{task.enabled ? (task.nextRunAt ? `Next ${when(task.nextRunAt)}` : "Active") : (task.pausedReason ?? "Stopped")}</span>
             </div>
           </li>)}</ul> : <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No tasks yet.</p>}
         </div>
@@ -464,7 +464,7 @@ function TaskRow({ task, busy, onStop, onOpen }: { task: FellowTask; busy: boole
       {task.chatId ? <Button type="button" variant="outline" size="sm" onClick={() => onOpen()} className="h-8 text-xs">Open latest</Button> : null}
       {total > 1 ? <Button type="button" variant="ghost" size="sm" onClick={() => setShowSessions((open) => !open)} className="h-8 text-xs">{showSessions ? "Hide sessions" : `Sessions (${total})`}</Button> : null}
       {task.enabled ? (onStop ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onStop} className="h-8 text-xs">Stop</Button> : null)
-        : <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{task.pausedReason ?? "Stopped"}</span>}
+        : <span className="rounded-pill bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{task.pausedReason ?? "Stopped"}</span>}
     </div>
     {showSessions ? <ul className="mt-3 space-y-1 border-t border-border pt-2">
       {sessions.map((session) => <li key={session.id} className="flex items-center gap-2 rounded-lg px-1 py-1">
