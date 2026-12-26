@@ -631,6 +631,8 @@ pub struct Claimed {
     pub shared: bool,
     /// Teams are open to this person, so personal Tara may read theirs. Set by the worker.
     pub teams: bool,
+    /// What the person said or sent calls for the on-demand tools (`Tools::on_demand`). Set by the worker.
+    pub wants_group: bool,
 }
 
 /// How much Tara asks before acting: `standard` asks for destructive or external tools only,
@@ -773,6 +775,7 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
         team: row.get("team"),
         shared: row.get::<Option<Uuid>, _>("team").is_some() && row.get("open_chat"),
         teams: false,
+        wants_group: false,
     }))
 }
 
@@ -1091,6 +1094,26 @@ impl Claimed {
         )
         .bind(self.chat)
         .bind(self.seq)
+        .fetch_all(db)
+        .await?)
+    }
+
+    /// The start of each thing the person wrote in this chat up to now, and whether they sent a picture. A subagent has
+    /// only its task.
+    pub async fn said_and_sent(&self, db: &PgPool) -> Result<Vec<(String, bool)>> {
+        Ok(sqlx::query_as(
+            "SELECT coalesce(left(CASE jsonb_typeof(m.body->'content') WHEN 'string' THEN m.body->>'content'
+                        WHEN 'array' THEN (SELECT string_agg(part->>'text', ' ') FROM jsonb_array_elements(m.body->'content') part
+                                           WHERE part->>'type' = 'text') END, 2000), ''),
+                    m.body->'content' @? '$[*] ? (@.type == \"image_url\")' IS TRUE
+             FROM core.turn t JOIN core.message m ON m.turn_id = t.id
+             WHERE m.body->>'role' = 'user'
+               AND CASE WHEN $4 THEN t.id = $3 ELSE t.chat_id = $1 AND t.parent_id IS NULL AND t.seq <= $2 END",
+        )
+        .bind(self.chat)
+        .bind(self.seq)
+        .bind(self.turn)
+        .bind(self.parent.is_some())
         .fetch_all(db)
         .await?)
     }

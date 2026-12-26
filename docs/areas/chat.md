@@ -29,15 +29,21 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   waits its turn (10 waiting per chat, 100 per account); the web shows it as Queued and sends in order.
 - A session has no end: auto context (`crates/chat/src/context.rs`) keeps what each step sends inside a budget (the
   model's window, at most 400k tokens). Earlier turns that do not fit are summarised into `core.chat.digest`; inside
-  a reply, old tool results are cut to their start, then old steps are summarised into `core.turn.digest` by the
+  a reply, old tool results are cut to their start (8 messages at a time, `CUT_EVERY`, so providers can reuse the start of
+  the prompt between cuts), then old steps are summarised into `core.turn.digest` by the
   same model on the person's credit. Everything stays saved; only what the model rereads shrinks. A reply may take
-  100 steps. Model windows are in `context::window`; a model not listed is taken as 128k.
+  100 steps. Model windows are in `context::window`; a model not listed is taken as 128k. A picture counts as 1,600 tokens
+  whatever its file size (`PICTURE_TOKENS`, an estimate).
 - **Progressive tools load per chat session:** `load_tools` adds tools to the session and `unload_tools` removes
   them; loaded tools stay offered on later replies in the same chat until unloaded. A new chat starts with only the
   pinned tools. The session set is replayed from saved `load_tools`/`unload_tools` calls in the chat's main turns
   (`Claimed::tool_messages` in `store.rs`; a subagent sees only its own turn). `search_tools` marks loaded cards,
   the session cap is 32, and unloading frees a slot. Earlier replies' meta-tool calls are hidden from model history
-  (`forget_tool_loading`). Pinned tools are always offered (`ChatTools::pinned`).
+  (`forget_tool_loading`). Pinned tools are always offered (`ChatTools::pinned`), so each is paid for on every step.
+- **Drawing tools come only when a chat needs them** (`Tools::on_demand`, `DRAWING` in `services/core/src/chat_tools.rs`):
+  they and their long guide are pinned once the person sent a picture, used one of `DRAWING_WORDS` (English, Burmese, Thai)
+  or Tara loaded one of them, and then stay for the whole chat. Until then a one-line hint says how to load them. A word
+  missed costs one step. Team chats have their own list and are not touched. Gap: words in other languages are not listed.
 - Load: `crates/chat/tests/load.rs` (ignored; `scripts/load.ps1`) runs one core copy with a stand-in model and Tara Gateway
   over HTTP; results in `docs/benchmarks/`. Point `TEST_DATABASE_URL` at a throwaway Neon branch, never Postgres on
   Windows (100 ms or more a statement). The ceiling is database round trips and locks, not CPU or RAM. Gap: not yet

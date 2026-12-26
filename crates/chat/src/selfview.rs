@@ -76,9 +76,8 @@ async fn status(chat: &Chat, claimed: &Claimed, place: Option<&Place>) -> tara_d
         .filter(|digest| digest.manual && digest.upto >= 0)
         .map(|digest| digest.upto);
     let found = claimed.history(&chat.db, (budget as f64 * context::EARLIER_SHARE) as u64, manual_upto).await?;
-    let instructions = chat
-        .tools
-        .brief()
+    let instructions = worker::brief_now(chat, claimed)
+        .await?
         .map_or(0, |brief| context::tokens(&[json!({"role": "system", "content": brief})]));
     let messages = claimed.messages(&chat.db).await?;
     let offered = worker::tools_offered(chat, claimed, place, &messages).await;

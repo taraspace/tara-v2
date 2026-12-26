@@ -141,6 +141,8 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
     let started = Instant::now();
     // A lookup that fails only leaves the team tools out.
     claimed.teams = claimed.team.is_none() && chat.teams.allows(&chat.db, claimed.account).await.unwrap_or(false);
+    // Read once for the whole reply.
+    claimed.wants_group = wants_group(&chat, &claimed).await;
     // The team's Brain shows who is working.
     if let Some(team) = claimed.team.filter(|_| claimed.parent.is_none()) {
         tara_teams::ping(&chat.db, &chat.realtime, team, "sessions").await;
@@ -473,7 +475,8 @@ async fn fit(chat: &Chat, claimed: &Claimed, place: Option<&Place>, user: &User,
         None => {
             let brief = match place {
                 Some(place) => chat.tools.brief_in(place, claimed.shared),
-                None => chat.tools.brief().filter(|_| scope != ToolScope::FellowChannel),
+                None if scope == ToolScope::FellowChannel => None,
+                None => brief_now(chat, claimed).await.map_err(db)?,
             };
             if let Some(brief) = brief {
                 system.push(json!({"role": "system", "content": brief}));
@@ -834,12 +837,13 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
             catalog,
         };
     }
-    if let Some(pinned) = chat.tools.pinned() {
-        let pinned = tool_catalog::pinned_available(&catalog, &pinned, offered);
+    if chat.tools.pinned().is_some() {
         let session = match claimed.tool_messages(&chat.db).await {
             Ok(messages) => messages,
             Err(_) => messages.to_vec(),
         };
+        let pinned = pinned_now(chat, claimed, &session).unwrap_or_default();
+        let pinned = tool_catalog::pinned_available(&catalog, &pinned, offered);
         let loaded = tool_catalog::loaded_from_messages(&session, &catalog, &pinned, offered);
         let mut tools = Vec::new();
         let mut allowed = HashSet::new();
@@ -889,6 +893,36 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
         allowed: None,
         catalog,
     }
+}
+
+/// Whether what the person wrote or sent calls for the on-demand tools. A lookup that fails only leaves them to be loaded
+/// by name.
+pub(crate) async fn wants_group(chat: &Chat, claimed: &Claimed) -> bool {
+    let Some(group) = chat.tools.on_demand().filter(|_| claimed.team.is_none()) else {
+        return false;
+    };
+    let said = claimed.said_and_sent(&chat.db).await.unwrap_or_default();
+    said.iter().any(|(text, picture)| *picture || tool_catalog::calls_for(text, group.words))
+}
+
+/// The tools' brief for a personal chat, with the on-demand tools' guide or how to get them.
+pub(crate) async fn brief_now(chat: &Chat, claimed: &Claimed) -> Result<Option<String>> {
+    let (Some(brief), Some(group)) = (chat.tools.brief(), chat.tools.on_demand()) else {
+        return Ok(chat.tools.brief());
+    };
+    let offered = claimed.wants_group || tool_catalog::ever_loaded(&claimed.tool_messages(&chat.db).await?, &group.names);
+    Ok(Some(format!("{brief}\n{}", if offered { group.brief } else { group.hint })))
+}
+
+/// What this chat always offers now: the pinned tools, then the on-demand ones once it has called for them.
+fn pinned_now(chat: &Chat, claimed: &Claimed, session: &[Value]) -> Option<Vec<String>> {
+    let mut pinned = chat.tools.pinned()?;
+    if let Some(group) = chat.tools.on_demand()
+        && (claimed.wants_group || tool_catalog::ever_loaded(session, &group.names))
+    {
+        pinned.extend(group.names);
+    }
+    Some(pinned)
 }
 
 pub(crate) async fn tools_offered(chat: &Chat, claimed: &Claimed, place: Option<&Place>, messages: &[Value]) -> Vec<Value> {
@@ -1381,14 +1415,24 @@ fn ended(call: &Call, ok: bool, content: &str) -> Value {
 /// Tool search and loading need the chat's saved turn, so they are run here beside the self-view tools.
 async fn run_meta(chat: &Chat, claimed: &Claimed, name: &str, arguments: &Value, call_id: &str) -> std::result::Result<Value, String> {
     let catalog = catalog(chat, claimed);
-    let Some(pinned) = chat.tools.pinned() else {
-        return Err("Tool search is not enabled for this chat.".into());
-    };
     let allow_ask = claimed.can_ask || claimed.approval == store::Approval::Yolo;
     let messages = claimed
         .tool_messages(&chat.db)
         .await
         .map_err(|error| format!("Could not read the chat: {}", error.1))?;
+    // The step that loads one of the on-demand tools was offered the list without them, and is answered by that list.
+    let before: Vec<Value> = messages
+        .iter()
+        .filter(|message| {
+            !message["tool_calls"]
+                .as_array()
+                .is_some_and(|calls| calls.iter().any(|call| call["id"] == call_id))
+        })
+        .cloned()
+        .collect();
+    let Some(pinned) = pinned_now(chat, claimed, &before) else {
+        return Err("Tool search is not enabled for this chat.".into());
+    };
     match name {
         tool_catalog::SEARCH => tool_catalog::search_result(&catalog, &pinned, &messages, arguments, allow_ask),
         tool_catalog::LOAD => tool_catalog::load_result(&catalog, &pinned, &messages, call_id, arguments, allow_ask),
