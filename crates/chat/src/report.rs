@@ -117,7 +117,7 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         Some(at) => &turns[at],
         None => last.unwrap_or(&empty),
     };
-    let claimed = store::Claimed {
+    let mut claimed = store::Claimed {
         turn: if active.is_some() { basis.id } else { Uuid::new_v4() },
         chat: chat_id,
         account,
@@ -139,7 +139,9 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         team: place.as_ref().map(|place| place.team),
         shared,
         teams,
+        wants_group: false,
     };
+    claimed.wants_group = worker::wants_group(chat, &claimed).await;
     let saved_digest = store::chat_digest(&chat.db, chat_id).await?;
     let manual_upto = saved_digest
         .as_ref()
@@ -155,9 +157,12 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         parts.push(json!({"name": name, "tokens": context::tokens(std::slice::from_ref(&message))}));
         into.push(message);
     };
-    if worker::tool_scope(&chat.db, chat_id).await != worker::ToolScope::FellowChannel
-        && let Some(brief) = place.as_ref().map_or_else(|| chat.tools.brief(), |place| chat.tools.brief_in(place, shared))
-    {
+    let brief = match &place {
+        _ if worker::tool_scope(&chat.db, chat_id).await == worker::ToolScope::FellowChannel => None,
+        Some(place) => chat.tools.brief_in(place, shared),
+        None => worker::brief_now(chat, &claimed).await?,
+    };
+    if let Some(brief) = brief {
         add_instruction("Tools brief", brief, &mut instructions, &mut parts);
     }
     if claimed.genius {
