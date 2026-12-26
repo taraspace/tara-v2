@@ -53,7 +53,7 @@ impl Notes {
             spec(
                 "write_note",
                 "write",
-                "Save a new private note for the person, such as the report at the end of a research job. Only they can read it.",
+                "Save a new private note that only the person can read. Only when they asked to have something saved, or for the report of a research job.",
                 json!({"title": title, "markdown": markdown}),
                 &["title", "markdown"],
                 false,
