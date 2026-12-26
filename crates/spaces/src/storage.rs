@@ -5,10 +5,12 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use axum::body::Body;
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use tara_db::{Error, Result, StatusCode};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 #[derive(Clone)]
 pub struct R2 {
@@ -125,7 +127,27 @@ impl Storage {
             Storage::R2(r2) => r2.send(reqwest::Method::GET, key, Bytes::new()).await,
         }
     }
+
+    /// An object, or its bytes from the first to the last named, passed on as they arrive instead of held in memory.
+    pub(crate) async fn open(&self, key: &str, part: Option<(u64, u64)>) -> Result<Body> {
+        match self {
+            Storage::Off => Err(off()),
+            // Development only: just the part asked for is read.
+            Storage::Folder(folder) => {
+                let mut file = tokio::fs::File::open(folder.join(key)).await.map_err(|_| failed("read"))?;
+                let (first, last) = part.unwrap_or((0, u64::MAX - 1));
+                file.seek(std::io::SeekFrom::Start(first)).await.map_err(|_| failed("read"))?;
+                let mut bytes = Vec::new();
+                file.take(last - first + 1).read_to_end(&mut bytes).await.map_err(|_| failed("read"))?;
+                Ok(Body::from(bytes))
+            }
+            Storage::R2(r2) => r2.open(key, part).await,
+        }
+    }
 }
+
+/// The longest one answer to a player may take. It asks again, for the rest, if it is cut off.
+const OPEN_SECONDS: u64 = 60 * 60;
 
 impl R2 {
     /// A HEAD: the object's length, or `None` when it is not there.
@@ -157,6 +179,24 @@ impl R2 {
             .get("content-length")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse().ok()))
+    }
+
+    async fn open(&self, key: &str, part: Option<(u64, u64)>) -> Result<Body> {
+        let mut request = self.client.get(self.presign("GET", key, 60)).timeout(Duration::from_secs(OPEN_SECONDS));
+        if let Some((first, last)) = part {
+            request = request.header("range", format!("bytes={first}-{last}"));
+        }
+        // The answer must start soon; how long the rest takes is up to the viewer.
+        let response = tokio::time::timeout(Duration::from_secs(20), request.send())
+            .await
+            .map_err(|_| failed("too slow"))?
+            .map_err(|_| failed("unreachable"))?;
+        // A whole file where a part was asked for would be the wrong bytes.
+        let expected = if part.is_some() { 206 } else { 200 };
+        if response.status().as_u16() != expected {
+            return Err(failed(response.status().as_str()));
+        }
+        Ok(Body::from_stream(response.bytes_stream()))
     }
 
     fn presign(&self, method: &str, key: &str, seconds: u64) -> String {
@@ -312,6 +352,10 @@ mod tests {
         storage.put("check/round-trip", Bytes::from_static(b"tara")).await.unwrap();
         assert_eq!(storage.get("check/round-trip").await.unwrap(), "tara");
         assert!(storage.get("check/not-there").await.is_err());
+        for (part, expected) in [(None, "tara"), (Some((1, 2)), "ar"), (Some((3, 3)), "a")] {
+            let body = storage.open("check/round-trip", part).await.unwrap();
+            assert_eq!(axum::body::to_bytes(body, 10).await.unwrap(), expected);
+        }
         storage.delete("check/round-trip").await.unwrap();
         assert!(storage.get("check/round-trip").await.is_err());
         storage.delete("check/round-trip").await.unwrap();

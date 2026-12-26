@@ -2,7 +2,7 @@
 
 import type { Space, SpaceFile } from "@tara/sdk";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type SyntheticEvent } from "react";
 import { Check, Download, EyeOff, FileText, Film, Flag, MessageSquare, Music, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
@@ -42,7 +42,7 @@ const iconFor = (type: string) => (type.startsWith("audio/") ? Music : type.star
 const DELETE_AT_ONCE = 100;
 
 /** A file being looked at. A quick action knows only the id and its label. */
-type Looking = { id: string; name: string };
+type Looking = { id: string; name: string; type?: string };
 
 type Props = { slug: string; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
 
@@ -152,7 +152,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   const picked = picking ? files?.filter((file) => picking.has(file.id) && mayDelete(file)) ?? [] : [];
   const stopPicking = () => { setPicking(null); setSure(false); };
   const tap = (file: SpaceFile) => {
-    if (!picking) { setLooking({ id: file.id, name: file.name }); return; }
+    if (!picking) { setLooking({ id: file.id, name: file.name, type: file.type }); return; }
     const next = new Set(picking);
     if (!next.delete(file.id)) next.add(file.id);
     setSure(false);
@@ -284,15 +284,47 @@ function Tick({ on, className = "" }: { on: boolean; className?: string }) {
   </span>;
 }
 
-/** Sound or video, played from the bytes already here, so jumping around in it works on phones too. */
-function Player({ url, video, name, onDownload }: { url: string; video: boolean; name: string; onDownload: () => void }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <NoPreview why="This browser can't play this file." onDownload={onDownload} />;
-  if (video) return <video src={url} controls playsInline preload="metadata" aria-label={name} onError={() => setFailed(true)} className="mx-auto max-h-[70dvh] max-w-full rounded-lg bg-black" />;
+/** Sound or video, played as it arrives: the browser asks the core for the parts it needs. An address ends after ten
+ * minutes, so when one stops working a fresh one takes over at the same place. */
+function Player({ url: first, video, name, fresh, onDownload }: { url: string; video: boolean; name: string; fresh: () => Promise<string>; onDownload: () => void }) {
+  const [url, setUrl] = useState(first);
+  const [failed, setFailed] = useState<string | null>(null);
+  // Whether this address has played: one that never did is a file this browser cannot play.
+  const worked = useRef(false);
+  const resume = useRef<{ at: number; rate: number } | null>(null);
+  // Kept here because a browser may pause by itself just before it says the address stopped working.
+  const playing = useRef(false);
+  const onError = (event: SyntheticEvent<HTMLMediaElement>) => {
+    if (!worked.current) { setFailed("This browser can't play this file."); return; }
+    const media = event.currentTarget;
+    worked.current = false;
+    resume.current = { at: media.currentTime, rate: media.playbackRate };
+    // Two addresses made in the same second are the same one, which would not load again by itself.
+    fresh().then((next) => { if (next === url) media.load(); else setUrl(next); }, (failure) => setFailed(errorText(failure)));
+  };
+  const onLoadedMetadata = (event: SyntheticEvent<HTMLMediaElement>) => {
+    worked.current = true;
+    const from = resume.current;
+    resume.current = null;
+    if (!from) return;
+    const media = event.currentTarget;
+    media.currentTime = from.at;
+    media.playbackRate = from.rate;
+    // Refused when the browser wants a tap first: the controls are there for it.
+    if (playing.current) media.play().catch(() => undefined);
+  };
+  const events = {
+    onError,
+    onLoadedMetadata,
+    onPlay: () => { playing.current = true; },
+    onPause: (event: SyntheticEvent<HTMLMediaElement>) => { if (!event.currentTarget.error) playing.current = false; },
+  };
+  if (failed) return <NoPreview why={failed} onDownload={onDownload} />;
+  if (video) return <video src={url} controls playsInline preload="metadata" aria-label={name} {...events} className="mx-auto max-h-[70dvh] max-w-full rounded-lg bg-black" />;
   return <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-border bg-card p-6">
     <span className="grid size-20 place-items-center rounded-2xl bg-muted"><Music className="size-8 text-muted-foreground" aria-hidden="true" /></span>
     <p className="w-full text-center text-sm font-medium break-words">{name}</p>
-    <audio src={url} controls preload="metadata" aria-label={name} onError={() => setFailed(true)} className="w-full" />
+    <audio src={url} controls preload="metadata" aria-label={name} {...events} className="w-full" />
   </div>;
 }
 
@@ -317,7 +349,9 @@ type ViewerProps = {
   onText: (text: string) => void;
 };
 
-type Content = { url: string; type: ReturnType<typeof sniff>; text: string };
+type Content = { url: string; type: string; text: string };
+
+const isMedia = (type: string) => type.startsWith("audio/") || type.startsWith("video/");
 
 /** One file, filling the panel: what it is and what can be done with it are in Orbit's bar. */
 function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText }: ViewerProps) {
@@ -334,9 +368,16 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   useEffect(() => {
     let stale = false;
     let url = "";
-    read(looking.id).then(
+    const open = async () => {
+      // Sound and video are not fetched here: the player does that, part by part.
+      if (looking.type && !isMedia(looking.type)) return read(looking.id);
+      const about = await spacesClient.about(slug, looking.id);
+      return isMedia(about.type) ? { url: about.url, type: about.type, text: "" } : read(looking.id);
+    };
+    open().then(
       (buffer) => {
         if (stale) return;
+        if (!(buffer instanceof ArrayBuffer)) { setContent(buffer); return; }
         const type = sniff(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16)));
         url = URL.createObjectURL(new Blob([buffer], { type }));
         setContent({ url, type, text: type === "text/plain" ? new TextDecoder().decode(buffer) : "" });
@@ -344,7 +385,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
       (failure) => { if (!stale) setProblem(errorText(failure)); },
     );
     return () => { stale = true; if (url) URL.revokeObjectURL(url); };
-  }, [read, looking.id]);
+  }, [read, slug, looking.id, looking.type]);
 
   const name = file?.name ?? looking.name;
   const pdf = content?.type === "application/pdf";
@@ -364,15 +405,21 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     await spacesClient.remove(slug, looking.id);
     onGone();
   });
-  const download = () => {
+  const fresh = async () => (await spacesClient.about(slug, looking.id)).url;
+  const download = async () => {
     if (!content) return;
     const link = document.createElement("a");
-    link.href = content.url;
+    try {
+      link.href = isMedia(content.type) ? await fresh() : content.url;
+    } catch (failure) {
+      setProblem(errorText(failure));
+      return;
+    }
     link.download = name;
     link.click();
   };
   const menu: AppAction[] = [];
-  if (content) menu.push({ label: "Download", icon: Download, onSelect: download });
+  if (content) menu.push({ label: "Download", icon: Download, onSelect: () => void download() });
   if (owner && file && (file.state === "shown" || file.state === "waiting")) menu.push({ label: "Hide", icon: EyeOff, onSelect: () => void onAct(() => spacesClient.setState(slug, file.id, "hidden")) });
   if (owner && file?.state === "shown" && !isButton && space.actions.length < 6) menu.push({ label: "Add as button", icon: SquarePlus, onSelect: () => void onAct(() => spacesClient.update(slug, { actions: [...space.actions, { kind: "file", label: buttonLabel(file.name), fileId: file.id }] })) });
   if (!guest && !owner && file && !file.mine && !reporting) menu.push({ label: "Report", icon: Flag, onSelect: () => setReporting(true) });
@@ -381,8 +428,8 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   const note = file ? [noteFor(file), file.reports ? `Reported ${file.reports}×` : null].filter(Boolean).join(" · ") : "";
   const shownContent = () => {
     if (!content) return null;
-    if (content.type.startsWith("audio/") || content.type.startsWith("video/")) return <Player url={content.url} video={content.type.startsWith("video/")} name={name} onDownload={download} />;
-    if (content.type === "application/octet-stream") return <NoPreview why="This kind of file has no preview here." onDownload={download} />;
+    if (isMedia(content.type)) return <Player url={content.url} video={content.type.startsWith("video/")} name={name} fresh={fresh} onDownload={() => void download()} />;
+    if (content.type === "application/octet-stream") return <NoPreview why="This kind of file has no preview here." onDownload={() => void download()} />;
     if (content.type !== "text/plain") {
       // Bytes already in the page, which `next/image` cannot load.
       // eslint-disable-next-line @next/next/no-img-element
