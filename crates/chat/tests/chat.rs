@@ -143,6 +143,8 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
 struct Fake {
     ran: Mutex<Vec<(String, String)>>,
     pinned: Mutex<Option<Vec<String>>>,
+    /// Offers `slow_note` only on demand.
+    on_demand: Mutex<bool>,
 }
 
 impl Fake {
@@ -164,6 +166,15 @@ impl Tools for Fake {
 
     fn pinned(&self) -> Option<Vec<String>> {
         self.pinned.lock().unwrap().clone()
+    }
+
+    fn on_demand(&self) -> Option<tara_chat::ToolGroup> {
+        self.on_demand.lock().unwrap().then(|| tara_chat::ToolGroup {
+            names: vec!["slow_note".into()],
+            words: &["poster"],
+            brief: "The guide.".into(),
+            hint: "The hint.".into(),
+        })
     }
 
     fn list(&self) -> Vec<ToolSpec> {
@@ -1018,6 +1029,43 @@ async fn send_photo(s: &Setup, token: &str, chat: Uuid, key: &str, url: &str, te
         Some(json!({"id": turn, "text": text, "model": "m", "images": [{"key": key, "url": url}]})),
     )
     .await
+}
+
+/// A chat pays for the on-demand tools only once it calls for them, and then keeps them.
+#[tokio::test]
+async fn on_demand_tools_come_with_a_word_a_picture_or_a_load() {
+    let Some(s) = setup().await else { return };
+    *s.tools.pinned.lock().unwrap() = Some(vec!["look".into()]);
+    *s.tools.on_demand.lock().unwrap() = true;
+    let (user, token) = sign_in(&s.db).await;
+    let _worker = s.worker();
+    let offered = || s.model.offered.lock().unwrap().iter().any(|name| name == "slow_note");
+
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "hello").await;
+    settled(&s, &token, chat).await;
+    assert!(!offered());
+    send(&s, &token, chat, "two posters please").await;
+    settled(&s, &token, chat).await;
+    assert!(offered());
+    send(&s, &token, chat, "hello").await;
+    settled(&s, &token, chat).await;
+    assert!(offered(), "it stays for the chat");
+
+    let loads = Uuid::new_v4();
+    send(&s, &token, loads, "load slow_note").await;
+    let value = settled(&s, &token, loads).await;
+    assert!(said(&value).join("\n").contains("\"loaded\":[\"slow_note\"]"), "{value}");
+    assert!(offered());
+    send(&s, &token, loads, "unload slow_note").await;
+    settled(&s, &token, loads).await;
+    assert!(offered(), "it does not come and go");
+
+    let photo = Uuid::new_v4();
+    let (status, body) = send_photo(&s, &token, photo, &format!("chat/{user}/photo.jpg"), PHOTO_URL, "hello").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    settled(&s, &token, photo).await;
+    assert!(offered());
 }
 
 #[tokio::test]

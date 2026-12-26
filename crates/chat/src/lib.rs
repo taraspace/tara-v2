@@ -50,6 +50,7 @@ pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
 pub use routes::router;
 pub use store::{FellowSession, Sent, SentPicture, editor_open, send as send_message, send_in as send_message_in, sent_picture, set_pinned, tool_calls};
+pub use tool_catalog::calls_for;
 pub use worker::work;
 
 /// A tool the model may call.
@@ -71,12 +72,29 @@ pub const FELLOWS_AREA: &str = "fellows";
 
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
 
+/// Tools sent only in a chat that calls for them, together with what the model must know to use them. Sent with every step
+/// of every chat they would be paid for each time, mostly unused.
+pub struct ToolGroup {
+    pub names: Vec<String>,
+    /// Beginnings of words that call for the group, lower case. A script written without spaces matches anywhere.
+    pub words: &'static [&'static str],
+    /// Added to `Tools::brief` when the group is offered.
+    pub brief: String,
+    /// Added in its place when it is not: how to get it.
+    pub hint: String,
+}
+
 /// Where tool calls go. `once` is the same for every try of the same call, so a tool can ignore a repeat.
 pub trait Tools: Send + Sync {
     fn list(&self) -> Vec<ToolSpec>;
     /// Names always offered before searching. `None` offers every listed tool, as before; `Some` turns on
     /// progressive tool loading: only these tools are sent at first, plus `search_tools` and `load_tools`.
     fn pinned(&self) -> Option<Vec<String>> {
+        None
+    }
+    /// Tools pinned as well once a chat has a picture or one of the group's words from the person, or has loaded one of
+    /// them; from then on they stay for the whole chat. Only with progressive loading.
+    fn on_demand(&self) -> Option<ToolGroup> {
         None
     }
     fn call<'a>(&'a self, account: Uuid, name: &'a str, arguments: Value, once: &'a str) -> ToolFuture<'a>;

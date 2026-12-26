@@ -10,10 +10,10 @@ processes of its own. What Tara reads about its operations is `crates/pentool/GU
 - **Operations** (`crates/pentool/src/ops.rs`): put-shape, put-path, put-text, put-image, put-svg, set, move, place, rotate,
   flip, order, delete, duplicate, rename, arrange, align, groups, set-style, set-canvas, pages and layers. All or none are
   done; an unknown key is refused, and so is anything naming a file or a link. Text `y` is the first line's baseline.
-- **Tools are always offered:** the design tools (`create_design`, `list_designs`, `read_design`, `edit_design`,
+- **Tools come with the first sign of drawing:** the design tools (`create_design`, `list_designs`, `read_design`, `edit_design`,
   `undo_design`, `render_design`, `export_design`, `delete_design`) and the Images editor tools (`generate_image`, `edit_image`,
-  `adjust_picture`) and the asset tools are pinned in `ChatTools::pinned`, so a new reply starts with them instead of
-  searching first. Their descriptions name common requests (poster, logo, card, banner) so `search_tools` finds them too.
+  `adjust_picture`) and the asset tools are `DRAWING` (`ChatTools::on_demand`): offered from the first step of a chat with a
+  picture (an open design is sent as one) or a word for it, and loaded by name otherwise (`docs/areas/chat.md`). Their descriptions name common requests (poster, logo, card, banner) so `search_tools` finds them too.
 - **Two at once:** a write is compare-and-swap (`Files::swap`) and is applied again to what the other side saved, up to 8
   times, so Tara and the person can edit one design together. `GET /v1/designs/{name}/events` (session only) pushes
   `changed` with the new revision; it needs a direct Postgres connection (LISTEN).

@@ -316,6 +316,35 @@ fn simulate(messages: &[Value], catalog: &[ToolSpec], pinned: &[String], allow_a
     state
 }
 
+/// Whether the person's words call for a group: one of its words begins a word of theirs, or, for a script written
+/// without spaces, is anywhere in the text.
+pub fn calls_for(text: &str, group: &[&str]) -> bool {
+    let text = text.to_lowercase();
+    let said = words(&text);
+    group.iter().any(|word| {
+        if word.is_ascii() {
+            said.iter().any(|part| part.starts_with(word))
+        } else {
+            text.contains(word)
+        }
+    })
+}
+
+/// Whether this chat ever asked `load_tools` for one of `names`. Unloading does not undo it: the offered tools would
+/// change back and forth.
+pub fn ever_loaded(messages: &[Value], names: &[String]) -> bool {
+    messages
+        .iter()
+        .flat_map(|message| message["tool_calls"].as_array().into_iter().flatten())
+        .filter(|call| call["function"]["name"] == LOAD)
+        .filter_map(|call| serde_json::from_str::<Value>(call["function"]["arguments"].as_str()?).ok())
+        .any(|arguments| {
+            arguments["names"]
+                .as_array()
+                .is_some_and(|asked| asked.iter().filter_map(Value::as_str).any(|name| names.iter().any(|own| own == name)))
+        })
+}
+
 /// The tools loaded by `load_tools`/`unload_tools` calls saved in this chat session's messages, in load order.
 pub fn loaded_from_messages(messages: &[Value], catalog: &[ToolSpec], pinned: &[String], allow_ask: bool) -> Vec<String> {
     simulate(messages, catalog, pinned, allow_ask).loaded

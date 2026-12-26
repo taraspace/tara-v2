@@ -5,6 +5,8 @@
 //!    summarised once into the chat's digest (`core.chat.digest`), sent as a system message.
 //! 2. Inside the reply, results and long arguments of steps older than the last [`KEEP_RECENT`] messages are cut
 //!    to their start. The call already ran and the whole result stays saved; only what the model rereads shrinks.
+//!    They are cut [`CUT_EVERY`] messages at a time: providers reuse a prompt only up to the first thing that changed, so
+//!    cutting one more message on every step made almost the whole reply be paid for again each time.
 //! 3. Still too much: the oldest steps are summarised by the model into the turn's digest (`core.turn.digest`),
 //!    added to the task, down to half the budget, so a digest is written seldom rather than on every step.
 //! 4. Still too much (one step on its own is huge): every result is cut, the last step's too.
@@ -21,7 +23,11 @@ pub const CEILING: u64 = 400_000;
 const BYTES_PER_TOKEN: f64 = 3.0;
 pub const EARLIER_SHARE: f64 = 0.35;
 pub const KEEP_RECENT: usize = 8;
-const CUT_RESULT_CHARS: usize = 2_000;
+/// How many messages the cut moves by. Between moves what was sent before is sent again byte for byte. Larger reuses more
+/// of the prompt but leaves more uncut, and a member pays for all of it: replayed on 390 real replies (2026-12-26), 16
+/// made replies of 4 to 30 steps 11% to 12% longer than cutting on every step, and 8 made all of them 12% shorter on the whole.
+const CUT_EVERY: usize = 8;
+const CUT_RESULT_CHARS: usize = 1_200;
 const CUT_ARGUMENT_CHARS: usize = 800;
 const KEEP_ARGUMENT_CHARS: usize = 400;
 const CUT_TEXT_CHARS: usize = 6_000;
@@ -64,9 +70,21 @@ pub fn budget(model: &str) -> u64 {
     CEILING.min(room * 3 / 4)
 }
 
+/// What one picture counts as. A model reads a picture by its size on screen, not by the length of its file: counted as
+/// text, one photo looked like 100,000 tokens and more, and a reply with pictures was summarised with most of its room free.
+/// An estimate: providers differ, and the real count comes back with each call.
+const PICTURE_TOKENS: u64 = 1_600;
+
 pub fn tokens(messages: &[Value]) -> u64 {
-    let bytes: usize = messages.iter().map(|m| m.to_string().len()).sum();
-    (bytes as f64 / BYTES_PER_TOKEN).ceil() as u64
+    let (mut bytes, mut pictures) = (0, 0);
+    for message in messages {
+        bytes += message.to_string().len();
+        for part in message["content"].as_array().into_iter().flatten().filter(|part| part["type"] == "image_url") {
+            bytes -= part["image_url"]["url"].as_str().map_or(0, str::len);
+            pictures += 1;
+        }
+    }
+    (bytes as f64 / BYTES_PER_TOKEN).ceil() as u64 + pictures * PICTURE_TOKENS
 }
 
 fn cut_text(text: &str, keep: usize, what: &str) -> String {
@@ -177,7 +195,7 @@ pub fn plan_turn(messages: &[Value], digest: Option<(usize, &str)>, room: u64, c
             _ => messages[..head].to_vec(),
         };
         let mut rest = messages[from..].to_vec();
-        let keep_from = rest.len().saturating_sub(KEEP_RECENT);
+        let keep_from = rest.len().saturating_sub(KEEP_RECENT) / CUT_EVERY * CUT_EVERY;
         shrink(&mut rest, keep_from, CUT_RESULT_CHARS);
         out.extend(rest);
         out
@@ -360,6 +378,25 @@ mod tests {
         assert!(budget("nemotron-3-ultra-550b") <= CEILING);
     }
 
+    /// A picture's file is base64 inside the message; its length says nothing about what the model reads.
+    #[test]
+    fn a_picture_does_not_count_by_its_file_size() {
+        let picture = |size: usize| {
+            json!({"role": "user", "content": [
+                {"type": "text", "text": "[Before and after]"},
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{}", "A".repeat(size))}}
+            ]})
+        };
+        assert_eq!(tokens(&[picture(100)]), tokens(&[picture(900_000)]));
+        assert!((PICTURE_TOKENS..PICTURE_TOKENS + 100).contains(&tokens(&[picture(900_000)])));
+        // Words beside it, and text that only looks like a picture, still count in full.
+        assert_eq!(tokens(&[json!({"role": "tool", "content": "x".repeat(3_000)})]), 1_010);
+        // Six looks at a photo leave the reply whole: nothing is summarised.
+        let mut messages = turn(6, 1_000);
+        (0..6).for_each(|_| messages.push(picture(900_000)));
+        assert!(matches!(plan_turn(&messages, None, CEILING, true), Plan::Send(_)));
+    }
+
     #[test]
     fn a_small_turn_is_sent_as_it_is() {
         let messages = turn(3, 100);
@@ -371,7 +408,7 @@ mod tests {
 
     #[test]
     fn old_results_are_cut_and_recent_ones_kept() {
-        let messages = turn(10, 5_000);
+        let messages = turn(14, 5_000);
         let Plan::Send(out) = plan_turn(&messages, None, 1_000_000, true) else {
             panic!()
         };
@@ -381,6 +418,22 @@ mod tests {
         // Cut arguments are still JSON.
         let arguments = out[1]["tool_calls"][0]["function"]["arguments"].as_str().unwrap();
         assert!(serde_json::from_str::<Value>(arguments).is_ok());
+    }
+
+    /// Between two moves of the cut, a step sends what the last one sent, unchanged, and only adds to it.
+    #[test]
+    fn most_steps_only_add_to_what_was_sent() {
+        let all = turn(40, 5_000);
+        let sent = |n: usize| match plan_turn(&all[..n], None, 1_000_000, true) {
+            Plan::Send(out) => out,
+            Plan::Digest { .. } => panic!("it fits"),
+        };
+        let ends: Vec<usize> = (3..=all.len()).step_by(2).collect();
+        let kept = ends.windows(2).filter(|pair| sent(pair[1]).starts_with(&sent(pair[0]))).count();
+        let moves = ends.len() - 1 - kept;
+        assert_eq!(moves, (all.len() - 1 - KEEP_RECENT) / CUT_EVERY, "{kept} of {}", ends.len() - 1);
+        // Old results are still cut, however long the reply.
+        assert!(tokens(&sent(all.len())) < tokens(&all) / 2);
     }
 
     #[test]
