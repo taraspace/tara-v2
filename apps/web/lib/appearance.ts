@@ -20,10 +20,13 @@ export type BackdropId = "one" | "aurora" | "dawn" | "ocean" | "forest" | "dusk"
 export type BordersId = "none" | "soft" | "strong";
 export type LayoutId = "flat" | "floating";
 
+/** The ray traced forest over the whole workspace (`app/scene.css`), or the person's own look. */
+export type SceneId = "off" | "morning" | "autumn" | "rain" | "night";
+
 export type ComposerStyleId = "solid" | "glass" | "clear";
 export type ComposerSizeId = "compact" | "normal" | "roomy";
 /** `look`: the number behind the one of a kind look, which `backdrop` and `accent` use as "one" (`lib/one-look.ts`). */
-export type Appearance = { look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId };
+export type Appearance = { scene: SceneId; look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId };
 
 /** The little one on the message box: "look" brings whoever belongs to the one of a kind look, a kind stays with any look. */
 export type BuddyChoice = "look" | "off" | BuddyKind;
@@ -41,7 +44,16 @@ export function buddyOf({ look, backdrop, buddy, buddyName }: Appearance, always
 export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }, { id: "clear", label: "Clear" }];
 export const COMPOSER_SIZES: Array<{ id: ComposerSizeId; label: string }> = [{ id: "compact", label: "Compact" }, { id: "normal", label: "Normal" }, { id: "roomy", label: "Roomy" }];
 
-export const DEFAULT_APPEARANCE: Appearance = { look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own" };
+export const DEFAULT_APPEARANCE: Appearance = { scene: "off", look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own" };
+
+export const SCENES: Array<{ id: Exclude<SceneId, "off">; label: string }> = [
+  { id: "morning", label: "Morning" },
+  { id: "autumn", label: "Autumn" },
+  { id: "rain", label: "After rain" },
+  { id: "night", label: "Fireflies" },
+];
+/** What the forest decides while it is on. The person's own choices stay stored under it, and Flat or Floating stays theirs. */
+const SCENE_CHAT = { surface: "glass", backdrop: "scene", borders: "soft" } as const;
 
 /** The chat area (sidebar and the chat beside it). Each is one `data-chat-*` attribute on <html>, drawn in globals.css. */
 export const SURFACE_OPTIONS: Array<{ id: SurfaceId; label: string; hint: string }> = [
@@ -163,7 +175,7 @@ export function surprise(current: Appearance, random = Math.random): Appearance 
     const left = items.filter((item) => item !== not);
     return left[Math.floor(random() * left.length)];
   };
-  return { ...current, palette: pick(PALETTE_IDS, current.palette), accent: pick(ACCENT_IDS.slice(1), current.accent) };
+  return { ...current, scene: "off", palette: pick(PALETTE_IDS, current.palette), accent: pick(ACCENT_IDS.slice(1), current.accent) };
 }
 const RADIUS_IDS: RadiusId[] = RADIUS_OPTIONS.map((option) => option.id);
 const FONT_IDS: FontId[] = FONT_OPTIONS.map((option) => option.id);
@@ -173,6 +185,7 @@ export function parseAppearance(raw: unknown): Appearance {
   const stored = raw as Partial<Appearance> | null;
   const look = validLook(stored?.look) ? stored.look : null;
   return {
+    scene: stored && SCENES.some((o) => o.id === stored.scene) ? (stored.scene as SceneId) : DEFAULT_APPEARANCE.scene,
     look,
     accent: stored && (ACCENT_IDS.includes(stored.accent as AccentId) || (look !== null && stored.accent === "one")) ? (stored.accent as AccentId) : DEFAULT_APPEARANCE.accent,
     palette: stored && PALETTE_IDS.includes(stored.palette as PaletteId) ? (stored.palette as PaletteId) : DEFAULT_APPEARANCE.palette,
@@ -301,7 +314,7 @@ export function refreshLook() {
 
 /** A look nobody has seen: new colours, backdrop and shapes. Everything else the person chose stays. */
 export function freshLook(current: Appearance, look = newSeed()): Appearance {
-  return { ...current, look, backdrop: "one", accent: "one", surface: current.surface === "solid" ? "glass" : current.surface };
+  return { ...current, scene: "off", look, backdrop: "one", accent: "one", surface: current.surface === "solid" ? "glass" : current.surface };
 }
 
 function radiusValue(id: RadiusId): string {
@@ -314,14 +327,19 @@ function fontStack(id: FontId): string | null {
 
 /** Applies the look to the page. Custom choices win over the theme classes; defaults clear them. */
 export function applyAppearance(appearance: Appearance, root: HTMLElement = document.documentElement) {
-  for (const [name, value] of Object.entries({ ...accentVariables(appearance.accent, appearance.look), ...oneVariables(appearance) })) root.style.setProperty(name, value);
-  if (appearance.accent === "default") {
+  // The colour of a one of a kind look belongs to its backdrop: under the forest, the forest's own is used.
+  const covered = appearance.scene !== "off" && appearance.accent === "one";
+  if (!covered) for (const [name, value] of Object.entries({ ...accentVariables(appearance.accent, appearance.look), ...oneVariables(appearance) })) root.style.setProperty(name, value);
+  if (appearance.accent === "default" || covered) {
     for (const name of Object.keys(accentVariables("ember"))) root.style.removeProperty(name);
   }
   if (appearance.palette === "mono") root.removeAttribute("data-palette");
   else root.setAttribute("data-palette", appearance.palette);
   root.style.setProperty("--radius", radiusValue(appearance.radius));
-  for (const key of ["surface", "backdrop", "borders", "layout"] as const) root.setAttribute(`data-chat-${key}`, appearance[key]);
+  if (appearance.scene === "off") root.removeAttribute("data-scene");
+  else root.setAttribute("data-scene", appearance.scene);
+  const chat = appearance.scene === "off" ? appearance : { ...appearance, ...SCENE_CHAT };
+  for (const key of ["surface", "backdrop", "borders", "layout"] as const) root.setAttribute(`data-chat-${key}`, chat[key]);
   for (const key of ["composerStyle", "composerSize"] as const) root.setAttribute(`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, appearance[key]);
   const stack = fontStack(appearance.font);
   if (stack) root.style.setProperty("--font-geist-sans", stack);
@@ -337,5 +355,5 @@ export function appearanceBootScript(): string {
   const palettes = PALETTE_IDS.slice(1);
   const radii = Object.fromEntries(RADIUS_OPTIONS.map((option) => [option.id, option.value]));
   const fonts = Object.fromEntries(FONT_OPTIONS.map((option) => [option.id, option.stack]));
-  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var one=null;if(a.accent==="one"||a.backdrop==="one")one=JSON.parse(localStorage.getItem(${JSON.stringify(ONE_KEY)})||"null");var v=one&&a.accent==="one"?one:accents[a.accent];if(one)for(var o in one)r.style.setProperty(o,one[o]);if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-chat-"+k,a[k])});["composerStyle","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
+  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var sc=${JSON.stringify(SCENES.map((scene) => scene.id))}.indexOf(a.scene)>=0;var one=null;if((a.accent==="one"||a.backdrop==="one")&&!(sc&&a.accent==="one"))one=JSON.parse(localStorage.getItem(${JSON.stringify(ONE_KEY)})||"null");var v=one&&a.accent==="one"?one:accents[a.accent];if(one)for(var o in one)r.style.setProperty(o,one[o]);if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);var c=sc?Object.assign({},a,${JSON.stringify(SCENE_CHAT)}):a;if(sc)r.setAttribute("data-scene",a.scene);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof c[k]==="string")r.setAttribute("data-chat-"+k,c[k])});["composerStyle","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
 }

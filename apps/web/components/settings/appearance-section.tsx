@@ -5,9 +5,10 @@ import { useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 
 import { SectionHeading } from "@/components/settings/section-heading";
-import { ActingBuddy } from "@/components/chat/look-buddy";
+import { ActingBuddy } from "@/components/chat/buddy-drawing";
 import { BUDDY_SOURCES, lookOf } from "@/lib/buddy";
 import { buddyClient, useBuddyStore } from "@/stores/buddy-store";
+import { PICTURES } from "@/components/marketing/landing/forest/forest-pictures";
 import { changeLook } from "@/components/workspace/look-keys";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
@@ -27,6 +28,7 @@ import {
   FONT_OPTIONS,
   PALETTE_OPTIONS,
   RADIUS_OPTIONS,
+  SCENES,
   freshLook,
   getAppearanceServerSnapshot,
   getAppearanceSnapshot,
@@ -78,7 +80,9 @@ export function AppearanceSection() {
   const [acting, setActing] = useState<{ kind: BuddyKind; count: number } | null>(null);
 
   const choose = <K extends keyof Appearance>(key: K, value: Appearance[K]) => {
-    setStoredAppearance({ ...appearance, [key]: value });
+    // The forest covers these, so choosing one means the person wants their own look back.
+    const own = key === "palette" || key === "surface" || key === "backdrop" || key === "borders";
+    setStoredAppearance({ ...appearance, ...(own ? { scene: "off" } : {}), [key]: value });
   };
 
   const reset = () => resetStoredAppearance();
@@ -94,6 +98,19 @@ export function AppearanceSection() {
         {(["light", "dark", "system"] as const).map((value) => <label key={value} className={`flex min-h-16 cursor-pointer items-center justify-center rounded-lg border border-border px-2 ${picked}`}>
           <input type="radio" name="settings-theme" value={value} checked={mounted && theme === value} onChange={() => setTheme(value)} className="sr-only" />
           <span className="text-[15px] font-medium capitalize">{value}</span>
+        </label>)}
+      </div>
+    </fieldset>
+    <fieldset className={fieldset}>
+      <legend className={legend}>Forest</legend>
+      <p className={hint}>A real-looking forest behind your whole workspace, with light and shadow. Works with Flat and Floating. Your own look is kept, and Off brings it back.</p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {([{ id: "off", label: "Off" }, ...SCENES] as const).map((scene) => <label key={scene.id} className={`flex cursor-pointer flex-col gap-2 rounded-lg border border-border p-1.5 pb-2 ${picked}`}>
+          <input type="radio" name="settings-scene" value={scene.id} checked={appearance.scene === scene.id} onChange={() => choose("scene", scene.id)} className="sr-only" />
+          {scene.id === "off" ? <span aria-hidden="true" className="grid h-16 w-full place-items-center rounded-md bg-muted"><Ban className="size-5 text-muted-foreground" /></span>
+            // eslint-disable-next-line @next/next/no-img-element -- already a small picture
+            : <img src={PICTURES[scene.id].wide.small} alt="" loading="lazy" className="h-16 w-full rounded-md object-cover" />}
+          <span className="text-center text-sm font-medium">{scene.label}</span>
         </label>)}
       </div>
     </fieldset>

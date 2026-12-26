@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { Buddy } from "@/components/chat/look-buddy";
+import { Buddy } from "@/components/chat/buddy-drawing";
 import { buddyOf, freshLook, getAppearanceSnapshot, refreshLook, setStoredAppearance, type Appearance } from "@/lib/appearance";
 import { oneLook, type OneLook } from "@/lib/one-look";
 

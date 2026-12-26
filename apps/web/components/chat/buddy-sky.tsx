@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { BuddyStar } from "@tara/sdk";
 
-import { BuddyShape } from "@/components/chat/look-buddy";
+import { BuddyShape } from "@/components/chat/buddy-drawing";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { buddyOf, getAppearanceServerSnapshot, getAppearanceSnapshot, subscribeAppearance } from "@/lib/appearance";

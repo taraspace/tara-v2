@@ -8,6 +8,7 @@ import { serializeJsonLd, siteConfig, siteJsonLd } from "@/lib/seo";
 import { appearanceBootScript } from "@/lib/appearance";
 import { orbitBootScript } from "@/lib/orbit/boot";
 import "./globals.css";
+import "./scene.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
