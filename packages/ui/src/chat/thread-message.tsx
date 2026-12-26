@@ -1,6 +1,7 @@
 "use client";
 
 import { seconds, toolLabel, type ChatMessage, type ChatToolCall, type LiveParts, type ReplyParts, type ThreadStyle } from "@tara/sdk";
+import { ChevronRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Message, MessageContent, MessageResponse } from "./message";
@@ -126,14 +127,34 @@ function Tools({ tools, turn }: { tools: NonNullable<ReplyParts["tools"]>; turn:
   </ul>;
 }
 
+const reasoningLabel = (ms?: number) => (ms ? `Thought for ${seconds(ms)}` : "Reasoning");
+
+/** Everything a reply did on the way, under one line. */
+function Work({ work, turn, look }: { work: NonNullable<ReplyParts["work"]>; turn: string; look: ThreadStyle }) {
+  return <details className="group/work text-sm text-muted-foreground">
+    <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded py-1 tabular-nums select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden">
+      {work.label}
+      <ChevronRight className="size-4 shrink-0 group-open/work:rotate-90" aria-hidden="true" />
+    </summary>
+    <div className="mt-1.5 flex flex-col gap-2 border-l-2 border-border pl-3">
+      {work.steps.map((step) => <div key={step.id} className="flex flex-col gap-1.5">
+        {step.reasoning ? <Reasoning text={step.reasoning.text} open={step.reasoning.open} label={reasoningLabel(step.reasoning.ms)} /> : null}
+        {step.text ? <Bubble role="assistant" text={step.text} look={look} /> : null}
+        {step.tools ? <Tools tools={step.tools} turn={turn} /> : null}
+      </div>)}
+    </div>
+  </details>;
+}
+
 /** One message of a thread. `continues` when it carries on the reply above it. `children` are what no style hides (artifacts, questions) and the subagent list. */
 export function ThreadMessage({ message, parts, look, continues, children }: { message: ChatMessage; parts: ReplyParts; look: ThreadStyle; continues?: boolean; children?: ReactNode }) {
   const user = message.role === "user";
   const meta = parts.meta.length ? <p className={cn("text-xs text-muted-foreground tabular-nums", user && "text-right")}>{parts.meta.join(" · ")}</p> : null;
   const actions = parts.said ? <MessageActions text={parts.said} copy={parts.copy} speak={parts.speak} /> : null;
   return <div className={cn("flex flex-col gap-2 empty:hidden", continues && THREAD_CONTINUES[look.spacing])}>
-    {parts.reasoning ? <Reasoning text={parts.reasoning.text} open={parts.reasoning.open} label={parts.reasoning.ms ? `Thought for ${seconds(parts.reasoning.ms)}` : "Reasoning"} /> : null}
-    {message.text || message.images?.length ? <Bubble role={message.role} text={message.text} images={message.images} look={look} /> : null}
+    {parts.reasoning ? <Reasoning text={parts.reasoning.text} open={parts.reasoning.open} label={reasoningLabel(parts.reasoning.ms)} /> : null}
+    {parts.work ? <Work work={parts.work} turn={message.turn} look={look} /> : null}
+    {(message.text && !parts.textFolded) || message.images?.length ? <Bubble role={message.role} text={parts.textFolded ? "" : message.text} images={message.images} look={look} /> : null}
     {parts.tools ? <Tools tools={parts.tools} turn={message.turn} /> : null}
     {children}
     {actions || meta ? <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1", user && "justify-end")}>{actions}{meta}</div> : null}

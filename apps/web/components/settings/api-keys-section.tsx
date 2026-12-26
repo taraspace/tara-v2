@@ -204,7 +204,7 @@ export function ApiKeysSection() {
         {visible.map((key) => <li key={key.id} className="flex items-center justify-between gap-4 p-4">
           <div className="min-w-0">
             <p className="flex items-center gap-2 truncate text-sm font-medium">{key.name}
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">{normalize(key.kind) === "taraspace" ? "Everything" : "Models and apps"}</span>
+              <span className="rounded-pill bg-muted px-2 py-0.5 text-[11px] font-normal text-muted-foreground">{normalize(key.kind) === "taraspace" ? "Everything" : "Models and apps"}</span>
             </p>
             <p className="mt-1 text-sm text-muted-foreground">{`${key.prefix}… · created ${key.created_at.slice(0, 10)}`}</p>
             {key.scopes?.length ? <p className="mt-1 text-xs break-words text-muted-foreground">{key.scopes.join(", ")}</p> : null}

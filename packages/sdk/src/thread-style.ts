@@ -14,6 +14,8 @@ export type ThreadStyle = {
   spacing: "compact" | "normal" | "roomy";
   width: "normal" | "wide";
   live: "thinking" | "words" | "folded" | "done";
+  /** `folded`: thinking, tools and short notes on the way sit under one "Worked for 12 s" line. */
+  work: "steps" | "folded";
   reasoning: "open" | "collapsed" | "off";
   tools: "details" | "names" | "off";
   agents: boolean;
@@ -54,7 +56,14 @@ export const shownReasoning = (text: string | undefined) => text?.replaceAll("[R
 
 export const toolLabel = (name: string) => name.replace("__", ".");
 
+/** What one message of a reply did, inside the fold. */
+export type WorkStep = Pick<ReplyParts, "reasoning" | "tools"> & { id: string; text?: string };
+
 export type ReplyParts = {
+  /** Everything the reply did, under one line. On the reply's first message only (`threadParts`). */
+  work?: { label: string; steps: WorkStep[] };
+  /** This message's words are inside the fold. */
+  textFolded?: boolean;
   reasoning?: { text: string; open: boolean; ms?: number };
   /** `calls` only when the style asks for details; older replies have names only. */
   tools?: { names: string[]; calls?: ChatToolCall[] };
@@ -111,6 +120,55 @@ export function replyParts(view: Pick<ChatView, "messages" | "turns">, at: numbe
     }
   }
   return parts;
+}
+
+/** Words on the way up to this long are a note ("Let me look around"). Longer ones are an answer and stay in sight. */
+const NOTE = 300;
+
+const lasted = (ms: number) => {
+  const whole = Math.max(1, Math.round(ms / 1000));
+  return whole < 60 ? `${whole} s` : `${Math.floor(whole / 60)} min${whole % 60 ? ` ${whole % 60} s` : ""}`;
+};
+
+/** Time spent on a reply: its model calls, and the tools between them (which run side by side). Waiting for the person is not work. */
+function worked(replies: ChatMessage[], turn: ChatTurn | undefined) {
+  const asked = new Set((turn?.asks ?? []).map((ask) => ask.call));
+  return replies.reduce((sum, { ms, calls }) => {
+    const ran = (calls ?? []).filter((call) => !asked.has(call.id) && call.started_at && call.finished_at);
+    const tools = ran.length ? Math.max(...ran.map((call) => Date.parse(call.finished_at!))) - Math.min(...ran.map((call) => Date.parse(call.started_at!))) : 0;
+    return sum + (ms ?? 0) + (Number.isFinite(tools) ? Math.max(0, tools) : 0);
+  }, 0);
+}
+
+/**
+ * `replyParts` for a screen that can fold: under `work: "folded"` a reply's thinking, tools and short notes move into one
+ * line on its first message. The last words, long words, questions, artifacts and subagents never fold. A terminal cannot
+ * unfold, so the CLI draws `replyParts`.
+ */
+export function threadParts(view: Pick<ChatView, "messages" | "turns">, at: number, style: ThreadStyle): ReplyParts {
+  const parts = replyParts(view, at, style);
+  const message = view.messages[at];
+  if (style.work !== "folded" || message.role !== "assistant" || message.fellowUpdate) return parts;
+  const replies = view.messages.filter((other) => other.turn === message.turn && other.role === "assistant" && !other.fellowUpdate);
+  // A plain answer has nothing to fold but its own thinking, which has a fold already.
+  if (!replies.some((other) => other.tools?.length)) return parts;
+  const lastWords = replies.filter((other) => other.text.trim()).at(-1);
+  const isNote = (other: ChatMessage) => other !== lastWords && !!other.text.trim() && other.text.length <= NOTE;
+
+  const { reasoning: _reasoning, tools: _tools, ...rest } = parts;
+  const shown: ReplyParts = isNote(message) ? { ...rest, textFolded: true } : rest;
+  if (replies[0] !== message) return shown;
+
+  const steps = replies.map((other): WorkStep => {
+    const { reasoning, tools } = other === message ? parts : replyParts(view, view.messages.indexOf(other), style);
+    return { id: other.id, ...(reasoning ? { reasoning } : {}), ...(isNote(other) ? { text: other.text } : {}), ...(tools ? { tools } : {}) };
+  }).filter((step) => step.reasoning || step.text || step.tools);
+  if (!steps.length) return shown;
+  const turn = view.turns.find((other) => other.id === message.turn);
+  const ms = worked(replies, turn);
+  const used = steps.reduce((sum, step) => sum + (step.tools?.names.length ?? 0), 0);
+  const label = turn && ["queued", "running", "waiting"].includes(turn.status) ? "Working" : ms ? `Worked for ${lasted(ms)}` : "Worked";
+  return { ...shown, work: { label: used ? `${label} · ${used} ${used === 1 ? "step" : "steps"}` : label, steps } };
 }
 
 /**

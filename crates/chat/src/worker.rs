@@ -554,6 +554,14 @@ async fn fit(chat: &Chat, claimed: &Claimed, place: Option<&Place>, user: &User,
             system.push(json!({"role": "system", "content": TASK_YES}));
         }
     }
+    // What this person connected, so a request that is about it is looked up there. Theirs alone: never in a team.
+    if place.is_none()
+        && claimed.parent.is_none()
+        && scope != ToolScope::FellowChannel
+        && let Some(brief) = chat.tools.brief_for(claimed.account).await
+    {
+        system.push(json!({"role": "system", "content": brief}));
+    }
     // What the person has on screen, so "this" and "here" mean something. A helper works on its own task.
     if claimed.parent.is_none()
         && let Ok(view) = crate::store::orbit(&chat.db, claimed.account, claimed.chat).await

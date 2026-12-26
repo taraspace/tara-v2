@@ -40,7 +40,7 @@ const TONE: Record<string, string> = {
 };
 const LABEL: Record<string, string> = { pending: "Waiting for Tara's team", approved: "Added", active: "Not used yet", redeemed: "Used", rejected: "Declined", cancelled: "Cancelled", withdrawn: "Withdrawn" };
 function Pill({ status }: { status: string }) {
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${TONE[status] ?? "bg-muted text-muted-foreground"}`}>{LABEL[status] ?? status}</span>;
+  return <span className={`shrink-0 rounded-pill px-2 py-0.5 text-xs font-medium ${TONE[status] ?? "bg-muted text-muted-foreground"}`}>{LABEL[status] ?? status}</span>;
 }
 
 function Card({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {

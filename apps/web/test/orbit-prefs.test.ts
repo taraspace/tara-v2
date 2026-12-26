@@ -9,7 +9,7 @@ describe("Orbit looks", () => {
   });
 
   test("keeps known choices and drops unknown ones", () => {
-    expect(parsePrefs(JSON.stringify({ wallpaper: "ocean", icons: "plain", shape: "hexagon" }))).toEqual({ ...DEFAULT_PREFS, wallpaper: "ocean", icons: "plain" });
+    expect(parsePrefs(JSON.stringify({ icons: "neon", shape: "hexagon" }))).toEqual({ ...DEFAULT_PREFS, icons: "neon" });
   });
 
   test("the Dock keeps known apps once each, and an empty Dock stays empty", () => {
@@ -18,9 +18,8 @@ describe("Orbit looks", () => {
     expect(parsePrefs(JSON.stringify({ dock: "notes" })).dock).toEqual(DEFAULT_PREFS.dock);
   });
 
-  test("a photo is only ever one held here", () => {
-    expect(parsePrefs(JSON.stringify({ wallpaper: "photo", photo: "https://example.com/a.jpg" }))).toEqual(DEFAULT_PREFS);
-    expect(parsePrefs(JSON.stringify({ wallpaper: "photo", photo: "data:image/jpeg;base64,AA==" })).wallpaper).toBe("photo");
+  test("colours chosen when Orbit had its own are let go, so it matches the rest of Tara", () => {
+    expect(parsePrefs(JSON.stringify({ accent: "gold", wallpaper: "photo", photo: "data:image/jpeg;base64,AA==", glass: "clear", dim: "strong", corners: "extra" }))).toEqual(DEFAULT_PREFS);
   });
 
   test("the rail defaults to horizontal tabs, and unknown values fall back to tabs", () => {
@@ -46,9 +45,9 @@ describe("Orbit looks", () => {
     expect(parsePrefs(JSON.stringify({ icons: "colour" })).icons).toBe("colour");
   });
 
-  test("the fun icon styles and accents are kept", () => {
-    expect(parsePrefs(JSON.stringify({ icons: "holo", accent: "aqua" }))).toMatchObject({ icons: "holo", accent: "aqua" });
-    expect(parsePrefs(JSON.stringify({ icons: "sticker", accent: "lime" }))).toMatchObject({ icons: "sticker", accent: "lime" });
+  test("the fun icon styles are kept", () => {
+    expect(parsePrefs(JSON.stringify({ icons: "holo" }))).toMatchObject({ icons: "holo" });
+    expect(parsePrefs(JSON.stringify({ icons: "sticker" }))).toMatchObject({ icons: "sticker" });
   });
 });
 

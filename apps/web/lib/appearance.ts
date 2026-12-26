@@ -21,10 +21,9 @@ export type BordersId = "none" | "soft" | "strong";
 export type LayoutId = "flat" | "floating";
 
 export type ComposerStyleId = "solid" | "glass" | "clear";
-export type ComposerShapeId = "square" | "soft" | "round";
 export type ComposerSizeId = "compact" | "normal" | "roomy";
 /** `look`: the number behind the one of a kind look, which `backdrop` and `accent` use as "one" (`lib/one-look.ts`). */
-export type Appearance = { look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerShape: ComposerShapeId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId };
+export type Appearance = { look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId };
 
 /** The little one on the message box: "look" brings whoever belongs to the one of a kind look, a kind stays with any look. */
 export type BuddyChoice = "look" | "off" | BuddyKind;
@@ -40,10 +39,9 @@ export function buddyOf({ look, backdrop, buddy, buddyName }: Appearance): { kin
   return { kind, name: buddyName.trim() || own?.name || kind[0].toUpperCase() + kind.slice(1) };
 }
 export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }, { id: "clear", label: "Clear" }];
-export const COMPOSER_SHAPES: Array<{ id: ComposerShapeId; label: string }> = [{ id: "square", label: "Square" }, { id: "soft", label: "Soft" }, { id: "round", label: "Round" }];
 export const COMPOSER_SIZES: Array<{ id: ComposerSizeId; label: string }> = [{ id: "compact", label: "Compact" }, { id: "normal", label: "Normal" }, { id: "roomy", label: "Roomy" }];
 
-export const DEFAULT_APPEARANCE: Appearance = { look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerShape: "soft", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own" };
+export const DEFAULT_APPEARANCE: Appearance = { look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own" };
 
 /** The chat area (sidebar and the chat beside it). Each is one `data-chat-*` attribute on <html>, drawn in globals.css. */
 export const SURFACE_OPTIONS: Array<{ id: SurfaceId; label: string; hint: string }> = [
@@ -185,7 +183,6 @@ export function parseAppearance(raw: unknown): Appearance {
     borders: stored && BORDER_OPTIONS.some((o) => o.id === stored.borders) ? (stored.borders as BordersId) : DEFAULT_APPEARANCE.borders,
     layout: stored && LAYOUT_OPTIONS.some((o) => o.id === stored.layout) ? (stored.layout as LayoutId) : DEFAULT_APPEARANCE.layout,
     composerStyle: stored && COMPOSER_STYLES.some((o) => o.id === stored.composerStyle) ? (stored.composerStyle as ComposerStyleId) : DEFAULT_APPEARANCE.composerStyle,
-    composerShape: stored && COMPOSER_SHAPES.some((o) => o.id === stored.composerShape) ? (stored.composerShape as ComposerShapeId) : DEFAULT_APPEARANCE.composerShape,
     composerSize: stored && COMPOSER_SIZES.some((o) => o.id === stored.composerSize) ? (stored.composerSize as ComposerSizeId) : DEFAULT_APPEARANCE.composerSize,
     buddy: stored && (["look", "off", ...BUDDIES] as unknown[]).includes(stored.buddy) ? (stored.buddy as BuddyChoice) : DEFAULT_APPEARANCE.buddy,
     buddyName: typeof stored?.buddyName === "string" ? stored.buddyName.slice(0, BUDDY_NAME_MAX) : DEFAULT_APPEARANCE.buddyName,
@@ -291,6 +288,17 @@ function oneVariables(appearance: Appearance): Record<string, string> {
   };
 }
 
+/** A saved look is drawn before the first paint from colours kept beside it. When how looks are made has changed, those are old: make them again. */
+export function refreshLook() {
+  const now = snapshot();
+  try {
+    if (now.look === null || window.localStorage.getItem(ONE_KEY) === JSON.stringify(oneVariables(now))) return;
+  } catch {
+    return;
+  }
+  persist(now);
+}
+
 /** A look nobody has seen: new colours, backdrop and shapes. Everything else the person chose stays. */
 export function freshLook(current: Appearance, look = newSeed()): Appearance {
   return { ...current, look, backdrop: "one", accent: "one", surface: current.surface === "solid" ? "glass" : current.surface };
@@ -314,7 +322,7 @@ export function applyAppearance(appearance: Appearance, root: HTMLElement = docu
   else root.setAttribute("data-palette", appearance.palette);
   root.style.setProperty("--radius", radiusValue(appearance.radius));
   for (const key of ["surface", "backdrop", "borders", "layout"] as const) root.setAttribute(`data-chat-${key}`, appearance[key]);
-  for (const key of ["composerStyle", "composerShape", "composerSize"] as const) root.setAttribute(`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, appearance[key]);
+  for (const key of ["composerStyle", "composerSize"] as const) root.setAttribute(`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, appearance[key]);
   const stack = fontStack(appearance.font);
   if (stack) root.style.setProperty("--font-geist-sans", stack);
   else root.style.removeProperty("--font-geist-sans");
@@ -329,5 +337,5 @@ export function appearanceBootScript(): string {
   const palettes = PALETTE_IDS.slice(1);
   const radii = Object.fromEntries(RADIUS_OPTIONS.map((option) => [option.id, option.value]));
   const fonts = Object.fromEntries(FONT_OPTIONS.map((option) => [option.id, option.stack]));
-  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var one=null;if(a.accent==="one"||a.backdrop==="one")one=JSON.parse(localStorage.getItem(${JSON.stringify(ONE_KEY)})||"null");var v=one&&a.accent==="one"?one:accents[a.accent];if(one)for(var o in one)r.style.setProperty(o,one[o]);if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-chat-"+k,a[k])});["composerStyle","composerShape","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
+  return `try{var a=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)})||"{}"),r=document.documentElement;var accents=${JSON.stringify(accents)};var palettes=${JSON.stringify(palettes)};var radii=${JSON.stringify(radii)};var fonts=${JSON.stringify(fonts)};var one=null;if(a.accent==="one"||a.backdrop==="one")one=JSON.parse(localStorage.getItem(${JSON.stringify(ONE_KEY)})||"null");var v=one&&a.accent==="one"?one:accents[a.accent];if(one)for(var o in one)r.style.setProperty(o,one[o]);if(v){for(var k in v)r.style.setProperty(k,v[k])}if(palettes.indexOf(a.palette)>=0)r.setAttribute("data-palette",a.palette);if(radii[a.radius])r.style.setProperty("--radius",radii[a.radius]);else r.style.setProperty("--radius","0.5rem");if(fonts[a.font])r.style.setProperty("--font-geist-sans",fonts[a.font]);["surface","backdrop","borders","layout"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-chat-"+k,a[k])});["composerStyle","composerSize"].forEach(function(k){if(typeof a[k]==="string")r.setAttribute("data-"+k.replace(/[A-Z]/g,function(c){return"-"+c.toLowerCase()}),a[k])})}catch(e){}`;
 }

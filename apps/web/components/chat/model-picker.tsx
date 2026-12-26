@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Cpu, Search } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { cacheModels, cachedModels, groupByMaker, listModels, type Model } from "@/lib/chat/models";
@@ -227,10 +227,12 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
       onClick={() => { if (pressed.current) pressed.current = false; else if (open) close(); else show(); }}
       onKeyDown={(event) => { pressed.current = false; if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) { event.preventDefault(); show(); } }}
       title={model}
-      className="flex h-9 pointer-coarse:h-10 max-w-full items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground sm:max-w-60"
+      className="flex h-9 pointer-coarse:h-10 max-w-full items-center gap-1 rounded-pill px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-expanded:bg-muted aria-expanded:text-foreground sm:max-w-60"
     >
-      <span className="truncate">{model ?? (loading ? "Loading…" : "No model")}</span>
-      <ChevronDown className={`size-3.5 shrink-0 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      {/* In a phone's slim message box the name gives its room to the words. */}
+      <Cpu className="hidden size-4.5 shrink-0 @max-md/box:group-data-[slim]/box:block" aria-hidden="true" />
+      <span className="truncate @max-md/box:group-data-[slim]/box:hidden">{model ?? (loading ? "Loading…" : "No model")}</span>
+      <ChevronDown className={`size-3.5 shrink-0 @max-md/box:group-data-[slim]/box:hidden ${open ? "rotate-180" : ""}`} aria-hidden="true" />
     </button>
     {open ? <div tabIndex={-1} ref={menu} className={`absolute left-0 bottom-full z-50 mb-1.5 flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg outline-none ${compact ? "max-h-[min(20rem,55dvh)] w-[min(15rem,calc(100vw-3rem))]" : "max-h-[min(24rem,60dvh)] w-[min(18rem,calc(100vw-3rem))]"}`}>
       {status}
@@ -245,7 +247,7 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
           className={row(active === index)}
         >
           <span className="min-w-0 truncate font-medium">{option.id}</span>
-          {option.id === models[0]?.id ? <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Default</span> : null}
+          {option.id === models[0]?.id ? <span className="shrink-0 rounded-pill bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">Default</span> : null}
           <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
             {option.id === model ? <Check className="size-4 text-accent" aria-hidden="true" /> : <span className="hidden sm:inline">{index + 1}</span>}
           </span>

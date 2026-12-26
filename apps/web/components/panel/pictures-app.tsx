@@ -28,7 +28,7 @@ export function PicturesApp({ onAdd }: { onAdd: (picture: Picture) => string | n
         onDrop={(event) => { event.preventDefault(); setOver(false); take([...event.dataTransfer.files]); }}
         className={`flex flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center transition-colors ${over ? "border-accent bg-accent/10" : "border-border"}`}
       >
-        <UploadButton onFiles={take} variant="accent" className="h-9 rounded-full px-4"><ImagePlus aria-hidden="true" />Upload pictures</UploadButton>
+        <UploadButton onFiles={take} variant="accent" className="h-9 rounded-pill px-4"><ImagePlus aria-hidden="true" />Upload pictures</UploadButton>
         <p className="text-xs text-muted-foreground">Or drop them here. They go into the chat box.</p>
       </div>
       {problem ? <p role="status" className="text-sm text-muted-foreground">{problem}</p> : null}

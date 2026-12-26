@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -49,6 +50,7 @@ export function UsageSection() {
       </li>)}
     </ul>
     <BuyCredit />
+    <p className="text-sm text-muted-foreground">Tara’s replies use your credit and keep running in the background, even after you leave the chat. <Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
   </section>;
 }

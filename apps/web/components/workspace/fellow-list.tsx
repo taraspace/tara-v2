@@ -265,7 +265,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       <SidebarMenuButton className="h-12 min-w-0 flex-1 gap-2.5 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent" render={<Link href={`/fellows/${fellow.id}`} onClick={onNavigate} aria-current={activeId === fellow.id ? "page" : undefined} />}>
         <FellowIcon icon={fellow.icon} className="size-9" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{fellow.name}</span>
+          <span className="block truncate text-sm font-medium text-muted-foreground transition-colors group-hover/row:text-sidebar-foreground group-focus-within/row:text-sidebar-foreground group-data-[active=true]/row:text-sidebar-foreground">{fellow.name}</span>
           <span className="block truncate text-xs text-muted-foreground">{fellow.id === shared?.id ? "Everyone’s · " : ""}{subtitle(fellow)}</span>
         </span>
       </SidebarMenuButton>

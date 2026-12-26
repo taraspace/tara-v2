@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksForMessage, DEFAULT_THREAD_STYLE, THREAD_STYLE_FIELDS, THREAD_STYLE_PRESETS, liveParts, presetOf, replyParts, threadStyle, type ChatView, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, DEFAULT_THREAD_STYLE, THREAD_STYLE_FIELDS, THREAD_STYLE_PRESETS, liveParts, presetOf, replyParts, threadParts, threadStyle, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { createChatStyleStore } from "@/stores/chat-style-store";
 
@@ -44,6 +44,38 @@ describe("the shared chat style", () => {
     const quiet = style({ reasoning: "off", tools: "off", agents: false, copy: false, speak: false });
     for (let at = 0; at < view.messages.length; at += 1) expect(replyParts(view, at, quiet)).toEqual({ agents: false, meta: [], copy: false, speak: false });
     expect(replyParts(view, 0, style({ time: true })).meta).toHaveLength(1);
+  });
+
+  test("the work folds into one line, and what matters stays out of it", () => {
+    const long = "A real answer. ".repeat(40);
+    const messages: ChatView["messages"] = [
+      { id: "u", turn: "t", role: "user", text: "find it", tools: [], at: "" },
+      { id: "a", turn: "t", role: "assistant", text: "Let me look.", tools: ["list_notes", "search"], at: "", ms: 2000, reasoning: "hm", calls: [
+        { id: "1", name: "list_notes", arguments: "{}", started_at: "2026-01-15T09:30:00Z", finished_at: "2026-01-15T09:30:03Z" },
+        { id: "2", name: "search", arguments: "{}", started_at: "2026-01-15T09:30:00Z", finished_at: "2026-01-15T09:30:05Z" },
+      ] },
+      { id: "b", turn: "t", role: "assistant", text: long, tools: ["send"], at: "", ms: 3000, calls: [{ id: "3", name: "send", arguments: "{}", started_at: "2026-01-15T09:30:00Z", finished_at: "2026-01-15T10:30:00Z" }] },
+      { id: "c", turn: "t", role: "assistant", text: "Found it.", tools: [], at: "", ms: 1000, reasoning: "good" },
+    ];
+    const chat = (status: ChatView["turns"][number]["status"]): Pick<ChatView, "messages" | "turns"> => ({ messages, turns: [{
+      id: "t", status, error: null, agents: [], model: "m", effort: null, created_at: "", finished_at: null, asks: [{ call: "3", state: "allowed", kind: "approval", tool: "send", arguments: {} }],
+    }] });
+    const fold = style({ work: "folded" });
+    const first = threadParts(chat("done"), 1, fold);
+    // 6 s of model, 5 s of tools side by side; the hour spent waiting for a yes is not work.
+    expect(first.work?.label).toBe("Worked for 11 s · 2 steps");
+    expect(first.work?.steps.map((step) => [step.id, !!step.reasoning, step.text, step.tools?.names])).toEqual([["a", true, "Let me look.", ["list_notes", "search"]], ["c", true, undefined, undefined]]);
+    expect([first.textFolded, first.reasoning, first.tools]).toEqual([true, undefined, undefined]);
+    const [middle, last] = [threadParts(chat("done"), 2, fold), threadParts(chat("done"), 3, fold)];
+    expect([middle.work, middle.textFolded, last.work, last.textFolded, last.reasoning, last.copy]).toEqual([undefined, undefined, undefined, undefined, undefined, true]);
+    expect(last.said).toContain("Let me look.");
+    for (const open of ["running", "waiting"] as const) expect(threadParts(chat(open), 1, fold).work?.label).toBe("Working · 2 steps");
+    // What a style hides stays hidden inside the fold too.
+    expect(threadParts(chat("done"), 1, style({ work: "folded", tools: "off", reasoning: "off" })).work).toEqual({ label: "Worked for 11 s", steps: [{ id: "a", text: "Let me look." }] });
+    // Step by step, and a plain answer, are as they were.
+    for (let at = 0; at < messages.length; at += 1) expect(threadParts(chat("done"), at, DEFAULT_THREAD_STYLE)).toEqual(replyParts(chat("done"), at, DEFAULT_THREAD_STYLE));
+    const plain = { messages: [messages[0], messages[3]], turns: chat("done").turns };
+    expect(threadParts(plain, 1, fold)).toEqual(replyParts(plain, 1, fold));
   });
 
   test("questions and approvals stay at the message whose call asked for them", () => {

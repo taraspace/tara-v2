@@ -13,11 +13,10 @@ import { useEditorStore } from "@/stores/editor-store";
 import { OrbitRail, OrbitTabs, PhoneBar } from "@/components/panel/orbit-dock";
 import { OrbitAppView, preloadApp, TeamAppView } from "@/components/panel/orbit-app-view";
 import { OrbitHome } from "@/components/panel/orbit-home";
-import { CreditLine } from "@/components/panel/photo-credit";
 import { ORBIT_APPS, TEAM_APPS, type AppId } from "@/lib/orbit/apps";
 import { stopLinux } from "@/lib/orbit/linux";
 import { swipeDown } from "@/lib/orbit/swipe-down";
-import { useOrbitPrefs, VEILS } from "@/lib/orbit/prefs";
+import { useOrbitPrefs } from "@/lib/orbit/prefs";
 import type { Picture } from "@/lib/pictures";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
@@ -213,7 +212,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
   // Closed: only the rail stays, on the side it belongs to. Its planet is the same button that opened Orbit.
   if (!panelOpen) {
     const openPanel = () => setOpen(true, true);
-    return <aside aria-label="Orbit rail" data-orbit-icons={prefs.icons} data-orbit-shape={prefs.shape} data-orbit-corners={prefs.corners} data-orbit-glass={prefs.glass} data-orbit-wallpaper={prefs.wallpaper} data-orbit-icon-size={prefs.iconSize} data-orbit-text={prefs.textSize} data-orbit-accent={team ? undefined : prefs.accent} className={`hidden w-12 shrink-0 self-stretch bg-background lg:block ${layout.side === "left" ? "order-first border-r border-foreground/15" : "border-l border-foreground/15"}`}>
+    return <aside aria-label="Orbit rail" data-orbit-icons={prefs.icons} data-orbit-shape={prefs.shape} data-orbit-icon-size={prefs.iconSize} data-orbit-text={prefs.textSize} className={`hidden w-12 shrink-0 self-stretch bg-background lg:block ${layout.side === "left" ? "order-first border-r border-foreground/15" : "border-l border-foreground/15"}`}>
       <OrbitRail
         tabs={tabs}
         active={active}
@@ -233,13 +232,9 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
 
   return <OrbitMenu.Provider value={orbitMenu}>
   <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" aria-hidden="true" onClick={() => setOpen(false, false)} />
-  <aside ref={setSheet} aria-label="Orbit" onPointerDownCapture={preloadPressed} data-orbit-icons={prefs.icons} data-orbit-shape={prefs.shape} data-orbit-corners={prefs.corners} data-orbit-glass={prefs.glass} data-orbit-wallpaper={prefs.wallpaper} data-orbit-icon-size={prefs.iconSize} data-orbit-text={prefs.textSize} data-orbit-accent={team ? undefined : prefs.accent} style={{ "--panel-w": `${layout.width}%` } as CSSProperties} className={`isolate fixed inset-x-0 bottom-0 z-50 flex min-h-0 w-full flex-col overflow-hidden bg-background pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] shadow-lg lg:relative lg:inset-auto lg:z-auto lg:h-auto ${focus ? "lg:w-full lg:flex-1" : "lg:w-[var(--panel-w)] lg:max-w-[calc(100%-22.5rem)] lg:shrink-0"} lg:rounded-none lg:border-t-0 lg:p-0 lg:shadow-none ${active ? "h-dvh pt-[env(safe-area-inset-top)]" : "h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] rounded-t-3xl border-t border-border"} ${layout.side === "left" ? "lg:order-first lg:border-r lg:border-foreground/15" : "lg:border-l lg:border-foreground/15"}`}>
+  <aside ref={setSheet} aria-label="Orbit" onPointerDownCapture={preloadPressed} data-orbit-icons={prefs.icons} data-orbit-shape={prefs.shape} data-orbit-icon-size={prefs.iconSize} data-orbit-text={prefs.textSize} style={{ "--panel-w": `${layout.width}%` } as CSSProperties} className={`isolate fixed inset-x-0 bottom-0 z-50 flex min-h-0 w-full flex-col overflow-hidden bg-background pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] shadow-lg lg:relative lg:inset-auto lg:z-auto lg:h-auto ${focus ? "lg:w-full lg:flex-1" : "lg:w-[var(--panel-w)] lg:max-w-[calc(100%-22.5rem)] lg:shrink-0"} lg:rounded-none lg:border-t-0 lg:p-0 lg:shadow-none ${active ? "h-dvh pt-[env(safe-area-inset-top)]" : "h-[calc(100dvh-env(safe-area-inset-top)-0.75rem)] rounded-t-3xl border-t border-border"} ${layout.side === "left" ? "lg:order-first lg:border-r lg:border-foreground/15" : "lg:border-l lg:border-foreground/15"}`}>
     <h2 className="sr-only">{active ? label(active) : teamName ?? "Apps"}</h2>
     <button type="button" data-sheet-grip aria-label="Close apps" onClick={() => setOpen(false, false)} className="flex h-5 shrink-0 touch-none items-center justify-center outline-none focus-visible:bg-muted lg:hidden"><span className="h-1 w-10 rounded-full bg-muted-foreground/40" /></button>
-    {/* The wallpaper sits behind the whole panel, so the rail and tab bar can be see-through over it. */}
-    {active || prefs.wallpaper === "none" ? null : <div className={`pointer-events-none absolute inset-0 -z-10 bg-cover bg-center ${prefs.wallpaper === "photo" ? "" : `orbit-wallpaper-${prefs.wallpaper}`}`} style={prefs.wallpaper === "photo" && prefs.photo ? { backgroundImage: `url("${prefs.photo}")` } : undefined} aria-hidden="true">
-      {prefs.wallpaper === "photo" ? <div className={`absolute inset-0 ${VEILS[prefs.dim]}`} /> : null}
-    </div>}
     <div
       role="separator"
       aria-orientation="vertical"
@@ -276,7 +271,6 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {active ? null : <div data-slot="orbit-home" className="relative flex min-h-0 flex-1 flex-col">
             <div className="relative flex min-h-0 flex-1 flex-col"><OrbitHome team={teamName} apps={team ? TEAM_APPS : undefined} guest={guest} unseen={unseen} tabs={tabs} onLaunch={launch} onText={sayAndShow} onClose={close} onCloseAll={closeEvery} /></div>
-            {prefs.wallpaper === "photo" && prefs.credit ? <CreditLine credit={prefs.credit} className="relative px-3 py-1" /> : null}
           </div>}
           {/* Open apps stay alive behind the one shown, so switching loses nothing. */}
           {tabs.map((app) => <div key={app} id={`${team ? "team" : "orbit"}-app-${app}`} role={prefs.railLayout === "tabs" ? "tabpanel" : undefined} aria-label={prefs.railLayout === "tabs" ? label(app) : undefined} className={active === app ? "flex min-h-0 flex-1 flex-col" : "hidden"}>

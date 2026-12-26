@@ -55,7 +55,7 @@ export function VoiceSettings() {
             <span className="block truncate text-xs text-muted-foreground">{note}</span>
             {model.pricing?.usd ? <span className="block text-xs text-muted-foreground">${model.pricing.usd} a clip</span> : null}
           </span>
-          <span className={`grid size-5 shrink-0 place-items-center rounded-full border ${on ? "border-accent bg-accent text-accent-foreground" : "border-border"}`}>{on ? <Check className="size-3" aria-hidden="true" /> : null}</span>
+          <span className={`grid size-5 shrink-0 place-items-center rounded-pill border ${on ? "border-accent bg-accent text-accent-foreground" : "border-border"}`}>{on ? <Check className="size-3" aria-hidden="true" /> : null}</span>
         </button>;
       })}
     </div>
@@ -65,7 +65,7 @@ export function VoiceSettings() {
         <p className="mb-1.5 text-xs text-muted-foreground">Language you speak</p>
         <div role="radiogroup" aria-label="Language you speak" className="flex flex-wrap gap-1.5">
           {languagesFor(prefs.model).map(([id, name]) => <button key={id} type="button" role="radio" aria-checked={prefs.language === id} onClick={() => setVoicePrefs({ ...prefs, language: id })}
-            className={`rounded-full border px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${prefs.language === id ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card hover:border-accent/50"}`}>{id ? name : "Auto"}</button>)}
+            className={`rounded-pill border px-3 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${prefs.language === id ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card hover:border-accent/50"}`}>{id ? name : "Auto"}</button>)}
         </div>
       </div>
 

@@ -73,7 +73,10 @@ services:
     restart: unless-stopped
     # Everything else the core reads (providers, E2B, R2, LiveKit, Supabase, connectors) comes from core.env.
     env_file: [core.env]
-    environment: *core-env
+    environment:
+      <<: *core-env
+      # Members may add their own MCP servers (crates/mcp). The variable MCP_CUSTOM=0 turns it off at the next deploy.
+      MCP_CUSTOM: ${MCP_CUSTOM:-1}
     volumes: ["core-data:/app/.data"]
     stop_grace_period: 15s  # a reply cut here is picked up by the new colour (only its unfinished step is lost)
     depends_on: { api: { condition: service_healthy } }

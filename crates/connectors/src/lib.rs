@@ -6,7 +6,10 @@
 //!   served by us when the service reads them, else dynamic client registration, and PKCE);
 //! - `App`: our own OAuth app at the service, for services that do not let clients register (GitHub).
 //!
-//! Raw: no tests yet, and MCP sessions are opened per call.
+//! What keeps a sign-in working: only the browser that started one may finish it; one caller renews at a time, with the
+//! client the tokens were given to; a token the service refuses early is renewed and the call made again; and one that
+//! cannot be renewed is marked `ended`, so the member is asked to sign in again. The MCP client and the OAuth calls are
+//! `tara_mcp`'s. An MCP session is opened per call.
 use std::time::Duration;
 
 use aes_gcm::{
@@ -16,20 +19,23 @@ use aes_gcm::{
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use tara_db::{Error, Result, bad};
+use tara_mcp::{
+    oauth::{self, Client, Meta, TokenError, Tokens},
+    remote::{ENDED, Remote, Transport},
+    safe,
+};
 use uuid::Uuid;
 
 mod github;
-mod mcp;
 
 pub use github::{Tree, blob_sha};
 
@@ -68,6 +74,10 @@ pub struct Connector {
     pub kind: Kind,
     pub name: &'static str,
     pub description: &'static str,
+    /// The heading it stands under where people look for services.
+    pub group: &'static str,
+    /// Things a person could ask Tara once it is connected.
+    pub examples: &'static [&'static str],
     pub mcp: &'static str,
     pub auth: Auth,
 }
@@ -78,6 +88,8 @@ pub const CATALOG: &[Connector] = &[
         kind: Kind::Oauth,
         name: "GitHub",
         description: "Repositories, issues, pull requests and Actions",
+        group: "Code and hosting",
+        examples: &["What pull requests are waiting for me?", "Summarise the open issues in one of my repositories"],
         mcp: "https://api.githubcopilot.com/mcp/",
         auth: Auth::App {
             authorize: "https://github.com/login/oauth/authorize",
@@ -91,17 +103,72 @@ pub const CATALOG: &[Connector] = &[
         kind: Kind::Mcp,
         name: "Vercel",
         description: "Projects, deployments, logs and docs",
+        group: "Code and hosting",
+        examples: &["Did my last deployment work?", "Why did my latest build fail?"],
         mcp: "https://mcp.vercel.com",
         auth: Auth::Discover,
     },
+    Connector {
+        id: "notion",
+        kind: Kind::Mcp,
+        name: "Notion",
+        description: "Pages, databases and comments",
+        group: "Plan and write",
+        examples: &["Find my notes about a project and sum them up", "Turn this chat into a new page"],
+        mcp: "https://mcp.notion.com/mcp",
+        auth: Auth::Discover,
+    },
+    Connector {
+        id: "linear",
+        kind: Kind::Mcp,
+        name: "Linear",
+        description: "Issues, projects and cycles",
+        group: "Plan and write",
+        examples: &["What is assigned to me right now?", "Make an issue from this chat"],
+        mcp: "https://mcp.linear.app/mcp",
+        auth: Auth::Discover,
+    },
+    Connector {
+        id: "atlassian",
+        kind: Kind::Mcp,
+        name: "Atlassian",
+        description: "Jira issues and Confluence pages",
+        group: "Plan and write",
+        examples: &["Which Jira issues are assigned to me?", "Find the Confluence page about onboarding"],
+        mcp: "https://mcp.atlassian.com/v1/mcp",
+        auth: Auth::Discover,
+    },
+    Connector {
+        id: "sentry",
+        kind: Kind::Mcp,
+        name: "Sentry",
+        description: "Errors, issues and releases",
+        group: "Code and hosting",
+        examples: &["What are my newest unresolved errors?", "Explain my most frequent error"],
+        mcp: "https://mcp.sentry.dev/mcp",
+        auth: Auth::Discover,
+    },
+    Connector {
+        id: "neon",
+        kind: Kind::Mcp,
+        name: "Neon",
+        description: "Postgres projects, branches and queries",
+        group: "Code and hosting",
+        examples: &["List my database projects", "Which tables does my main database have?"],
+        mcp: "https://mcp.neon.tech/mcp",
+        auth: Auth::Discover,
+    },
+    Connector {
+        id: "cloudflare",
+        kind: Kind::Mcp,
+        name: "Cloudflare",
+        description: "Workers, storage, DNS and the rest of your account",
+        group: "Code and hosting",
+        examples: &["List my Workers", "Show the DNS records of one of my domains"],
+        mcp: "https://mcp.cloudflare.com/mcp",
+        auth: Auth::Discover,
+    },
 ];
-
-fn find(id: &str) -> Result<&'static Connector> {
-    CATALOG
-        .iter()
-        .find(|c| c.id == id)
-        .ok_or_else(|| Error(StatusCode::NOT_FOUND, "There is no such connector".into()))
-}
 
 #[derive(Clone)]
 pub struct Connectors {
@@ -111,6 +178,31 @@ pub struct Connectors {
     key: Option<Aes256Gcm>,
     /// Where the browser is: the sign-in comes back to `{web}/v1/connectors/callback`, and the member to `{web}/...`.
     web: String,
+    /// Development and tests only: services on this machine may be called.
+    allow_local: bool,
+    catalog: &'static [Connector],
+}
+
+/// A member's saved sign-in, opened.
+struct Saved {
+    access: String,
+    sealed: Vec<u8>,
+    refresh: Option<String>,
+    /// About to run out, and already run out.
+    stale: bool,
+    expired: bool,
+    ended: bool,
+    /// The client the tokens were given to; none on a sign-in made before 0088 and on our own OAuth apps.
+    client: Option<Client>,
+    token_endpoint: Option<String>,
+    resource: Option<String>,
+}
+
+/// How a sign-in ended without being saved, told to the web app as a word it has its own text for.
+struct Failed {
+    outcome: &'static str,
+    connector: String,
+    return_to: String,
 }
 
 impl Connectors {
@@ -131,7 +223,29 @@ impl Connectors {
             .user_agent("Tara")
             .build()
             .expect("client");
-        Self { db, client, auth, key, web }
+        let allow_local = var("MCP_ALLOW_LOCAL").is_some_and(|v| matches!(v.trim(), "1" | "true" | "on"));
+        Self {
+            db,
+            client,
+            auth,
+            key,
+            web,
+            allow_local,
+            catalog: CATALOG,
+        }
+    }
+
+    /// Tests only: other services than the real ones.
+    pub fn with_catalog(mut self, catalog: &'static [Connector]) -> Self {
+        self.catalog = catalog;
+        self
+    }
+
+    fn find(&self, id: &str) -> Result<&'static Connector> {
+        self.catalog
+            .iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| Error(StatusCode::NOT_FOUND, "There is no such connector".into()))
     }
 
     fn client_id_url(&self) -> String {
@@ -191,11 +305,12 @@ impl Connectors {
     // ---------- what the member has ----------
 
     pub async fn list(&self, account: Uuid) -> Result<Vec<Value>> {
-        let rows = sqlx::query("SELECT connector, kind, created_at::text AS since FROM core.connector_token WHERE account_id = $1")
+        let rows = sqlx::query("SELECT connector, kind, ended, created_at::text AS since FROM core.connector_token WHERE account_id = $1")
             .bind(account)
             .fetch_all(&self.db)
             .await?;
-        Ok(CATALOG
+        Ok(self
+            .catalog
             .iter()
             .map(|c| {
                 let row = rows.iter().find(|r| r.get::<String, _>("connector") == c.id);
@@ -204,7 +319,10 @@ impl Connectors {
                     "type": c.kind.name(),
                     "name": c.name,
                     "description": c.description,
+                    "group": c.group,
+                    "examples": c.examples,
                     "connected": row.is_some(),
+                    "needsSignIn": row.is_some_and(|r| r.get::<bool, _>("ended")),
                     "how": row.map(|r| r.get::<String, _>("kind")),
                     "since": row.map(|r| r.get::<String, _>("since")),
                     "canSignIn": self.key.is_some() && self.can_sign_in(c),
@@ -213,34 +331,35 @@ impl Connectors {
             .collect())
     }
 
-    async fn save(&self, account: Uuid, connector: &str, kind: &str, tokens: &Value) -> Result<()> {
-        let access = tokens["access_token"]
-            .as_str()
-            .filter(|t| !t.is_empty())
-            .ok_or_else(|| internal("no access token came back"))?;
-        let refresh = tokens["refresh_token"].as_str().map(|t| self.seal(t)).transpose()?;
-        let expires = tokens["expires_in"].as_i64();
+    /// Keeps a finished sign-in, in place of any before it.
+    async fn save(&self, account: Uuid, connector: &str, tokens: &Tokens, made: Option<&Made>) -> Result<()> {
+        let secret = made.and_then(|m| m.client.secret.as_deref()).map(|s| self.seal(s)).transpose()?;
         sqlx::query(
-            "INSERT INTO core.connector_token (account_id, connector, kind, access_token, refresh_token, expires_at, scope)
-             VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6), $7)
+            "INSERT INTO core.connector_token (account_id, connector, kind, access_token, refresh_token, expires_at, scope,
+               client_id, client_secret, token_endpoint, resource)
+             VALUES ($1, $2, 'oauth', $3, $4, to_timestamp($5), $6, $7, $8, $9, $10)
              ON CONFLICT (account_id, connector) DO UPDATE SET kind = EXCLUDED.kind, access_token = EXCLUDED.access_token,
-               refresh_token = COALESCE(EXCLUDED.refresh_token, core.connector_token.refresh_token),
-               expires_at = EXCLUDED.expires_at, scope = EXCLUDED.scope, updated_at = now()",
+               refresh_token = EXCLUDED.refresh_token, expires_at = EXCLUDED.expires_at, scope = EXCLUDED.scope,
+               client_id = EXCLUDED.client_id, client_secret = EXCLUDED.client_secret, token_endpoint = EXCLUDED.token_endpoint,
+               resource = EXCLUDED.resource, ended = false, renewing_until = NULL, updated_at = now()",
         )
         .bind(account)
         .bind(connector)
-        .bind(kind)
-        .bind(self.seal(access)?)
-        .bind(refresh)
-        .bind(expires.map(|s| s as f64))
-        .bind(tokens["scope"].as_str())
+        .bind(self.seal(&tokens.access)?)
+        .bind(tokens.refresh.as_deref().map(|t| self.seal(t)).transpose()?)
+        .bind(expiry(tokens.expires_at))
+        .bind(tokens.scope.as_deref())
+        .bind(made.map(|m| m.client.id.as_str()))
+        .bind(secret)
+        .bind(made.map(|m| m.token.as_str()))
+        .bind(made.map(|m| m.resource.as_str()))
         .execute(&self.db)
         .await?;
         Ok(())
     }
 
     pub async fn disconnect(&self, account: Uuid, connector: &str) -> Result<()> {
-        find(connector)?;
+        self.find(connector)?;
         sqlx::query("DELETE FROM core.connector_token WHERE account_id = $1 AND connector = $2")
             .bind(account)
             .bind(connector)
@@ -252,20 +371,18 @@ impl Connectors {
 
     // ---------- signing in ----------
 
-    /// Where to send the browser. `return_to` is a path in the web app.
-    pub async fn start(&self, account: Uuid, connector: &str, return_to: &str) -> Result<String> {
-        let c = find(connector)?;
+    /// Where to send the browser. `return_to` is a path in the web app; `browser` is the hash from `oauth::remember`.
+    pub async fn start(&self, account: Uuid, connector: &str, return_to: &str, browser: &str) -> Result<String> {
+        let c = self.find(connector)?;
         self.key.as_ref().ok_or_else(off)?;
         let return_to = if return_to.starts_with('/') && !return_to.starts_with("//") {
             return_to
         } else {
             "/"
         };
-        let state = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        let challenge = B64.encode(Sha256::digest(verifier.as_bytes()));
+        let (state, verifier) = (oauth::random(), oauth::random());
         let redirect = self.redirect_uri();
-        let url = match &c.auth {
+        let (url, made) = match &c.auth {
             Auth::App { authorize, scope, env, .. } => {
                 let (id, _) = self.app_keys(env).ok_or_else(|| {
                     Error(
@@ -273,124 +390,171 @@ impl Connectors {
                         format!("Signing in to {} is not set up on this server yet", c.name),
                     )
                 })?;
-                with_query(
+                let url = with_query(
                     authorize,
                     &[
                         ("client_id", &id),
                         ("redirect_uri", &redirect),
                         ("scope", scope),
                         ("state", &state),
-                        ("code_challenge", &challenge),
+                        ("code_challenge", &oauth::challenge(&verifier)),
                         ("code_challenge_method", "S256"),
                         ("response_type", "code"),
                     ],
-                )
+                );
+                (url, None)
             }
             Auth::Discover => {
-                let server = self.discover(c).await?;
-                let (client_id, _) = self.register(c, &server).await?;
-                let mut query = vec![
-                    ("client_id", client_id.as_str()),
-                    ("redirect_uri", redirect.as_str()),
-                    ("state", state.as_str()),
-                    ("code_challenge", challenge.as_str()),
-                    ("code_challenge_method", "S256"),
-                    ("response_type", "code"),
-                    ("resource", server.resource.as_str()),
-                ];
-                if let Some(scope) = server.scope.as_deref() {
-                    query.push(("scope", scope));
-                }
-                with_query(&server.authorize, &query)
+                let meta = self.discover(c).await?;
+                // A sign-in that never came back may mean the service has forgotten Tara and showed its own error page.
+                let came_back: bool = sqlx::query_scalar(
+                    "SELECT NOT EXISTS (SELECT 1 FROM core.connector_flow WHERE account_id = $1 AND connector = $2 AND created_at > now() - interval '10 minutes')",
+                )
+                .bind(account)
+                .bind(c.id)
+                .fetch_one(&self.db)
+                .await?;
+                let client = self.registered(c, &meta, came_back).await?;
+                let url = oauth::authorize_url(&meta, &client.id, &redirect, &state, &verifier)?;
+                (
+                    url,
+                    Some(Made {
+                        client,
+                        token: meta.token,
+                        resource: meta.resource,
+                    }),
+                )
             }
         };
         sqlx::query("DELETE FROM core.connector_flow WHERE created_at < now() - interval '10 minutes'")
             .execute(&self.db)
             .await?;
-        sqlx::query("INSERT INTO core.connector_flow (state, account_id, connector, verifier, redirect_uri, return_to) VALUES ($1, $2, $3, $4, $5, $6)")
-            .bind(&state)
-            .bind(account)
-            .bind(c.id)
-            .bind(&verifier)
-            .bind(&redirect)
-            .bind(return_to)
-            .execute(&self.db)
-            .await?;
+        let secret = made.as_ref().and_then(|m| m.client.secret.as_deref()).map(|s| self.seal(s)).transpose()?;
+        sqlx::query(
+            "INSERT INTO core.connector_flow (state, account_id, connector, verifier, redirect_uri, return_to, browser, client_id, client_secret, token_endpoint, resource)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        )
+        .bind(&state)
+        .bind(account)
+        .bind(c.id)
+        .bind(&verifier)
+        .bind(&redirect)
+        .bind(return_to)
+        .bind(browser)
+        .bind(made.as_ref().map(|m| m.client.id.as_str()))
+        .bind(secret)
+        .bind(made.as_ref().map(|m| m.token.as_str()))
+        .bind(made.as_ref().map(|m| m.resource.as_str()))
+        .execute(&self.db)
+        .await?;
         Ok(url)
     }
 
-    /// The service sent the browser back. The state names the member; it is used once.
-    async fn finish(&self, state: &str, code: &str) -> Result<(String, String)> {
+    /// The service sent the browser back, with a code or with a refusal. The state names the member and is used once,
+    /// and only by the browser that started: someone else's link cannot save this person's access to another account.
+    async fn finish(&self, state: &str, code: Option<&str>, refused: bool, browser: &str) -> std::result::Result<(String, String), Failed> {
+        let unknown = |outcome| Failed {
+            outcome,
+            connector: String::new(),
+            return_to: "/".into(),
+        };
         let row = sqlx::query(
-            "DELETE FROM core.connector_flow WHERE state = $1 AND created_at > now() - interval '10 minutes'
-             RETURNING account_id, connector, verifier, redirect_uri, return_to",
+            "DELETE FROM core.connector_flow WHERE state = $1 AND browser = $2 AND created_at > now() - interval '10 minutes'
+             RETURNING account_id, connector, verifier, redirect_uri, return_to, client_id, client_secret, token_endpoint, resource",
         )
         .bind(state)
+        .bind(browser)
         .fetch_optional(&self.db)
-        .await?
-        .ok_or_else(|| bad("This sign-in has expired. Start again."))?;
-        let (account, connector): (Uuid, String) = (row.get("account_id"), row.get("connector"));
-        let (verifier, redirect, return_to): (String, String, String) = (row.get("verifier"), row.get("redirect_uri"), row.get("return_to"));
-        let c = find(&connector)?;
-        let tokens = match &c.auth {
-            Auth::App { token, env, .. } => {
-                let (id, secret) = self.app_keys(env).ok_or_else(off)?;
-                self.token_call(
-                    token,
-                    &[
-                        ("client_id", &id),
-                        ("client_secret", &secret),
-                        ("code", code),
-                        ("redirect_uri", &redirect),
-                        ("code_verifier", &verifier),
-                        ("grant_type", "authorization_code"),
-                    ],
-                )
-                .await?
-            }
-            Auth::Discover => {
-                let server = self.discover(c).await?;
-                let (id, secret) = self.register(c, &server).await?;
-                let mut form = vec![
-                    ("client_id", id.as_str()),
-                    ("code", code),
-                    ("redirect_uri", redirect.as_str()),
-                    ("code_verifier", verifier.as_str()),
-                    ("grant_type", "authorization_code"),
-                    ("resource", server.resource.as_str()),
-                ];
-                if let Some(secret) = secret.as_deref() {
-                    form.push(("client_secret", secret));
-                }
-                self.token_call(&server.token, &form).await?
-            }
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "could not read a connector sign-in");
+            unknown("failed")
+        })?
+        .ok_or_else(|| unknown("expired"))?;
+        let (account, connector, return_to): (Uuid, String, String) = (row.get("account_id"), row.get("connector"), row.get("return_to"));
+        let failed = |outcome| Failed {
+            outcome,
+            connector: connector.clone(),
+            return_to: return_to.clone(),
         };
-        self.save(account, c.id, "oauth", &tokens).await?;
-        tracing::info!(%account, connector = c.id, "connector signed in");
-        Ok((c.id.to_owned(), return_to))
+        let Some(code) = code else {
+            tracing::info!(%account, connector, "connector sign-in came back without a code");
+            return Err(failed(if refused { "refused" } else { "failed" }));
+        };
+        match self.exchange(account, &connector, code, &row).await {
+            Ok(()) => {
+                tracing::info!(%account, connector, "connector signed in");
+                Ok((connector, return_to))
+            }
+            Err(error) => {
+                tracing::warn!(%account, connector, error = %error.1, "connector sign-in failed");
+                Err(failed("failed"))
+            }
+        }
     }
 
-    async fn token_call(&self, url: &str, form: &[(&str, &str)]) -> Result<Value> {
-        let response = self
-            .client
-            .post(url)
-            .header("accept", "application/json")
-            .form(form)
-            .send()
-            .await
-            .map_err(upstream)?;
-        let status = response.status();
-        let body: Value = response.json().await.map_err(upstream)?;
-        if !status.is_success() || body.get("error").is_some() {
-            let why = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("refused");
-            return Err(Error(StatusCode::BAD_GATEWAY, format!("The service refused the sign-in: {why}")));
+    async fn exchange(&self, account: Uuid, connector: &str, code: &str, flow: &sqlx::postgres::PgRow) -> Result<()> {
+        let c = self.find(connector)?;
+        let (verifier, redirect): (String, String) = (flow.get("verifier"), flow.get("redirect_uri"));
+        let made = match (
+            &c.auth,
+            flow.get::<Option<String>, _>("client_id"),
+            flow.get("token_endpoint"),
+            flow.get("resource"),
+        ) {
+            (Auth::Discover, Some(id), Some(token), Some(resource)) => {
+                let secret = flow.get::<Option<Vec<u8>>, _>("client_secret").map(|s| self.open(&s)).transpose()?;
+                let client = Client { id, secret, expires_at: 0 };
+                Some(Made { client, token, resource })
+            }
+            (Auth::Discover, ..) => return Err(bad("This sign-in has expired. Start again.")),
+            _ => None,
+        };
+        let form = [
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("redirect_uri", &redirect),
+            ("code_verifier", &verifier),
+        ];
+        let tokens = self.token_call(c, made.as_ref(), &form).await?;
+        self.save(account, c.id, &tokens, made.as_ref()).await
+    }
+
+    /// One call to the service's token endpoint as Tara. A service that no longer knows Tara has its registration
+    /// dropped here, so the next sign-in makes a new one.
+    async fn token_call(&self, c: &Connector, made: Option<&Made>, form: &[(&str, &str)]) -> std::result::Result<Tokens, TokenError> {
+        let (endpoint, client, resource) = match (&c.auth, made) {
+            (Auth::App { token, env, .. }, _) => {
+                let (id, secret) = self.app_keys(env).ok_or_else(|| TokenError::Later("Connectors are not set up".into()))?;
+                let client = Client {
+                    id,
+                    secret: Some(secret),
+                    expires_at: 0,
+                };
+                (*token, client, None)
+            }
+            (Auth::Discover, Some(made)) => (made.token.as_str(), made.client.clone(), Some(made.resource.as_str())),
+            (Auth::Discover, None) => return Err(TokenError::Refused("no client".into())),
+        };
+        let mut form = form.to_vec();
+        form.push(("client_id", &client.id));
+        form.extend(client.secret.as_deref().map(|secret| ("client_secret", secret)));
+        form.extend(resource.map(|resource| ("resource", resource)));
+        let result = oauth::token_call(endpoint, &form, self.allow_local).await;
+        if let Err(TokenError::UnknownClient(why)) = &result {
+            tracing::warn!(connector = c.id, why, "the service does not know Tara; registering again at the next sign-in");
+            let _ = sqlx::query("DELETE FROM core.connector_client WHERE connector = $1 AND client_id = $2")
+                .bind(c.id)
+                .bind(&client.id)
+                .execute(&self.db)
+                .await;
         }
-        Ok(body)
+        result
     }
 
     /// The member's GitHub token, for code projects that live in a repository. Never stored anywhere else.
     pub async fn github_token(&self, account: Uuid) -> Result<String> {
-        self.token(account, find("github")?).await
+        self.current(account, self.find("github")?, None).await
     }
 
     /// The repositories the member can reach on GitHub, most recently pushed first, for the Code app's picker.
@@ -400,12 +564,13 @@ impl Connectors {
         let response = self
             .client
             .get("https://api.github.com/user/repos?sort=pushed&per_page=100&affiliation=owner,collaborator,organization_member")
-            .bearer_auth(token)
+            .bearer_auth(&token)
             .header("accept", "application/vnd.github+json")
             .header("user-agent", "tara-connectors")
             .send()
             .await
             .map_err(upstream)?;
+        self.github_checked(account, &token, response.status()).await?;
         if !response.status().is_success() {
             return Err(Error(
                 StatusCode::BAD_GATEWAY,
@@ -462,6 +627,7 @@ impl Connectors {
             async move { request.send().await.map_err(upstream) }
         };
         let mut tree = get(format!("https://api.github.com/repos/{repo}/git/trees/{branch}?recursive=1"), false).await?;
+        self.github_checked(account, &token, tree.status()).await?;
         let mut used = branch.to_string();
         if tree.status() == StatusCode::NOT_FOUND {
             let info: Value = get(format!("https://api.github.com/repos/{repo}"), false)
@@ -514,10 +680,10 @@ impl Connectors {
         Ok(got.into_iter().flatten().collect())
     }
 
-    /// The member's token for a service, refreshed when it is about to run out.
-    async fn token(&self, account: Uuid, c: &Connector) -> Result<String> {
+    async fn saved(&self, account: Uuid, c: &Connector) -> Result<Saved> {
         let row = sqlx::query(
-            "SELECT access_token, refresh_token, expires_at IS NOT NULL AND expires_at < now() + interval '1 minute' AS stale
+            "SELECT access_token, refresh_token, ended, client_id, client_secret, token_endpoint, resource,
+               COALESCE(expires_at < now() + interval '1 minute', false) AS stale, COALESCE(expires_at <= now(), false) AS expired
              FROM core.connector_token WHERE account_id = $1 AND connector = $2",
         )
         .bind(account)
@@ -530,155 +696,267 @@ impl Connectors {
                 format!("{} is not connected. The person can connect it in Orbit's Connectors app.", c.name),
             )
         })?;
-        let access = self.open(&row.get::<Vec<u8>, _>("access_token"))?;
-        let refresh: Option<Vec<u8>> = row.get("refresh_token");
-        if !row.get::<bool, _>("stale") {
-            return Ok(access);
-        }
-        let Some(refresh) = refresh else { return Ok(access) };
-        let refresh = self.open(&refresh)?;
-        let tokens = match &c.auth {
-            Auth::App { token, env, .. } => {
-                let (id, secret) = self.app_keys(env).ok_or_else(off)?;
-                self.token_call(
-                    token,
-                    &[
-                        ("client_id", &id),
-                        ("client_secret", &secret),
-                        ("refresh_token", &refresh),
-                        ("grant_type", "refresh_token"),
-                    ],
-                )
-                .await?
+        let sealed: Vec<u8> = row.get("access_token");
+        let secret = row.get::<Option<Vec<u8>>, _>("client_secret").map(|s| self.open(&s)).transpose()?;
+        Ok(Saved {
+            access: self.open(&sealed)?,
+            sealed,
+            refresh: row.get::<Option<Vec<u8>>, _>("refresh_token").map(|t| self.open(&t)).transpose()?,
+            stale: row.get("stale"),
+            expired: row.get("expired"),
+            ended: row.get("ended"),
+            client: row.get::<Option<String>, _>("client_id").map(|id| Client { id, secret, expires_at: 0 }),
+            token_endpoint: row.get("token_endpoint"),
+            resource: row.get("resource"),
+        })
+    }
+
+    /// The member's token for a service, renewed when it is about to run out or is the one the service just `refused`.
+    /// One caller renews at a time (many services cancel a sign-in whose refresh token is used twice); the others wait
+    /// for what it gets.
+    async fn current(&self, account: Uuid, c: &'static Connector, refused: Option<&str>) -> Result<String> {
+        for _ in 0..60 {
+            let saved = self.saved(account, c).await?;
+            if saved.ended {
+                return Err(again(c));
             }
-            Auth::Discover => {
-                let server = self.discover(c).await?;
-                let (id, secret) = self.register(c, &server).await?;
-                let mut form = vec![
-                    ("client_id", id.as_str()),
-                    ("refresh_token", refresh.as_str()),
-                    ("grant_type", "refresh_token"),
-                    ("resource", server.resource.as_str()),
-                ];
-                if let Some(secret) = secret.as_deref() {
-                    form.push(("client_secret", secret));
+            let refused = refused == Some(saved.access.as_str());
+            if !refused && !saved.stale {
+                return Ok(saved.access);
+            }
+            let usable = !refused && !saved.expired;
+            if saved.refresh.is_none() {
+                if usable {
+                    return Ok(saved.access);
                 }
-                self.token_call(&server.token, &form).await?
+                self.end(account, c, &saved.sealed).await?;
+                return Err(again(c));
             }
+            let ours = sqlx::query(
+                "UPDATE core.connector_token SET renewing_until = now() + interval '40 seconds'
+                 WHERE account_id = $1 AND connector = $2 AND access_token = $3 AND (renewing_until IS NULL OR renewing_until < now())",
+            )
+            .bind(account)
+            .bind(c.id)
+            .bind(&saved.sealed)
+            .execute(&self.db)
+            .await?
+            .rows_affected()
+                == 1;
+            if !ours {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            }
+            let access = saved.access.clone();
+            // On its own task: a reply that is stopped halfway must not lose the new refresh token.
+            let this = self.clone();
+            match tokio::spawn(async move { this.renew(account, c, saved).await })
+                .await
+                .map_err(|_| internal("renewing stopped"))??
+            {
+                None => {}
+                Some(TokenError::Later(_)) if usable => return Ok(access),
+                Some(TokenError::Later(why)) => return Err(upstream(format!("{}: {why}. Try again soon.", c.name))),
+                Some(_) => return Err(again(c)),
+            }
+        }
+        Err(upstream(format!("{} is taking too long to renew its sign-in. Try again soon.", c.name)))
+    }
+
+    /// Renews and saves, unless the member signed in again or disconnected meanwhile. Gives back why the service said no.
+    async fn renew(&self, account: Uuid, c: &'static Connector, saved: Saved) -> Result<Option<TokenError>> {
+        let refresh = saved.refresh.unwrap_or_default();
+        let made = match (&c.auth, saved.client, saved.token_endpoint, saved.resource) {
+            (Auth::App { .. }, ..) => Ok(None),
+            (Auth::Discover, Some(client), Some(token), Some(resource)) => Ok(Some(Made { client, token, resource })),
+            // Signed in before the client was kept with the tokens: it was the one registered then.
+            (Auth::Discover, ..) => self.made_before(c).await.map(Some),
         };
-        self.save(account, c.id, "oauth", &tokens).await?;
-        Ok(tokens["access_token"].as_str().unwrap_or_default().to_owned())
+        let result = match &made {
+            Ok(made) => {
+                let form = [("grant_type", "refresh_token"), ("refresh_token", refresh.as_str())];
+                self.token_call(c, made.as_ref(), &form).await
+            }
+            Err(error) => Err(TokenError::Later(error.1.clone())),
+        };
+        match result {
+            Ok(tokens) => {
+                let refresh = tokens.refresh.as_deref().map(|t| self.seal(t)).transpose()?;
+                sqlx::query(
+                    "UPDATE core.connector_token SET access_token = $4, refresh_token = COALESCE($5, refresh_token), expires_at = to_timestamp($6),
+                       scope = COALESCE($7, scope), renewing_until = NULL, updated_at = now()
+                     WHERE account_id = $1 AND connector = $2 AND access_token = $3",
+                )
+                .bind(account)
+                .bind(c.id)
+                .bind(&saved.sealed)
+                .bind(self.seal(&tokens.access)?)
+                .bind(refresh)
+                .bind(expiry(tokens.expires_at))
+                .bind(tokens.scope.as_deref())
+                .execute(&self.db)
+                .await?;
+                Ok(None)
+            }
+            Err(error) => {
+                if matches!(error, TokenError::Later(_)) {
+                    sqlx::query("UPDATE core.connector_token SET renewing_until = NULL WHERE account_id = $1 AND connector = $2 AND access_token = $3")
+                        .bind(account)
+                        .bind(c.id)
+                        .bind(&saved.sealed)
+                        .execute(&self.db)
+                        .await?;
+                } else {
+                    self.end(account, c, &saved.sealed).await?;
+                }
+                Ok(Some(error))
+            }
+        }
+    }
+
+    /// Marks a sign-in the service has ended, unless the member has signed in again since.
+    async fn end(&self, account: Uuid, c: &Connector, sealed: &[u8]) -> Result<()> {
+        sqlx::query(
+            "UPDATE core.connector_token SET ended = true, renewing_until = NULL, updated_at = now()
+             WHERE account_id = $1 AND connector = $2 AND access_token = $3",
+        )
+        .bind(account)
+        .bind(c.id)
+        .bind(sealed)
+        .execute(&self.db)
+        .await?;
+        tracing::info!(%account, connector = c.id, "connector sign-in has ended");
+        Ok(())
+    }
+
+    /// The same, for a caller that holds the token itself.
+    async fn end_token(&self, account: Uuid, c: &Connector, access: &str) -> Result<()> {
+        let saved = self.saved(account, c).await?;
+        if saved.access == access {
+            self.end(account, c, &saved.sealed).await?;
+        }
+        Ok(())
+    }
+
+    /// GitHub's answer to a member's token: a 401 means they took Tara's access away there.
+    async fn github_checked(&self, account: Uuid, token: &str, status: StatusCode) -> Result<()> {
+        if status != StatusCode::UNAUTHORIZED {
+            return Ok(());
+        }
+        let c = self.find("github")?;
+        self.end_token(account, c, token).await?;
+        Err(again(c))
     }
 
     // ---------- the MCP authorization spec ----------
 
-    async fn get_json(&self, url: &str) -> Option<Value> {
-        let response = self.client.get(url).header("accept", "application/json").send().await.ok()?;
-        if !response.status().is_success() {
-            return None;
-        }
-        response.json().await.ok()
+    async fn discover(&self, c: &Connector) -> Result<Meta> {
+        let url = safe::parse(c.mcp, self.allow_local)?;
+        oauth::discover(&url, self.allow_local)
+            .await
+            .map_err(|error| Error(error.0, format!("{} could not be reached to sign in: {}", c.name, error.1)))
     }
 
-    async fn discover(&self, c: &Connector) -> Result<Server> {
-        let url = reqwest::Url::parse(c.mcp).map_err(|_| internal("bad MCP address"))?;
-        let origin = url.origin().ascii_serialization();
-        let path = url.path().trim_end_matches('/');
-        let mut resource_doc = None;
-        for candidate in [
-            format!("{origin}/.well-known/oauth-protected-resource{path}"),
-            format!("{origin}/.well-known/oauth-protected-resource"),
-        ] {
-            if let Some(doc) = self.get_json(&candidate).await {
-                resource_doc = Some(doc);
-                break;
-            }
-        }
-        let issuer = resource_doc
-            .as_ref()
-            .and_then(|d| d["authorization_servers"][0].as_str())
-            .unwrap_or(&origin)
-            .trim_end_matches('/')
-            .to_owned();
-        let resource = resource_doc.as_ref().and_then(|d| d["resource"].as_str()).unwrap_or(c.mcp).to_owned();
-        let scope = resource_doc
-            .as_ref()
-            .and_then(|d| d["scopes_supported"].as_array())
-            .map(|s| s.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
-            .filter(|s| !s.is_empty());
-        let issuer_url = reqwest::Url::parse(&issuer).map_err(|_| upstream("bad issuer"))?;
-        let (issuer_origin, issuer_path) = (issuer_url.origin().ascii_serialization(), issuer_url.path().trim_end_matches('/').to_owned());
-        let mut meta = None;
-        for candidate in [
-            format!("{issuer_origin}/.well-known/oauth-authorization-server{issuer_path}"),
-            format!("{issuer_origin}/.well-known/openid-configuration{issuer_path}"),
-            format!("{issuer}/.well-known/openid-configuration"),
-        ] {
-            if let Some(doc) = self.get_json(&candidate).await {
-                meta = Some(doc);
-                break;
-            }
-        }
-        let meta = meta.ok_or_else(|| upstream(format!("{} does not say where to sign in", c.name)))?;
-        let text = |k: &str| meta[k].as_str().map(str::to_owned);
-        Ok(Server {
-            authorize: text("authorization_endpoint").ok_or_else(|| upstream("no authorization endpoint"))?,
-            token: text("token_endpoint").ok_or_else(|| upstream("no token endpoint"))?,
-            registration: text("registration_endpoint"),
-            cimd: meta["client_id_metadata_document_supported"].as_bool() == Some(true),
-            resource,
-            scope,
+    async fn made_before(&self, c: &Connector) -> Result<Made> {
+        let meta = self.discover(c).await?;
+        Ok(Made {
+            client: self.registered(c, &meta, true).await?,
+            token: meta.token,
+            resource: meta.resource,
         })
     }
 
-    /// Our client id at the service, registered once per redirect address.
-    async fn register(&self, c: &Connector, server: &Server) -> Result<(String, Option<String>)> {
+    /// Tara as the service knows it: registered once per redirect address, and again when the secret has run out or
+    /// `keep` is false and the registration is more than ten minutes old.
+    async fn registered(&self, c: &Connector, meta: &Meta, keep: bool) -> Result<Client> {
         let redirect = self.redirect_uri();
         // A server that reads client metadata documents needs no registration: our client id is the address of the
         // document we serve (`/v1/connectors/client.json`). It must be https, so local development registers instead.
-        if server.cimd && self.web.starts_with("https://") {
-            return Ok((self.client_id_url(), None));
+        if meta.cimd && self.web.starts_with("https://") {
+            return Ok(Client {
+                id: self.client_id_url(),
+                secret: None,
+                expires_at: 0,
+            });
         }
-        if let Some(row) = sqlx::query("SELECT client_id, client_secret FROM core.connector_client WHERE connector = $1 AND redirect_uri = $2")
-            .bind(c.id)
-            .bind(&redirect)
-            .fetch_optional(&self.db)
-            .await?
-        {
-            return Ok((row.get("client_id"), row.get("client_secret")));
+        let row = sqlx::query(
+            "SELECT client_id, client_secret, sealed_secret FROM core.connector_client
+             WHERE connector = $1 AND redirect_uri = $2 AND (expires_at IS NULL OR expires_at > now() + interval '15 minutes')
+               AND ($3 OR created_at > now() - interval '10 minutes')",
+        )
+        .bind(c.id)
+        .bind(&redirect)
+        .bind(keep)
+        .fetch_optional(&self.db)
+        .await?;
+        if let Some(row) = row {
+            let secret = match row.get::<Option<Vec<u8>>, _>("sealed_secret") {
+                Some(sealed) => Some(self.open(&sealed)?),
+                None => row.get("client_secret"),
+            };
+            return Ok(Client {
+                id: row.get("client_id"),
+                secret,
+                expires_at: 0,
+            });
         }
-        let endpoint = server
+        let endpoint = meta
             .registration
             .as_deref()
             .ok_or_else(|| upstream(format!("{} does not let new apps register", c.name)))?;
-        let response = self
-            .client
-            .post(endpoint)
-            .json(&json!({
-                "client_name": "Tara",
-                "redirect_uris": [redirect],
-                "grant_types": ["authorization_code", "refresh_token"],
-                "response_types": ["code"],
-                "token_endpoint_auth_method": "none",
-            }))
-            .send()
+        let client = oauth::register(endpoint, &redirect, meta.method, self.allow_local)
             .await
-            .map_err(upstream)?;
-        let status = response.status();
-        let body: Value = response.json().await.unwrap_or(Value::Null);
-        let Some(id) = body["client_id"].as_str().filter(|_| status.is_success()) else {
-            let why = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("refused");
-            return Err(upstream(format!("{} would not register Tara ({status}): {why}", c.name)));
-        };
-        let secret = body["client_secret"].as_str().map(str::to_owned);
-        sqlx::query("INSERT INTO core.connector_client (connector, redirect_uri, client_id, client_secret) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING")
-            .bind(c.id)
-            .bind(&redirect)
-            .bind(id)
-            .bind(&secret)
-            .execute(&self.db)
-            .await?;
-        Ok((id.to_owned(), secret))
+            .map_err(|error| Error(error.0, format!("{}: {}", c.name, error.1)))?;
+        sqlx::query(
+            "INSERT INTO core.connector_client (connector, redirect_uri, client_id, sealed_secret, expires_at) VALUES ($1, $2, $3, $4, to_timestamp($5))
+             ON CONFLICT (connector, redirect_uri) DO UPDATE SET client_id = EXCLUDED.client_id, client_secret = NULL,
+               sealed_secret = EXCLUDED.sealed_secret, expires_at = EXCLUDED.expires_at, created_at = now()",
+        )
+        .bind(c.id)
+        .bind(&redirect)
+        .bind(&client.id)
+        .bind(client.secret.as_deref().map(|s| self.seal(s)).transpose()?)
+        .bind(expiry(client.expires_at))
+        .execute(&self.db)
+        .await?;
+        Ok(client)
+    }
+
+    // ---------- the service's MCP server ----------
+
+    async fn open_session(&self, c: &Connector, token: &str) -> std::result::Result<Remote, String> {
+        let url = safe::parse(c.mcp, self.allow_local).map_err(|error| error.1)?;
+        let mut value = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| ENDED.to_string())?;
+        value.set_sensitive(true);
+        let headers = HeaderMap::from_iter([(header::AUTHORIZATION, value)]);
+        Remote::open(url, headers, Transport::Http, self.allow_local).await
+    }
+
+    /// A session and the service's tools. Nothing has been done at the service yet, so a token it refuses is renewed
+    /// and a passing fault is tried once more.
+    async fn session(&self, account: Uuid, c: &'static Connector) -> Result<(Remote, Vec<Value>, String)> {
+        let (mut refused, mut retried): (Option<String>, bool) = (None, false);
+        loop {
+            let token = self.current(account, c, refused.as_deref()).await?;
+            let opened = async {
+                let session = self.open_session(c, &token).await?;
+                let tools = session.tools().await?;
+                Ok::<_, String>((session, tools))
+            };
+            match opened.await {
+                Ok((session, tools)) => return Ok((session, tools, token)),
+                Err(why) if why == ENDED && refused.is_none() => refused = Some(token),
+                Err(why) if why == ENDED => {
+                    self.end_token(account, c, &token).await?;
+                    return Err(again(c));
+                }
+                Err(why) if passing(&why) && !retried => {
+                    retried = true;
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                Err(why) => return Err(upstream(format!("{}: {why}", c.name))),
+            }
+        }
     }
 
     // ---------- Tara in chat ----------
@@ -687,14 +965,14 @@ impl Connectors {
         if self.key.is_none() {
             return Vec::new();
         }
-        let connector = json!({"type": "string", "enum": CATALOG.iter().map(|c| c.id).collect::<Vec<_>>()});
+        let connector = json!({"type": "string", "enum": self.catalog.iter().map(|c| c.id).collect::<Vec<_>>()});
         let call = json!({"type": "object", "properties": {
             "connector": connector, "tool": {"type": "string"}, "arguments": {"type": "object"},
         }, "required": ["connector", "tool"]});
         vec![
             Spec {
                 name: "list_connectors",
-                description: "The outside services the person can connect (GitHub, Vercel, ...) and which they have connected.",
+                description: "The outside services the person can connect (GitHub, Notion, Linear, ...), which they have connected, and which need them to sign in again.",
                 input_schema: json!({"type": "object", "properties": {}}),
                 ask_first: false,
             },
@@ -719,14 +997,28 @@ impl Connectors {
         ]
     }
 
+    /// What a connected service lets Tara do, for its page in the Connectors app. The names and words are the service's.
+    pub async fn tools(&self, account: Uuid, connector: &str) -> Result<Value> {
+        let c = self.find(connector)?;
+        self.key.as_ref().ok_or_else(off)?;
+        let (_, tools, _) = self.session(account, c).await?;
+        let tools: Vec<Value> = tools
+            .iter()
+            .map(|t| {
+                let title = t["title"].as_str().or(t["annotations"]["title"].as_str());
+                let description: String = t["description"].as_str().unwrap_or_default().chars().take(1_000).collect();
+                json!({"name": t["name"], "title": title, "description": description, "readOnly": read_only(t)})
+            })
+            .collect();
+        Ok(json!({"tools": tools}))
+    }
+
     pub async fn call(&self, account: Uuid, name: &str, args: Value) -> Result<Value> {
         if name == "list_connectors" {
             return Ok(json!({"connectors": self.list(account).await?}));
         }
-        let c = find(args["connector"].as_str().unwrap_or_default())?;
-        let token = self.token(account, c).await?;
-        let session = mcp::Session::open(&self.client, c.mcp, &token).await.map_err(upstream)?;
-        let tools = session.tools().await.map_err(upstream)?;
+        let c = self.find(args["connector"].as_str().unwrap_or_default())?;
+        let (session, tools, token) = self.session(account, c).await?;
         match name {
             "connector_tools" => {
                 let search = args["search"].as_str().unwrap_or_default().to_lowercase();
@@ -755,11 +1047,20 @@ impl Connectors {
                     return Err(bad("That tool can change things: use connector_act, which asks the person first"));
                 }
                 tracing::info!(%account, connector = c.id, tool, "connector tool called");
-                let result = session
-                    .call(tool, args.get("arguments").cloned().unwrap_or(json!({})))
-                    .await
-                    .map_err(upstream)?;
-                Ok(result)
+                let arguments = args.get("arguments").cloned().unwrap_or(json!({}));
+                let result = match session.call(tool, arguments.clone()).await {
+                    // A 401 did nothing at the service, so it is safe to renew and ask again. Anything else is not
+                    // tried twice: the tool may have run.
+                    Err(why) if why == ENDED => {
+                        let token = self.current(account, c, Some(&token)).await?;
+                        match self.open_session(c, &token).await {
+                            Ok(session) => session.call(tool, arguments).await,
+                            Err(why) => Err(why),
+                        }
+                    }
+                    other => other,
+                };
+                result.map_err(|why| upstream(format!("{}: {why}", c.name)))
             }
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such tool".into())),
         }
@@ -777,14 +1078,37 @@ pub struct Spec {
     pub ask_first: bool,
 }
 
-struct Server {
-    authorize: String,
+/// What a sign-in was made with: Tara as the service knows it, and where its tokens come from.
+struct Made {
+    client: Client,
     token: String,
-    registration: Option<String>,
-    /// The server takes a client id that is an https address serving the client's metadata (CIMD).
-    cimd: bool,
     resource: String,
-    scope: Option<String>,
+}
+
+fn again(c: &Connector) -> Error {
+    Error(
+        StatusCode::CONFLICT,
+        format!("{} has ended Tara's sign-in. The person can sign in again in Orbit's Connectors app.", c.name),
+    )
+}
+
+/// A fault that may be gone in a moment.
+fn passing(why: &str) -> bool {
+    [
+        "could not reach",
+        "could not be reached",
+        "answered 429",
+        "answered 502",
+        "answered 503",
+        "answered 504",
+    ]
+    .iter()
+    .any(|part| why.contains(part))
+}
+
+/// Seconds since 1970 for `to_timestamp`; none when the service did not say.
+fn expiry(at: i64) -> Option<f64> {
+    (at > 0).then_some(at as f64)
 }
 
 fn with_query(base: &str, pairs: &[(&str, &str)]) -> String {
@@ -824,6 +1148,7 @@ pub fn router(connectors: Connectors) -> Router {
         .route("/v1/connectors/github/repos", get(github_repos))
         .route("/v1/connectors/{id}", axum::routing::delete(disconnect))
         .route("/v1/connectors/{id}/connect", post(connect))
+        .route("/v1/connectors/{id}/tools", get(tools))
         .with_state(connectors)
 }
 
@@ -850,10 +1175,23 @@ struct Connect {
     return_to: Option<String>,
 }
 
-async fn connect(State(c): State<Connectors>, headers: HeaderMap, Path(id): Path<String>, body: Option<Json<Connect>>) -> Result<Json<Value>> {
+async fn connect(
+    State(c): State<Connectors>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Option<Json<Connect>>,
+) -> Result<([(HeaderName, HeaderValue); 1], Json<Value>)> {
     let user = c.auth.session(&headers).await?;
     let return_to = body.and_then(|Json(b)| b.return_to).unwrap_or_else(|| "/".into());
-    Ok(Json(json!({"url": c.start(user.id, &id, &return_to).await?})))
+    let (browser, cookie) = oauth::remember(&headers, &c.web);
+    let url = c.start(user.id, &id, &return_to, &browser).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({"url": url}))))
+}
+
+/// Signed-in session only: what the caller's own connection offers.
+async fn tools(State(c): State<Connectors>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let user = c.auth.session(&headers).await?;
+    Ok(Json(c.tools(user.id, &id).await?))
 }
 
 async fn disconnect(State(c): State<Connectors>, headers: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
@@ -875,21 +1213,15 @@ async fn client_metadata(State(c): State<Connectors>) -> Json<Value> {
     Json(c.client_metadata())
 }
 
-/// Anyone may land here: the one-time state is what names the member.
-async fn callback(State(c): State<Connectors>, Query(back): Query<Back>) -> Response {
-    let to = |path: &str, connector: &str, outcome: &str| {
-        let sep = if path.contains('?') { '&' } else { '?' };
-        Redirect::to(&format!("{}{path}{sep}connector={connector}&connect={outcome}", c.web)).into_response()
+/// Anyone may land here, but only the browser a signed-in member started from gets further: its cookie must match the
+/// one-time state, which names the member.
+async fn callback(State(c): State<Connectors>, headers: HeaderMap, Query(back): Query<Back>) -> Response {
+    let browser = oauth::browser(&headers).unwrap_or_default();
+    let refused = back.error.as_deref() == Some("access_denied");
+    let (path, connector, outcome) = match c.finish(&back.state.unwrap_or_default(), back.code.as_deref(), refused, &browser).await {
+        Ok((connector, return_to)) => (return_to, connector, "ok"),
+        Err(failed) => (failed.return_to, failed.connector, failed.outcome),
     };
-    let (Some(code), Some(state)) = (back.code, back.state) else {
-        let _ = back.error;
-        return to("/", "", "refused");
-    };
-    match c.finish(&state, &code).await {
-        Ok((connector, return_to)) => to(&return_to, &connector, "ok"),
-        Err(error) => {
-            tracing::warn!(error = %error.1, "connector sign-in failed");
-            to("/", "", "failed")
-        }
-    }
+    let sep = if path.contains('?') { '&' } else { '?' };
+    Redirect::to(&format!("{}{path}{sep}connector={connector}&connect={outcome}", c.web)).into_response()
 }

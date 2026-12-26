@@ -173,6 +173,12 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
             add_instruction("Genius status", genius::cost_card(helpers, fired, 0), &mut instructions, &mut parts);
         }
     }
+    if place.is_none()
+        && worker::tool_scope(&chat.db, chat_id).await != worker::ToolScope::FellowChannel
+        && let Some(brief) = chat.tools.brief_for(account).await
+    {
+        add_instruction("Connected services", brief, &mut instructions, &mut parts);
+    }
     if let Ok(view) = store::orbit(&chat.db, account, chat_id).await
         && let Some(note) = context::orbit_note(&view)
     {

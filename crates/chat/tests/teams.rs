@@ -124,6 +124,10 @@ impl Tools for Fake {
         Some("PERSONAL BRIEF".into())
     }
 
+    fn brief_for<'a>(&'a self, account: Uuid) -> tara_chat::BriefFuture<'a> {
+        Box::pin(async move { Some(format!("CONNECTED BY {account}")) })
+    }
+
     fn call<'a>(&'a self, _account: Uuid, name: &'a str, _arguments: Value, _once: &'a str) -> ToolFuture<'a> {
         Box::pin(async move {
             self.ran.lock().unwrap().push(format!("personal {name}"));
@@ -633,6 +637,7 @@ async fn a_team_session_has_the_team_tools_only() {
             );
             assert!(messages.to_string().contains("TEAM BRIEF Bakery"));
             assert!(!messages.to_string().contains("PERSONAL BRIEF"));
+            assert!(!messages.to_string().contains("CONNECTED BY"));
         }
     }
 
@@ -648,6 +653,13 @@ async fn a_team_session_has_the_team_tools_only() {
     assert_eq!(status, StatusCode::ACCEPTED);
     until(&s.db, turn, "done").await;
     assert_eq!(s.tools.ran.lock().unwrap().last().unwrap(), "personal team_list");
+    {
+        // What they connected is told after the text that is the same for everyone.
+        let seen = s.model.seen.lock().unwrap();
+        let messages = &seen.last().unwrap().0;
+        assert_eq!(messages[0]["content"], "PERSONAL BRIEF");
+        assert!(messages[1]["content"].as_str().unwrap().starts_with("CONNECTED BY"));
+    }
     worker.abort();
 
     let staff_only = s.chat.clone().with_teams(Open::Staff);

@@ -117,7 +117,7 @@ function pointDetail(point: ContextPoint) {
  * The Context panel for one session: what the next model call will carry (Now), how the context changed over time
  * (Over time), and the context tools: Compact now, Continue in a new chat and Keep turns (pin).
  */
-export const ContextPopover = memo(function ContextPopover({ chatId, actions }: { chatId: string; /** Kept here where the header has no room. The same element each time. */ actions?: ReactNode }) {
+export const ContextPopover = memo(function ContextPopover({ chatId, actions }: { chatId: string; /** What can be done with the chat, such as saving it. The same element each time. */ actions?: ReactNode }) {
   const router = useRouter();
   const model = useWorkspaceStore((state) => state.model);
   const openChat = useWorkspaceStore((state) => state.open);
@@ -426,9 +426,9 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
       aria-label={report ? `Context: ${pct}% of budget used` : "Context"}
       title="Context"
       onClick={() => { if (!open) setTick((n) => n + 1); setOpen((now) => !now); }}
-      className="inline-flex h-8 pointer-coarse:h-10 pointer-coarse:min-w-10 justify-center items-center gap-1.5 rounded-full border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:border-accent/60 aria-expanded:text-foreground"
+      className="inline-flex h-8 pointer-coarse:h-10 pointer-coarse:min-w-10 justify-center items-center gap-1.5 rounded-pill border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:border-accent/60 aria-expanded:text-foreground"
     >
-      {report ? <Ring percent={report.percent} /> : <span className="size-3.5 shrink-0 rounded-full border border-current opacity-40" aria-hidden="true" />}
+      {report ? <Ring percent={report.percent} /> : <span className="size-3.5 shrink-0 rounded-pill border border-current opacity-40" aria-hidden="true" />}
       <span className={`font-medium tabular-nums text-foreground/90 ${report ? "hidden @md:inline" : ""}`}>{report ? `${pct}%` : "Context"}</span>
     </button>
 

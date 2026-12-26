@@ -99,7 +99,7 @@ function Projects({ bar, onOpen, view, onView }: Bar & Views & { onOpen: (id: st
               className="flex min-h-10 w-full flex-col gap-1 rounded-lg border border-border bg-transparent p-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
               <span className="flex w-full items-center gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{project.name}</span>
-                {project.pendingAlerts > 0 ? <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs text-destructive">{project.pendingAlerts} to review</span> : null}
+                {project.pendingAlerts > 0 ? <span className="rounded-pill bg-destructive/15 px-2 py-0.5 text-xs text-destructive">{project.pendingAlerts} to review</span> : null}
               </span>
               <span className="text-xs text-muted-foreground">{project.pictures} {project.pictures === 1 ? "picture" : "pictures"}{project.description ? ` · ${project.description}` : ""}</span>
             </button>
@@ -166,7 +166,7 @@ function AlertCard({ alert, busy, showProject, onProject, onReview }: {
     <div className="flex min-w-0 flex-1 flex-col gap-1">
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate text-sm font-medium">{alert.title}</h3>
-        <span className={`rounded-full px-2 py-0.5 text-xs ${SEVERITY[alert.severity]}`}>{alert.severity} · {alert.confidence}%</span>
+        <span className={`rounded-pill px-2 py-0.5 text-xs ${SEVERITY[alert.severity]}`}>{alert.severity} · {alert.confidence}%</span>
       </div>
       {alert.description ? <p className="text-xs text-muted-foreground">{alert.description}</p> : null}
       {showProject ? <button type="button" onClick={onProject} className="self-start bg-transparent text-xs text-muted-foreground underline-offset-2 hover:underline">{alert.projectName}</button> : null}
@@ -293,7 +293,7 @@ function PictureCard({ picture, busy, onRetry }: { picture: Picture; busy: boole
     {picture.summary ? <p className="text-sm">{picture.summary}</p> : null}
     {picture.observations.length ? <ul className="flex flex-wrap gap-1">
       {picture.observations.map((seen) => <li key={seen.id} title={seen.description}
-        className={`rounded-full px-2 py-0.5 text-xs ${seen.kind === "defect" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
+        className={`rounded-pill px-2 py-0.5 text-xs ${seen.kind === "defect" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>
         {seen.label} {seen.confidence}%
       </li>)}
     </ul> : picture.status === "done" ? <p className="text-xs text-muted-foreground">Nothing notable seen.</p> : null}

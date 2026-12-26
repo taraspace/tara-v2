@@ -70,6 +70,9 @@ pub struct ToolSpec {
 /// The tools that manage a Fellow's tasks.
 pub const FELLOWS_AREA: &str = "fellows";
 
+/// What `Tools::brief_for` gives.
+pub type BriefFuture<'a> = Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
+
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
 
 /// Tools sent only in a chat that calls for them, together with what the model must know to use them. Sent with every step
@@ -101,6 +104,11 @@ pub trait Tools: Send + Sync {
     /// What the model is told before a chat's messages: how to work with these tools.
     fn brief(&self) -> Option<String> {
         None
+    }
+    /// What the model is told about this person in their own chats, after `brief`: what they connected. Never in a team
+    /// session, and only this may differ between people, so `brief` stays the same start for everyone.
+    fn brief_for<'a>(&'a self, _account: Uuid) -> BriefFuture<'a> {
+        Box::pin(async { None })
     }
     /// What a screen should open after this call went well, sent with the live event. The model does not see it.
     fn show(&self, _name: &str, _arguments: &Value, _result: &Value) -> Option<Value> {

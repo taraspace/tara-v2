@@ -22,6 +22,7 @@ JSON for the settings and follows the rules below.
 | `spacing` | `compact`, `normal`, `roomy` | `normal` |
 | `width` | `normal`, `wide` | `normal` |
 | `live` (while Tara works) | `thinking`, `words`, `folded`, `done` | `thinking` |
+| `work` | `steps`, `folded` | `steps` |
 | `reasoning` | `open`, `collapsed`, `off` | `collapsed` |
 | `tools` | `details`, `names`, `off` | `names` |
 | `agents` | on, off | on |
@@ -31,7 +32,7 @@ JSON for the settings and follows the rules below.
 | `copy` | on, off | on |
 | `speak` (read aloud) | on, off | on |
 
-`textSize`, `spacing`, `width`, `copy` and `speak` are marked `screensOnly`: a terminal ignores them. In the CLI,
+`textSize`, `spacing`, `width`, `work`, `copy` and `speak` are marked `screensOnly`: a terminal ignores them. In the CLI,
 `userStyle` has no effect either, since it does not print your own messages.
 
 Presets: `classic` (the default), `ghost`, `calm`, `operator`, `terminal`.
@@ -40,6 +41,10 @@ Presets: `classic` (the default), `ghost`, `calm`, `operator`, `terminal`.
 
 - No style hides the words, pictures, artifacts, questions, approvals, errors or the sign that Tara is working.
 - A message reads in this order: reasoning, words, actions, tools, subagents and questions, facts.
+- `work: folded` (`threadParts`, for screens that can unfold) puts a reply's reasoning, tools and short notes on the way
+  (300 characters or less) under one line on its first message: "Worked for 12 s · 5 steps", or "Working" until it ends.
+  The time is model calls and tools, not waiting for the person. The last words, longer words, questions, artifacts and
+  subagents stay outside, and `reasoning` and `tools` still decide what is inside. A reply that used no tool is unchanged.
 - Reasoning is what the provider sent, with `[REDACTED]` markers removed; nothing left means nothing shown.
 - Tool names are written `app.action`. Subagent, question and approval calls are not listed as tools.
 - Subagents are listed once per reply, where it first asked for them.

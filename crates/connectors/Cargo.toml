@@ -13,10 +13,14 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
-sha2.workspace = true
 sqlx.workspace = true
 tara-auth.workspace = true
 tara-db.workspace = true
+tara-mcp.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+jsonwebtoken.workspace = true
+tower = { version = "0.5", features = ["util"] }

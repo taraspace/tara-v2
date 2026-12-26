@@ -82,14 +82,14 @@ function Projects({ bar, onOpen }: Bar & { onOpen: (id: string) => void }) {
           <h2 className="text-lg font-semibold">Talk in two languages</h2>
           <div role="radiogroup" aria-label="Languages" className="flex flex-wrap justify-center gap-2">
             {COMMON.map((value) => <button key={value} type="button" role="radio" aria-checked={pair === value} onClick={() => choose(value)}
-              className={`min-h-10 rounded-full border px-3.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring @md:min-h-9 ${pair === value ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card hover:border-accent/50"}`}>{pairName(value)}</button>)}
+              className={`min-h-10 rounded-pill border px-3.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring @md:min-h-9 ${pair === value ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card hover:border-accent/50"}`}>{pairName(value)}</button>)}
             <select value={COMMON.includes(pair) ? "" : pair} onChange={(event) => { if (event.target.value) choose(event.target.value as Pair); }} aria-label="More languages"
-              className={`min-h-10 rounded-full border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring @md:min-h-9 ${COMMON.includes(pair) ? "border-border bg-card" : "border-accent bg-accent text-accent-foreground"}`}>
+              className={`min-h-10 rounded-pill border px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring @md:min-h-9 ${COMMON.includes(pair) ? "border-border bg-card" : "border-accent bg-accent text-accent-foreground"}`}>
               <option value="" className="bg-card text-foreground">More…</option>
               {PAIRS.filter(([value]) => !COMMON.includes(value)).map(([value, label]) => <option key={value} value={value} className="bg-card text-foreground">{label}</option>)}
             </select>
           </div>
-          <Button type="button" variant="accent" className="h-12 w-full max-w-60 rounded-full text-base" disabled={busy} onClick={() => { void start(); }}><Mic aria-hidden="true" />Start</Button>
+          <Button type="button" variant="accent" className="h-12 w-full max-w-60 rounded-pill text-base" disabled={busy} onClick={() => { void start(); }}><Mic aria-hidden="true" />Start</Button>
           <p className="text-xs text-muted-foreground">Uses your credit. Sound is not kept.</p>
         </div> : null}
         {problem ?? loadProblem ? <p role="alert" className="text-sm text-destructive">{problem ?? loadProblem}</p> : null}
@@ -298,20 +298,20 @@ function One({ id, bar, onBack }: Bar & { id: string; onBack: () => void }) {
     </ScrollArea>
     <div className="flex flex-col gap-2 px-4 pt-2 pb-4">
       {problem || heardProblem ? <p role="alert" className="text-center text-sm text-destructive">{problem ?? heardProblem}</p> : null}
-      {typing && !recording ? <form className="mx-auto flex w-full max-w-xl items-center gap-2 rounded-full border border-border bg-card p-1.5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) void send(); }}>
-        <Button type="button" size="icon" variant="ghost" className="size-10 shrink-0 rounded-full" aria-label="Back to the microphone" onClick={() => setTyping(false)}><Mic aria-hidden="true" /></Button>
+      {typing && !recording ? <form className="mx-auto flex w-full max-w-xl items-center gap-2 rounded-pill border border-border bg-card p-1.5" onSubmit={(event) => { event.preventDefault(); if (text.trim()) void send(); }}>
+        <Button type="button" size="icon" variant="ghost" className="size-10 shrink-0 rounded-pill" aria-label="Back to the microphone" onClick={() => setTyping(false)}><Mic aria-hidden="true" /></Button>
         <Input autoFocus value={text} onChange={(event) => setText(event.target.value)} placeholder="Type to translate" maxLength={4000} aria-label="Text to translate" className="min-w-0 flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0" />
-        <Button type="submit" size="icon" variant="accent" className="size-10 shrink-0 rounded-full" disabled={busy || !text.trim()} aria-label="Translate"><ArrowUp aria-hidden="true" /></Button>
+        <Button type="submit" size="icon" variant="accent" className="size-10 shrink-0 rounded-pill" disabled={busy || !text.trim()} aria-label="Translate"><ArrowUp aria-hidden="true" /></Button>
       </form> : <div className="mx-auto flex w-full max-w-xs items-center justify-between">
-        <Button type="button" size="icon" variant="ghost" className="size-11 rounded-full text-muted-foreground" disabled={recording} aria-label="Type instead" title="Type instead" onClick={() => setTyping(true)}><Keyboard aria-hidden="true" /></Button>
+        <Button type="button" size="icon" variant="ghost" className="size-11 rounded-pill text-muted-foreground" disabled={recording} aria-label="Type instead" title="Type instead" onClick={() => setTyping(true)}><Keyboard aria-hidden="true" /></Button>
         <span className="relative grid size-20 place-items-center">
-          {recording ? <span aria-hidden="true" className="absolute inset-1 rounded-full bg-accent/25 transition-transform duration-100 motion-reduce:hidden" style={{ transform: `scale(${1 + (speaking ? level * 0.45 : 0)})` }} /> : null}
-          <Button type="button" variant="accent" size="icon" className="relative size-16 rounded-full shadow-lg [&_svg]:size-6" disabled={busy && !recording} aria-label={recording ? "Stop listening" : "Listen"}
+          {recording ? <span aria-hidden="true" className="absolute inset-1 rounded-pill bg-accent/25 transition-transform duration-100 motion-reduce:hidden" style={{ transform: `scale(${1 + (speaking ? level * 0.45 : 0)})` }} /> : null}
+          <Button type="button" variant="accent" size="icon" className="relative size-16 rounded-pill shadow-lg [&_svg]:size-6" disabled={busy && !recording} aria-label={recording ? "Stop listening" : "Listen"}
             onClick={() => { if (recording) finish(); else void start(); }}>
             {recording ? <Square aria-hidden="true" /> : <Mic aria-hidden="true" />}
           </Button>
         </span>
-        <Button type="button" size="icon" variant="ghost" className={`size-11 rounded-full ${aloud ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} aria-pressed={aloud} aria-label="Read translations aloud" title={aloud ? "Reading translations aloud" : "Read translations aloud"}
+        <Button type="button" size="icon" variant="ghost" className={`size-11 rounded-pill ${aloud ? "bg-accent/15 text-accent" : "text-muted-foreground"}`} aria-pressed={aloud} aria-label="Read translations aloud" title={aloud ? "Reading translations aloud" : "Read translations aloud"}
           onClick={() => { setAloud(!aloud); if (aloud) stopSpeaking(); }}>{aloud ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}</Button>
       </div>}
       <p className="h-4 text-center text-xs text-muted-foreground" aria-live="polite">{recording ? (speaking ? "Hearing you…" : "Listening…") : ""}</p>
@@ -335,7 +335,7 @@ function PieceView({ piece, right, playing, onPlay, onLarge, onExplain, onCorrec
   const [translation, setTranslation] = useState(piece.translation);
   if (piece.language === "none") return <p className="text-center text-xs text-muted-foreground">No speech heard.</p>;
   const turns = piece.turns.length > 1 ? piece.turns : [{ speaker: "", transcript: piece.transcript, translation: piece.translation }];
-  const action = "size-9 rounded-full text-muted-foreground @md:size-8";
+  const action = "size-9 rounded-pill text-muted-foreground @md:size-8";
   // The two languages sit on their own sides, as in a conversation. The translation is what gets shown, so it is big.
   return <div className={`flex animate-in flex-col gap-1 duration-300 fade-in slide-in-from-bottom-2 motion-reduce:animate-none ${right ? "items-end" : "items-start"}`}>
     <span className="px-2 text-[11px] text-muted-foreground">{LANGUAGE[piece.language]}{piece.source === "text" ? " · typed" : ""}</span>

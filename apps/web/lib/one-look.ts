@@ -67,8 +67,11 @@ const SHAPES: [string[], string][] = [
   [["Ducks", "Quacks"], `<path fill-rule="evenodd" d="M8 3.500a4.700 4.700 0 0 1 4.600 5.700c1 1.300 2.800 1.800 5 1.300 1.500-.3 2.700-1 3.900-2.300.8 7-3 11.800-9.500 11.800-5.500 0-9-3-9-6.500 0-1.500.6-2.700 1.500-3.700L.8 9.600 3.400 7.200A4.700 4.700 0 0 1 8 3.500zM7 6.700a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>`],
   [["Donuts", "Sprinkles"], `<path fill-rule="evenodd" d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 8.700a3.300 3.300 0 1 0 0 6.600 3.300 3.300 0 0 0 0-6.600zM6.200 9.600l1.900.6-.3.900-1.900-.6zM15.500 5.500l.8.5-1.100 1.700-.8-.5zM17 13.500l1.900.8-.4.900-1.900-.8zM8.500 16.500l.8.5-1.100 1.700-.8-.5z"/>`],
 ];
-/** Hues that sit well together, as steps from the first. */
+/** Hues that sit well together, as steps from the first. The little shapes use them as they are. */
 const HARMONIES = [[0, 35, -30], [0, 25, 55], [0, -40, 150], [0, 45, 180], [0, 120, 30], [0, -25, -60], [0, 60, 200], [0, 90, -35]];
+/** How far, in degrees, the backdrop may stray from the look's own hue. The sidebar, the chat and Orbit each lie over
+ *  another part of it: any wider and they look like three different themes. */
+export const FAMILY = 20;
 
 export const validLook = (seed: unknown): seed is number => Number.isSafeInteger(seed) && (seed as number) >= 0 && (seed as number) < LOOKS;
 
@@ -83,12 +86,14 @@ export function oneLook(seed: number): OneLook {
   const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)];
 
   const hue = next() * 360;
-  const hues = pick(HARMONIES).map((step) => (hue + step + between(-8, 8) + 360) % 360);
+  const steps = pick(HARMONIES).map((step) => step + between(-8, 8));
+  const hues = steps.map((step) => (hue + step + 360) % 360);
+  const near = steps.map((step) => (hue + Math.max(-FAMILY, Math.min(FAMILY, step)) + 360) % 360);
   const [names, shape] = pick(SHAPES);
   const name = `${pick(MOODS)} ${FLAVOURS[Math.floor(hue / 30) % 12]} ${pick(names)}`;
 
   const colour = (h: number) => ({ light: hex(between(LIGHT.from, LIGHT.to), LIGHT.chroma, h), dark: hex(between(DARK.from, DARK.to), DARK.chroma, h) });
-  const colours = [colour(hues[0]), colour(hues[1]), colour(hues[2]), colour(hues[0]), { light: hex(LIGHT.to, 0.045, hues[1]), dark: hex(DARK.from, 0.07, hues[1]) }];
+  const colours = [colour(near[0]), colour(near[1]), colour(near[2]), colour(near[0]), { light: hex(LIGHT.to, 0.045, near[1]), dark: hex(DARK.from, 0.07, near[1]) }];
   const both = (each: { light: string; dark: string }) => `light-dark(${each.light}, ${each.dark})`;
   // One pool of colour in each corner, nudged about, so no two lie the same.
   const corners = [[12, 12], [88, 18], [82, 90], [14, 86]];

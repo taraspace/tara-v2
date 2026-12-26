@@ -133,8 +133,8 @@ export function HostedAppFrame({ app, bar, onText }: { app: HostedAppId; bar: HT
         {slow ? <>
           <p className="max-w-xs text-white/70">{def.name} is taking longer than usual to open.</p>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={reload} className="rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10">Try again</button>
-            <button type="button" onClick={openExternal} className="rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10">Open in new tab</button>
+            <button type="button" onClick={reload} className="rounded-pill border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10">Try again</button>
+            <button type="button" onClick={openExternal} className="rounded-pill border border-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10">Open in new tab</button>
           </div>
         </> : <>
           <LoaderCircle className="size-5 animate-spin text-white/60" aria-hidden="true" />

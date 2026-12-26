@@ -83,7 +83,7 @@ function List({ changed, onOpen, onText }: { changed: number; onOpen: (id: strin
             </span>
             <span className="flex items-center justify-between text-xs text-muted-foreground">
               <span>Updated {day(artifact.updated_at)}</span>
-              <span className="rounded-full bg-muted px-2 py-0.5">v{artifact.version}</span>
+              <span className="rounded-pill bg-muted px-2 py-0.5">v{artifact.version}</span>
             </span>
           </button>
         </li>)}

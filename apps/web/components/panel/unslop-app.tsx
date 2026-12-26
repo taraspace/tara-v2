@@ -142,7 +142,7 @@ function Player({ clip, index, active, near, muted, onMute, onActive }: PlayerPr
         onClick={tap}
         className="h-full max-h-full w-auto max-w-full cursor-pointer object-contain"
       />}
-    {paused ? <div className="pointer-events-none absolute flex size-16 items-center justify-center rounded-full bg-black/50 text-white"><Play aria-hidden="true" className="size-8 fill-current" /></div> : null}
+    {paused ? <div className="pointer-events-none absolute flex size-16 items-center justify-center rounded-pill bg-black/50 text-white"><Play aria-hidden="true" className="size-8 fill-current" /></div> : null}
     {burst > 0 ? <Heart key={burst} aria-hidden="true" className="pointer-events-none absolute size-24 animate-ping fill-red-500 text-red-500 [animation-iteration-count:1]" /> : null}
     <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-4 pb-5 pr-16 text-white">
       <p className="text-sm font-semibold">{clip.title}</p>
@@ -150,11 +150,11 @@ function Player({ clip, index, active, near, muted, onMute, onActive }: PlayerPr
       <p className="mt-1 text-[11px] text-white/60">{clip.origin === "tara" ? "Made by Tara · " : ""}{clip.views} views</p>
     </div>
     <div className="absolute bottom-6 right-2 flex flex-col items-center gap-1 text-white">
-      <button type="button" aria-label={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={() => like()} className="flex size-11 items-center justify-center rounded-full bg-black/40 transition-transform active:scale-90">
+      <button type="button" aria-label={liked ? "Unlike" : "Like"} aria-pressed={liked} onClick={() => like()} className="flex size-11 items-center justify-center rounded-pill bg-black/40 transition-transform active:scale-90">
         <Heart aria-hidden="true" className={liked ? "fill-red-500 text-red-500" : ""} />
       </button>
       <span className="mb-2 text-xs tabular-nums">{likes}</span>
-      <button type="button" aria-label={muted ? "Turn sound on" : "Turn sound off"} onClick={() => onMute(!muted)} className="flex size-11 items-center justify-center rounded-full bg-black/40 transition-transform active:scale-90">
+      <button type="button" aria-label={muted ? "Turn sound on" : "Turn sound off"} onClick={() => onMute(!muted)} className="flex size-11 items-center justify-center rounded-pill bg-black/40 transition-transform active:scale-90">
         {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
       </button>
     </div>

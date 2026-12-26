@@ -279,7 +279,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
 }
 
 function Tick({ on, className = "" }: { on: boolean; className?: string }) {
-  return <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full border ${on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-background/85"} ${className}`}>
+  return <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-pill border ${on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-background/85"} ${className}`}>
     {on ? <Check className="size-3.5" /> : null}
   </span>;
 }

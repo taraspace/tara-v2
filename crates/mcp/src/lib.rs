@@ -394,7 +394,8 @@ impl Mcp {
         Ok(out)
     }
 
-    /// The access token, renewed with the refresh token when it is about to run out.
+    /// The access token, renewed with the refresh token when it is about to run out. One caller renews at a time (many
+    /// services cancel a sign-in whose refresh token is used twice); the others wait for what it gets.
     async fn oauth_token(&self, r: &Row_) -> Result<String> {
         let again = || {
             Error(
@@ -402,51 +403,86 @@ impl Mcp {
                 format!("{} needs you to sign in again (Connectors app, MCP servers)", r.name),
             )
         };
-        let sealed = r.secret.as_deref().ok_or_else(again)?;
-        let mut saved: Value = serde_json::from_str(&self.open(sealed)?).map_err(|_| internal("Bad secret"))?;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let expires = saved["expiresAt"].as_i64().unwrap_or(0);
-        let access = saved["access"].as_str().unwrap_or_default().to_owned();
-        if expires == 0 || expires > now + 60 {
-            return Ok(access);
+        for _ in 0..60 {
+            let sealed: Option<Vec<u8>> = sqlx::query_scalar("SELECT secret FROM core.mcp_server WHERE id = $1 AND account_id = $2 AND auth_kind = 'oauth'")
+                .bind(r.id)
+                .bind(r.account)
+                .fetch_optional(&self.db)
+                .await?
+                .ok_or_else(gone)?;
+            let sealed = sealed.ok_or_else(again)?;
+            let saved: Value = serde_json::from_str(&self.open(&sealed)?).map_err(|_| internal("Bad secret"))?;
+            let expires = saved["expiresAt"].as_i64().unwrap_or(0);
+            if expires == 0 || expires > oauth::now() + 60 {
+                return Ok(saved["access"].as_str().unwrap_or_default().to_owned());
+            }
+            if saved["refresh"].as_str().is_none() {
+                return Err(again());
+            }
+            let ours = sqlx::query(
+                "UPDATE core.mcp_server SET renewing_until = now() + interval '40 seconds'
+                 WHERE id = $1 AND secret = $2 AND (renewing_until IS NULL OR renewing_until < now())",
+            )
+            .bind(r.id)
+            .bind(&sealed)
+            .execute(&self.db)
+            .await?
+            .rows_affected()
+                == 1;
+            if !ours {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                continue;
+            }
+            // On its own task: a reply that is stopped halfway must not lose the new refresh token.
+            let (this, id) = (self.clone(), r.id);
+            match tokio::spawn(async move { this.renew(id, sealed, saved).await })
+                .await
+                .map_err(|_| internal("busy"))??
+            {
+                None => {}
+                Some(oauth::TokenError::Later(why)) => return Err(Error(StatusCode::BAD_GATEWAY, format!("{}: {why}. Try again soon.", r.name))),
+                Some(_) => return Err(again()),
+            }
         }
-        let Some(refresh) = saved["refresh"].as_str().map(str::to_owned) else {
-            return Err(again());
-        };
-        let (client_id, token, resource) = (
-            saved["clientId"].as_str().unwrap_or_default().to_owned(),
-            saved["token"].as_str().unwrap_or_default().to_owned(),
-            saved["resource"].as_str().unwrap_or_default().to_owned(),
-        );
+        Err(Error(
+            StatusCode::BAD_GATEWAY,
+            format!("{} is taking too long to renew its sign-in. Try again soon.", r.name),
+        ))
+    }
+
+    /// Renews and saves, unless the member signed in again or out meanwhile. Gives back why the server said no.
+    async fn renew(&self, id: Uuid, old: Vec<u8>, mut saved: Value) -> Result<Option<oauth::TokenError>> {
+        let text = |key: &str| saved[key].as_str().unwrap_or_default().to_owned();
+        let (refresh, client_id, token, resource, secret) = (text("refresh"), text("clientId"), text("token"), text("resource"), text("clientSecret"));
         let mut form = vec![
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh.as_str()),
             ("client_id", client_id.as_str()),
             ("resource", resource.as_str()),
         ];
-        let secret = saved["clientSecret"].as_str().map(str::to_owned);
-        if let Some(secret) = secret.as_deref() {
-            form.push(("client_secret", secret));
+        if !secret.is_empty() {
+            form.push(("client_secret", secret.as_str()));
         }
-        let tokens = oauth::token_call(&token, &form, self.allow_local).await.map_err(|_| again())?;
-        saved["access"] = json!(tokens.access);
-        saved["refresh"] = json!(tokens.refresh.unwrap_or(refresh));
-        saved["expiresAt"] = json!(tokens.expires_at);
-        let sealed = self.seal(&saved.to_string())?;
-        sqlx::query("UPDATE core.mcp_server SET secret = $3, updated_at = now() WHERE id = $1 AND account_id = $2 AND auth_kind = 'oauth'")
-            .bind(r.id)
-            .bind(r.account)
-            .bind(&sealed)
+        let (kept, refused) = match oauth::token_call(&token, &form, self.allow_local).await {
+            Ok(tokens) => {
+                saved["access"] = json!(tokens.access);
+                saved["refresh"] = json!(tokens.refresh.unwrap_or(refresh));
+                saved["expiresAt"] = json!(tokens.expires_at);
+                (self.seal(&saved.to_string())?, None)
+            }
+            Err(error) => (old.clone(), Some(error)),
+        };
+        sqlx::query("UPDATE core.mcp_server SET secret = $3, renewing_until = NULL, updated_at = now() WHERE id = $1 AND secret = $2")
+            .bind(id)
+            .bind(&old)
+            .bind(&kept)
             .execute(&self.db)
             .await?;
-        Ok(tokens.access)
+        Ok(refused)
     }
 
     /// Where to send the browser to sign in. `return_to` is a path in the web app.
-    pub async fn oauth_start(&self, account: Uuid, id: Uuid, return_to: &str) -> Result<String> {
+    pub async fn oauth_start(&self, account: Uuid, id: Uuid, return_to: &str, browser: &str) -> Result<String> {
         if !self.on {
             return Err(off());
         }
@@ -468,31 +504,33 @@ impl Mcp {
                 "That server does not let new apps register, so Tara cannot sign in to it with OAuth".into(),
             )
         })?;
-        let (client_id, client_secret) = oauth::register(endpoint, &redirect, self.allow_local).await?;
+        let client = oauth::register(endpoint, &redirect, meta.method, self.allow_local).await?;
         let (state, verifier) = (oauth::random(), oauth::random());
-        let link = oauth::authorize_url(&meta, &client_id, &redirect, &state, &verifier)?;
+        let link = oauth::authorize_url(&meta, &client.id, &redirect, &state, &verifier)?;
         sqlx::query("DELETE FROM core.mcp_oauth_flow WHERE created_at < now() - interval '10 minutes'")
             .execute(&self.db)
             .await?;
-        let sealed_secret = client_secret.as_deref().map(|s| self.seal(s)).transpose()?;
+        let sealed_secret = client.secret.as_deref().map(|s| self.seal(s)).transpose()?;
         sqlx::query(
-            "INSERT INTO core.mcp_oauth_flow (state, account_id, server_id, verifier, client_id, client_secret, token_endpoint, resource, redirect_uri, return_to)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            "INSERT INTO core.mcp_oauth_flow (state, account_id, server_id, verifier, client_id, client_secret, token_endpoint, resource, redirect_uri, return_to, browser)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
-        .bind(&state).bind(account).bind(id).bind(&verifier).bind(&client_id).bind(&sealed_secret)
-        .bind(&meta.token).bind(&meta.resource).bind(&redirect).bind(return_to)
+        .bind(&state).bind(account).bind(id).bind(&verifier).bind(&client.id).bind(&sealed_secret)
+        .bind(&meta.token).bind(&meta.resource).bind(&redirect).bind(return_to).bind(browser)
         .execute(&self.db)
         .await?;
         Ok(link)
     }
 
-    /// The provider sent the browser back. The one-time state names the member and the server.
-    async fn oauth_finish(&self, state: &str, code: &str) -> Result<(Uuid, String)> {
+    /// The provider sent the browser back. The one-time state names the member and the
+    /// server, and only the browser that started may finish.
+    async fn oauth_finish(&self, state: &str, code: &str, browser: &str) -> Result<(Uuid, String)> {
         let row = sqlx::query(
-            "DELETE FROM core.mcp_oauth_flow WHERE state = $1 AND created_at > now() - interval '10 minutes'
+            "DELETE FROM core.mcp_oauth_flow WHERE state = $1 AND browser = $2 AND created_at > now() - interval '10 minutes'
              RETURNING account_id, server_id, verifier, client_id, client_secret, token_endpoint, resource, redirect_uri, return_to",
         )
         .bind(state)
+        .bind(browser)
         .fetch_optional(&self.db)
         .await?
         .ok_or_else(|| bad("This sign-in has expired. Start again."))?;
@@ -772,10 +810,17 @@ struct ConnectBody {
 }
 
 /// Signed-in session only: starts the OAuth sign-in and gives the address to send the browser to.
-async fn oauth_connect(State(m): State<Mcp>, headers: HeaderMap, Path(id): Path<Uuid>, body: Option<Json<ConnectBody>>) -> Result<Json<Value>> {
+async fn oauth_connect(
+    State(m): State<Mcp>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    body: Option<Json<ConnectBody>>,
+) -> Result<([(HeaderName, HeaderValue); 1], Json<Value>)> {
     let user = m.auth.session(&headers).await?;
     let return_to = body.and_then(|Json(b)| b.return_to).unwrap_or_else(|| "/".into());
-    Ok(Json(json!({"url": m.oauth_start(user.id, id, &return_to).await?})))
+    let (browser, cookie) = oauth::remember(&headers, &m.web);
+    let url = m.oauth_start(user.id, id, &return_to, &browser).await?;
+    Ok(([(axum::http::header::SET_COOKIE, cookie)], Json(json!({"url": url}))))
 }
 
 async fn oauth_disconnect(State(m): State<Mcp>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Json<Value>> {
@@ -790,8 +835,9 @@ struct Back {
     state: Option<String>,
 }
 
-/// Anyone may land here: the one-time state, made for a signed-in member, is what names them and the server.
-async fn callback(State(m): State<Mcp>, axum::extract::Query(back): axum::extract::Query<Back>) -> axum::response::Response {
+/// Anyone may land here, but only the browser a signed-in member started from gets further: its cookie must match the
+/// one-time state, which names them and the server.
+async fn callback(State(m): State<Mcp>, headers: HeaderMap, axum::extract::Query(back): axum::extract::Query<Back>) -> axum::response::Response {
     use axum::response::{IntoResponse, Redirect};
     let to = |path: &str, outcome: &str, server: Option<Uuid>| {
         let sep = if path.contains('?') { '&' } else { '?' };
@@ -799,13 +845,13 @@ async fn callback(State(m): State<Mcp>, axum::extract::Query(back): axum::extrac
         Redirect::to(&format!("{}{path}{sep}mcp={outcome}{server}", m.web)).into_response()
     };
     let (Some(code), Some(state)) = (back.code, back.state) else {
-        return to("/", "refused", None);
+        return to("/chat", "refused", None);
     };
-    match m.oauth_finish(&state, &code).await {
+    match m.oauth_finish(&state, &code, &oauth::browser(&headers).unwrap_or_default()).await {
         Ok((server, return_to)) => to(&return_to, "ok", Some(server)),
         Err(error) => {
             tracing::warn!(error = %error.1, "mcp sign-in failed");
-            to("/", "failed", None)
+            to("/chat", "failed", None)
         }
     }
 }
