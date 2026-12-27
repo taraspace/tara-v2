@@ -6,6 +6,7 @@ mod call;
 mod chat;
 mod config;
 pub mod embed;
+mod gemini;
 mod health;
 mod image;
 mod indic;

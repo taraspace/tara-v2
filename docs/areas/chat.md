@@ -47,6 +47,11 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   must be in exactly one kit: `services/core/tests/tool_use.rs` checks that and measures finding over the real catalog
   (`--nocapture` for the table). Calls of one step run side by side, approved ones too. Measured live on 2026-12-28, one run
   each: a sandbox question went from 6 steps to 2 (30 s to 15 s), a translation from 6 to 2 (26 s to 13 s).
+- **Every step pays for the start again, so it is kept small** (2026-12-28): a kit's guide (`services/core/src/guides.rs`,
+  `Kit::guide`) is told only while the kit is in the chat's list (`brief_now`); the brief (`BRIEF`) keeps what every chat needs.
+  Small apps (artifacts), attachments and secrets are kits, no longer pinned: `create_artifact` alone was about 2,400 tokens a
+  step. `tool_use.rs` fails when the pinned tools or the brief grow past 6,000 bytes each. Measured live with `nexus-auto`: the
+  first step of "hi" went from 12,300 tokens to 4,600, and jobs of the same number of steps cost 18 to 36% less.
 - **A subagent can be opened:** `GET /v1/turns/{id}/agent` (the chat's owner only) gives its thinking, tools and answer as saved,
   and the web shows them live over the open app in Orbit (`agent-view.tsx`, `lib/chat/agent.ts`). Gap: not in the desktop app
   (it has no Orbit) or the CLI.

@@ -100,6 +100,8 @@ pub struct Kit {
     pub words: &'static [&'static str],
     /// Beginnings of words that surely mean this work: said by the person, the kit is there from the first step.
     pub ready: &'static [&'static str],
+    /// How to use its tools, told only while one of them is in the chat's list. Empty when they say enough themselves.
+    pub guide: &'static str,
 }
 
 /// Where tool calls go. `once` is the same for every try of the same call, so a tool can ignore a repeat.

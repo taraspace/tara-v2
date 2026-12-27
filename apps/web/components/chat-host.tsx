@@ -1,6 +1,7 @@
 "use client";
 
 import { ChatHostProvider } from "@tara/ui/chat/host";
+import type { SentFile } from "@tara/ui/chat/thread-message";
 import type { ReactNode } from "react";
 
 import { chatClient } from "@/lib/chat/client";
@@ -16,6 +17,11 @@ const host = {
     if (useTeamStore.getState().place) return;
     const { showPicture, setOpen } = usePanelStore.getState();
     showPicture({ url: pictureSrc(value) });
+    setOpen(true, isWide());
+  },
+  openFile: (file: SentFile) => {
+    const { showFile, setOpen } = usePanelStore.getState();
+    showFile(file);
     setOpen(true, isWide());
   },
   fullCall: (turn: string, call: string) => chatClient.call(turn, call),

@@ -6,7 +6,7 @@ use axum::body::Body;
 use serde_json::{Value, json};
 use tara_db::{Error, StatusCode, bad};
 
-use crate::{Gateway, bedrock, config::Api, nvidia, record};
+use crate::{Gateway, bedrock, config::Api, gemini, nvidia, record};
 
 /// A streamed answer sends its headers as soon as the provider starts, so a long wait means it is stuck.
 const STREAM_HEADER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -43,6 +43,17 @@ pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Gener
     let model = record.model.clone();
     let streamed = record.streamed;
     let table = gateway.table();
+    // Only a model that Gemini serves needs the signed copy; everyone else gets the calls without it.
+    let signed = table
+        .routes_for(&model, "chat")
+        .iter()
+        .any(|route| route.provider == gemini::PROVIDER)
+        .then(|| {
+            let mut signed = body.clone();
+            gemini::sign(&mut signed);
+            signed
+        });
+    gemini::unsign(&mut body);
     for route in gateway.health.order(table.routes_for(&model, "chat")) {
         let Some(provider) = gateway.provider_for(route) else { continue };
         record.attempts += 1;
@@ -53,6 +64,7 @@ pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Gener
         let native = provider.api == Api::Bedrock;
         let request = if native {
             let mut converse = bedrock::to_converse(&body).map_err(|message| bad(&message))?;
+            bedrock::cap_output(&mut converse, &route.upstream_model);
             if let Some(effort) = body["reasoning_effort"].as_str() {
                 bedrock::add_reasoning(&mut converse, &route.upstream_model, effort);
             }
@@ -64,6 +76,13 @@ pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Gener
             // Its own copy: a fallback to another route still gets the body as the caller sent it.
             let mut sent = body.clone();
             nvidia::add_reasoning(&mut sent, &route.upstream_model);
+            gateway
+                .client
+                .post(format!("{}/chat/completions", provider.base.trim_end_matches('/')))
+                .json(&sent)
+        } else if route.provider == gemini::PROVIDER {
+            let mut sent = signed.clone().unwrap_or_else(|| body.clone());
+            sent["model"] = json!(route.upstream_model);
             gateway
                 .client
                 .post(format!("{}/chat/completions", provider.base.trim_end_matches('/')))

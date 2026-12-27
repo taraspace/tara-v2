@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 mod e2b;
+mod jobs;
+mod places;
 mod routes;
 mod tools;
 
@@ -19,6 +21,7 @@ use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
 pub use e2b::Output;
+pub use jobs::Job;
 pub use routes::router;
 pub use tools::{Spec, quote, worked};
 
@@ -671,6 +674,25 @@ impl Sandboxes {
         }
         let seconds = seconds.unwrap_or(60).clamp(1, MAX_COMMAND_SECONDS);
         self.envd(account, id).await?.run(command, cwd, seconds).await
+    }
+
+    /// Runs a command that may take as long as the sandbox lives: it goes on by itself, and this waits up to `seconds` for
+    /// its end. The same `job` again joins the one that runs, so a step tried twice never runs its command twice.
+    pub async fn run_job(&self, account: Uuid, id: Uuid, job: &str, command: &str, cwd: Option<&str>, seconds: u64) -> Result<Job> {
+        if command.trim().is_empty() || command.len() > 100_000 {
+            return Err(bad("command must be 1 to 100000 characters"));
+        }
+        self.job(account, id, &jobs::start(job, command, seconds), cwd, seconds).await
+    }
+
+    /// Waits up to `seconds` more for a job, or ends it.
+    pub async fn wait_job(&self, account: Uuid, id: Uuid, job: &str, stop: bool, seconds: u64) -> Result<Job> {
+        self.job(account, id, &jobs::again(job, stop, seconds), None, seconds).await
+    }
+
+    async fn job(&self, account: Uuid, id: Uuid, script: &str, cwd: Option<&str>, seconds: u64) -> Result<Job> {
+        let output = self.envd(account, id).await?.run(script, cwd, seconds + 15).await?;
+        jobs::read(output)
     }
 
     pub async fn read_file(&self, account: Uuid, id: Uuid, path: &str) -> Result<bytes::Bytes> {

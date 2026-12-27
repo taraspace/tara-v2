@@ -1,6 +1,7 @@
 "use client";
 
 import type { ChatToolCall } from "@tara/sdk";
+import type { SentFile } from "./thread-message";
 import { createContext, useContext } from "react";
 
 /**
@@ -12,6 +13,8 @@ export type ChatHost = {
   pictureSrc(value: string): string;
   /** Opens a message's picture for a closer look or a change. Without it pictures are only shown. */
   openPicture?: (value: string) => void;
+  /** Opens a file that went with a message. Without it only its name is shown. */
+  openFile?: (file: SentFile) => void;
   /** The whole of one tool call, when the app can fetch it (the web does). Without it a cut call shows only its start. */
   fullCall?: (turn: string, call: string) => Promise<ChatToolCall>;
   /** Reads a reply with the voice the person chose; `onDone` when it ends or is stopped. False when it cannot.

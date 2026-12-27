@@ -45,6 +45,14 @@ pub fn title(text: &str) -> String {
         }
         text = words;
     }
+    // A file sent along is named in lines of its own; with no words, its name is the title.
+    let words: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.starts_with("[Attached file: ") && !line.starts_with("[First lines: "))
+        .collect();
+    let words = words.join(" ");
+    let file = text.trim().strip_prefix("[Attached file: ").and_then(|line| line.split(',').next());
+    let text = if words.trim().is_empty() { file.unwrap_or(&words) } else { &words };
     let clean = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let clean = clean.trim_end_matches(['?', '!', '.']);
     let mut short: String = clean.chars().take(60).collect();
@@ -2427,6 +2435,9 @@ mod tests {
         assert!(title(&"word ".repeat(40)).chars().count() <= 61);
         assert_eq!(title("[On my screen in Spaces: x.]\n\n[Spoken: aloud.]\n\nwhat is this"), "What is this");
         assert_eq!(title("[On my screen in Spaces: the PDF \"a.pdf\".]\n\nexplain it"), "Explain it");
+        let file = "[Attached file: sales.csv, 9 bytes, id x]\n[First lines: day,price]";
+        assert_eq!(title(&format!("what drives sales?\n\n{file}")), "What drives sales");
+        assert_eq!(title(file), "Sales.csv");
     }
 
     #[tokio::test]

@@ -1,4 +1,5 @@
 import { hasUnsaved } from "@/lib/use-unsaved-warning";
+import type { SentFile } from "@tara/ui/chat/thread-message";
 import type { ActionShow } from "@tara/sdk";
 import { create } from "zustand";
 
@@ -52,6 +53,9 @@ export type PanelState = OrbitView & {
   /** The subagents of a reply, shown over the open app; `agent` null is their list. Never saved. */
   watching: { chat: string; turn: string; agent: string | null } | null;
   watch: (watching: PanelState["watching"]) => void;
+  /** A file that went with a message, shown over the open app as the subagents are. Never saved. */
+  file: SentFile | null;
+  showFile: (file: SentFile | null) => void;
   /** What is on the paint canvas, kept while the panel is shut. */
   painting: string | null;
   /** Goes up when artifacts, Spaces, messages, the calendar or reviews changed, so lists are read again. */
@@ -179,7 +183,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       preview: null,
       setPreview: (preview) => set({ preview }),
       watching: null,
-      watch: (watching) => set({ watching }),
+      file: null,
+      watch: (watching) => set({ watching, file: null }),
+      showFile: (file) => set({ file, watching: null }),
       hostedPath: "",
       setHostedPath: (app, path) => {
         if (isHostedApp(app)) set({ hostedPath: path.replace(/^\/+/, "").slice(0, 300) });
@@ -225,7 +231,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         // there again on going back. Only what closing would lose stays, behind the home screen.
         const fresh = session ? EMPTY_VIEW : { ...EMPTY_VIEW, tabs: state.tabs.filter((app) => hasUnsaved(app) || (app === "gather" && state.call)) };
         set({
-          ...((session && kept[session]) || fresh), session, kept, unseen: false, watching: null,
+          ...((session && kept[session]) || fresh), session, kept, unseen: false, watching: null, file: null,
           ...(session ? {} : { imageAsk: null, secretAsk: null, preview: null, painting: null, screen: null, hostedPath: "" }),
         });
         // Pictures waiting in the message box stay with the message they were meant for.
@@ -241,13 +247,13 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       restore: (view) => set(viewOf(view)),
       launch: (app) => set((state) => ({
         active: app,
-        watching: null,
+        watching: null, file: null,
         tabs: state.tabs.includes(app) ? state.tabs : [...state.tabs, app],
         unseen: app === "artifacts" ? false : state.unseen,
         // Opening a hosted app from the launcher starts at its root; a URL that names a path sets it right after.
         hostedPath: isHostedApp(app) && state.active !== app ? "" : state.hostedPath,
       })),
-      home: () => set({ active: null, watching: null }),
+      home: () => set({ active: null, watching: null, file: null }),
       closeTab: (app) => {
         const tabs = get().tabs.filter((other) => other !== app);
         set({ tabs, active: get().active === app ? (tabs.at(-1) ?? null) : get().active });
@@ -369,7 +375,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       reset: () => {
         setAttached([]);
         waiting.clear();
-        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, watching: null, painting: null, hostedPath: "", unseen: false });
+        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, watching: null, file: null, painting: null, hostedPath: "", unseen: false });
       },
       browse: () => {
         set((state) => ({ open: true, active: null, homeTick: state.homeTick + 1 }));

@@ -211,6 +211,18 @@ pub fn efforts(upstream_model: &str) -> &'static [&'static str] {
     }
 }
 
+/// The first Nova models refuse a request that asks for more than this in one answer (Amazon's own message, 2026-12-04).
+const NOVA_1_OUTPUT: u64 = 10_000;
+
+/// Lowers `maxTokens` to what the model takes, where asking for more is refused instead of cut.
+pub fn cap_output(converse: &mut Value, upstream_model: &str) {
+    let first = ["amazon.nova-micro-v1", "amazon.nova-lite-v1", "amazon.nova-pro-v1"];
+    let most = &mut converse["inferenceConfig"]["maxTokens"];
+    if first.iter().any(|model| upstream_model.contains(model)) && most.as_u64().is_some_and(|asked| asked > NOVA_1_OUTPUT) {
+        *most = json!(NOVA_1_OUTPUT);
+    }
+}
+
 /// Turns `reasoning_effort` into what the model takes. Only models whose AWS documentation names a control get
 /// one; the others reason, or not, on their own. Converse does not check these fields, so none is guessed.
 pub fn add_reasoning(converse: &mut Value, upstream_model: &str, effort: &str) {
@@ -532,6 +544,18 @@ mod tests {
 
     /// Usage shape captured from Kimi K3 on 2026-12-01: cache reads/writes are excluded from `inputTokens` but
     /// included in `totalTokens`. They must bill as input, never as hidden reasoning output.
+    #[test]
+    fn the_first_novas_are_not_asked_for_more_than_they_give() {
+        let asked = |model: &str, tokens: u64| {
+            let mut body = json!({"inferenceConfig": {"maxTokens": tokens}});
+            cap_output(&mut body, model);
+            body["inferenceConfig"]["maxTokens"].as_u64().unwrap()
+        };
+        assert_eq!(asked("us.amazon.nova-pro-v1:0", 32_768), 10_000);
+        assert_eq!(asked("us.amazon.nova-pro-v1:0", 500), 500);
+        assert_eq!(asked("us.amazon.nova-2-lite-v1:0", 32_768), 32_768);
+    }
+
     #[test]
     fn prompt_cache_tokens_are_input_not_hidden_reasoning() {
         for raw in [

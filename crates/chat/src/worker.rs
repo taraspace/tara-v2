@@ -938,21 +938,36 @@ pub(crate) async fn called_for(chat: &Chat, claimed: &Claimed) -> (bool, Vec<Str
 /// The tools' brief for a personal chat, with the on-demand tools' guide or how to get them.
 pub(crate) async fn brief_now(chat: &Chat, claimed: &Claimed) -> Result<Option<String>> {
     let Some(mut brief) = chat.tools.brief() else { return Ok(None) };
+    let (kits, session) = (chat.tools.kits(), claimed.tool_messages(&chat.db).await?);
     // Told by name, or she loads what is already in her list.
-    let ready: Vec<&str> = if claimed.ready.is_empty() {
-        Vec::new()
-    } else {
-        let kits = chat.tools.kits();
-        kits.iter()
-            .filter(|kit| kit.names.iter().all(|name| claimed.ready.contains(name)))
-            .map(|kit| kit.name)
-            .collect()
-    };
+    let ready: Vec<&str> = kits
+        .iter()
+        .filter(|kit| !claimed.ready.is_empty() && kit.names.iter().all(|name| claimed.ready.contains(name)))
+        .map(|kit| kit.name)
+        .collect();
     if !ready.is_empty() {
         brief.push_str(&format!("\nAlready in your tools now, so do not load: the kits {}.", ready.join(", ")));
     }
+    let pinned = chat.tools.pinned().unwrap_or_default();
+    let loaded = if session.is_empty() {
+        Vec::new()
+    } else {
+        tool_catalog::loaded_from_messages(
+            &session,
+            &chat.tools.list(),
+            &kits,
+            &pinned,
+            claimed.can_ask || claimed.approval == store::Approval::Yolo,
+        )
+    };
+    for kit in kits.iter().filter(|kit| !kit.guide.is_empty()) {
+        if ready.contains(&kit.name) || kit.names.iter().any(|name| loaded.contains(name)) {
+            brief.push('\n');
+            brief.push_str(kit.guide);
+        }
+    }
     let Some(group) = chat.tools.on_demand() else { return Ok(Some(brief)) };
-    let offered = claimed.wants_group || loaded_one_of(chat, &claimed.tool_messages(&chat.db).await?, &group.names);
+    let offered = claimed.wants_group || loaded_one_of(chat, &session, &group.names);
     Ok(Some(format!("{brief}\n{}", if offered { group.brief } else { group.hint })))
 }
 
@@ -1102,7 +1117,7 @@ async fn ask(
     let mut stream = response.bytes_stream();
     let mut pending = Vec::<u8>::new();
     let (mut text, mut reasoning) = (String::new(), String::new());
-    let mut calls = BTreeMap::<u64, (String, String)>::new();
+    let mut calls = BTreeMap::<u64, (String, String, Value)>::new();
     let (mut finish_reason, mut usage) = (Value::Null, Value::Null);
     let mut extra = Map::new();
     // From the first piece of reasoning to the first of anything else.
@@ -1181,6 +1196,10 @@ async fn ask(
                     entry.0 = name.to_owned();
                 }
                 entry.1.push_str(call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or(""));
+                // What the provider wants back with this call: Gemini refuses the next step without its signature.
+                if call["extra_content"].is_object() {
+                    entry.2 = call["extra_content"].clone();
+                }
             }
             if let Some(reason) = event.pointer("/choices/0/finish_reason").filter(|reason| reason.is_string()) {
                 finish_reason = reason.clone();
@@ -1217,9 +1236,13 @@ async fn ask(
         // Our own ids: providers reuse theirs from one step to the next.
         let calls: Vec<Value> = calls
             .into_values()
-            .map(|(name, arguments)| {
-                json!({"id": format!("call_{}", uuid::Uuid::new_v4().simple()), "type": "function",
-                    "function": {"name": name, "arguments": if arguments.is_empty() { "{}".into() } else { arguments }}})
+            .map(|(name, arguments, extra)| {
+                let mut call = json!({"id": format!("call_{}", uuid::Uuid::new_v4().simple()), "type": "function",
+                    "function": {"name": name, "arguments": if arguments.is_empty() { "{}".into() } else { arguments }}});
+                if extra.is_object() {
+                    call["extra_content"] = extra;
+                }
+                call
             })
             .collect();
         message["tool_calls"] = json!(calls);

@@ -135,6 +135,7 @@ const CASES: &[(&str, &[&str])] = &[
     ("what is on my schedule today", &["plan_day", "list_calendar", "list_tasks"]),
     ("bitcoin price", &["market_prices", "market_coin"]),
     ("run python code", &["run_command", "start_sandbox"]),
+    ("tarafold formula from numbers", &["run_command", "start_sandbox"]),
     ("install packages and run tests", &["run_command", "start_sandbox"]),
     ("new code project", &["create_code_project"]),
     ("deploy a server", &["create_server"]),
@@ -273,6 +274,28 @@ async fn tools_are_found() {
     }
     for (area, names) in areas {
         println!("{area} ({}): {}", names.len(), names.join(" "));
+    }
+    // Every step of every chat pays for this much before anyone has said a word. Something bigger belongs in a kit, or in its guide.
+    let pinned = tools.pinned().unwrap();
+    let sent: usize = catalog
+        .iter()
+        .filter(|tool| pinned.contains(&tool.name))
+        .map(|tool| tool.name.len() + tool.description.len() + tool.input_schema.to_string().len())
+        .sum();
+    let brief = tools.brief().unwrap().len();
+    println!("always sent: {sent} bytes of tools, {brief} of brief");
+    assert!(sent < 6_000 && brief < 6_000, "{sent} bytes of tools, {brief} of brief");
+    // A guide is told with its kit, so it names no kit's guide twice and each has one that exists.
+    for kit in &kits {
+        assert!(kit.guide.is_empty() || !tools.brief().unwrap().contains(kit.guide), "{}", kit.name);
+    }
+    for (name, told) in [
+        ("sandbox", "tarafold"),
+        ("messages", "find_people"),
+        ("research", "lsi_novelty"),
+        ("video", "see_video"),
+    ] {
+        assert!(kits.iter().find(|kit| kit.name == name).unwrap().guide.contains(told), "{name}");
     }
     let tuned = measure(&catalog, &kits, CASES);
     println!("held back:");

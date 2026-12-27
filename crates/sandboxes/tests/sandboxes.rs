@@ -346,3 +346,75 @@ async fn a_start_the_provider_refuses_costs_nothing() {
     assert_eq!(left(&db, owner).await, FREE_WEEKLY + 1_000);
     assert_eq!(broken.list(owner).await.unwrap()[0].status, "failed");
 }
+
+#[tokio::test]
+async fn a_reply_never_stops_a_sandbox_another_chat_is_working_in() {
+    let Some((db, sandboxes, _, seen)) = setup().await else { return };
+    let (owner, _) = sign_in(&db).await;
+    tara_wallet::grant(&db, owner, 10_000, "a", "test").await.unwrap();
+    let mut turns = Vec::new();
+    for _ in 0..3 {
+        let (chat, turn) = (Uuid::new_v4(), Uuid::new_v4());
+        sqlx::query("INSERT INTO core.chat (id, account_id, title) VALUES ($1, $2, 't')")
+            .bind(chat)
+            .bind(owner)
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO core.turn (id, chat_id, account_id, model, status) VALUES ($1, $2, $3, 'm', 'running')")
+            .bind(turn)
+            .bind(chat)
+            .bind(owner)
+            .execute(&db)
+            .await
+            .unwrap();
+        turns.push(turn);
+    }
+    let start = |turn: Uuid| {
+        let sandboxes = sandboxes.clone();
+        async move { sandboxes.call(owner, "start_sandbox", json!({"seconds": 600}), &format!("{turn}:start")).await }
+    };
+    let first = start(turns[0]).await.unwrap()["sandboxId"].clone();
+    let second = start(turns[1]).await.unwrap()["sandboxId"].clone();
+    let call = |turn: Uuid, name: &'static str, id: Value| {
+        let (sandboxes, given) = (sandboxes.clone(), if id.is_null() { json!({}) } else { json!({"sandboxId": id}) });
+        async move { sandboxes.call(owner, name, given, &format!("{turn}:other")).await }
+    };
+
+    // It sees whose each is, and may not stop the other's while that chat works.
+    let seen_by_first = call(turns[0], "list_sandboxes", Value::Null).await.unwrap();
+    let from = |id: &Value| {
+        let list = seen_by_first["sandboxes"].as_array().unwrap();
+        list.iter().find(|one| one["sandboxId"] == *id).unwrap()["from"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        (from(&first).as_str(), from(&second).as_str()),
+        ("this chat", "other work that is still going on")
+    );
+    assert!(call(turns[0], "stop_sandbox", second.clone()).await.unwrap_err().contains("Not stopped"));
+    assert_eq!(seen.killed.load(Ordering::SeqCst), 0);
+
+    // Both places are busy: the third waits, and starts as soon as one is free.
+    let waiting = tokio::spawn(start(turns[2]));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!waiting.is_finished());
+    call(turns[0], "stop_sandbox", first).await.unwrap();
+    assert!(waiting.await.unwrap().is_ok());
+
+    // Once that chat has finished, its machine is idle: a full house says so at once, and it may be stopped.
+    sqlx::query("UPDATE core.turn SET status = 'done' WHERE id = $1")
+        .bind(turns[1])
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(
+        start(turns[0]).await.is_ok_and(|same| same["status"] == "stopped"),
+        "the same call starts nothing new"
+    );
+    let full = sandboxes
+        .call(owner, "start_sandbox", json!({"seconds": 600}), &format!("{}:again", turns[0]))
+        .await
+        .unwrap_err();
+    assert!(full.contains("another chat, idle now"), "{full}");
+    call(turns[0], "stop_sandbox", second).await.unwrap();
+}

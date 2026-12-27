@@ -72,7 +72,12 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
     let genius_parent = messages
         .iter()
         .any(|m| m["content"].as_str().is_some_and(|c| c.starts_with("Genius Mode is on")));
-    let helper = messages[0]["role"] == "system" && !genius_parent && said != "delegate" && !said.starts_with("use ") && last["role"] != "tool";
+    let helper = messages[0]["role"] == "system"
+        && !genius_parent
+        && said != "delegate"
+        && !said.starts_with("use ")
+        && !said.starts_with("load ")
+        && last["role"] != "tool";
     let mut deltas = Vec::new();
     let mut pause = Duration::ZERO;
     if helper {
@@ -190,6 +195,7 @@ impl Tools for Fake {
             names: vec!["slow_note".into()],
             words: &["cat"],
             ready: &["kitty"],
+            guide: "How cats work.",
         };
         self.kit.lock().unwrap().then_some(kit).into_iter().collect()
     }
@@ -1097,6 +1103,8 @@ async fn a_kit_is_there_from_the_first_step_when_the_person_names_its_work() {
     send(&s, &token, chat, "hello").await;
     settled(&s, &token, chat).await;
     assert!(!offered());
+    let told = || s.model.seen.lock().unwrap().last().unwrap().to_string().contains("How cats work.");
+    assert!(!told(), "a guide is paid for only by a chat that uses its kit");
     send(&s, &token, chat, "my kitty").await;
     settled(&s, &token, chat).await;
     assert!(offered());
@@ -1104,7 +1112,12 @@ async fn a_kit_is_there_from_the_first_step_when_the_person_names_its_work() {
     assert!(seen.contains("Already in your tools now"), "she is told, or she loads it again");
     send(&s, &token, chat, "hello").await;
     settled(&s, &token, chat).await;
-    assert!(offered(), "it stays for the chat");
+    assert!(offered() && told(), "it stays for the chat");
+
+    let loads = Uuid::new_v4();
+    send(&s, &token, loads, "load slow_note").await;
+    settled(&s, &token, loads).await;
+    assert!(offered() && told(), "loaded, it comes with its guide");
 }
 
 async fn agent_of(s: &Setup, path: &str, token: &str) -> (StatusCode, Value) {

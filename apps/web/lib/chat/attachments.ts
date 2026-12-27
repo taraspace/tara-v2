@@ -14,6 +14,8 @@ export type Upload = {
   state: "sending" | "ready" | "failed";
   /** The core's id for the file, once the core has it. */
   attachmentId?: string;
+  /** A table's first lines, so Tara knows its columns without opening it. */
+  start?: string;
   error?: string;
 };
 
@@ -26,9 +28,20 @@ const BIG = /\.(pdf|docx?|pptx?|xlsx?|epub|zip|tar|gz|tgz|7z|mp3|wav|m4a|mp4|mov
 /** As much text as goes into a message; a longer file is uploaded. */
 export const TEXT_BYTES = 60_000;
 
+const TABLE = /\.(csv|tsv)$/i;
+
+/** The first three lines of a table, on one line. */
+export async function tableStart(file: File) {
+  if (!TABLE.test(file.name)) return undefined;
+  const text = await file.slice(0, 2000).text().catch(() => "");
+  return text.replace(/^\ufeff/, "").split(/\r?\n/).slice(0, 3).join(" ⏎ ").replace(/[\[\]\0]/g, "_").slice(0, 300) || undefined;
+}
+
 /** Any kind of file can be sent. What its bytes are decides how it goes, not its name: short text goes into the message,
- * everything else is uploaded for a sandbox to open. */
-export async function wantsUpload(file: File) {
+ * everything else is uploaded for a sandbox to open. `tables`: where uploads can be used, a CSV is one too, so its numbers
+ * reach the sandbox as they are and are not paid for as words on every step. */
+export async function wantsUpload(file: File, tables = false) {
+  if (tables && TABLE.test(file.name)) return true;
   if (file.size > TEXT_BYTES || BIG.test(file.name)) return true;
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
@@ -87,6 +100,14 @@ export async function sendUpload(file: File, update: (change: Partial<Upload>) =
 export function withUploads(text: string, uploads: Upload[]) {
   const lines = uploads
     .filter((upload) => upload.state === "ready" && upload.attachmentId)
-    .map((upload) => `[Attached file: ${clean(upload.name)}, ${upload.size} bytes, id ${upload.attachmentId}]`);
+    .map((upload) => `[Attached file: ${clean(upload.name)}, ${upload.size} bytes, id ${upload.attachmentId}]${upload.start ? `\n[First lines: ${upload.start}]` : ""}`);
   return [text, ...lines].filter(Boolean).join("\n\n");
+}
+
+/** What is in a file sent earlier; `first`: only that many bytes from its start. */
+export async function readAttachment(id: string, first?: number) {
+  const answer = await fetch(`/v1/attachments/${id}/data${first ? `?first=${first}` : ""}`, { headers: await authorization() });
+  if (answer.status === 404) throw new Error("This file is no longer kept. Files are kept for 30 days.");
+  if (!answer.ok) throw await failure(answer);
+  return answer;
 }

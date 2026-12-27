@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tara_db::Error;
 use uuid::Uuid;
 
-use crate::{MAX_AI_CAP, MAX_COMMAND_SECONDS, MAX_SECONDS, MIN_AI_CAP, MIN_SECONDS, Sandbox, Sandboxes, Source};
+use crate::{MAX_AI_CAP, MAX_COMMAND_SECONDS, MAX_SECONDS, MIN_AI_CAP, MIN_SECONDS, Sandbox, Sandboxes};
 
 /// How much of a command's output, from its end, a model is given.
 const OUTPUT_CHARS: usize = 12_000;
@@ -77,13 +77,22 @@ impl Sandboxes {
             spec(
                 "run_command",
                 format!(
-                    "Run a bash command in a sandbox and get its output. It waits for the command to end, at most {MAX_COMMAND_SECONDS} seconds. Start a server in the background (nohup ... > server.log 2>&1 &), listening on 0.0.0.0 and not only localhost (for Vite `--host 0.0.0.0`, for Next `-H 0.0.0.0`; allow any host if it checks), then read its log and call preview_sandbox. The person sees the page in the Code app."
+                    "Run a bash command in a sandbox and get its output. It waits `seconds` (60 if left out, at most {MAX_COMMAND_SECONDS}) for the command to end. One that takes longer is not lost: it goes on by itself, you get what it printed so far with a `job`, and check_command waits for the rest. So installs, builds, tests and long scripts need no tricks. Start a server in the background (nohup ... > server.log 2>&1 &), listening on 0.0.0.0 and not only localhost (for Vite `--host 0.0.0.0`, for Next `-H 0.0.0.0`; allow any host if it checks), then read its log and call preview_sandbox. The person sees the page in the Code app."
                 ),
                 object(
                     json!({"sandboxId": id, "command": {"type": "string"}, "cwd": {"type": "string"}, "seconds": {"type": "integer", "minimum": 1, "maximum": MAX_COMMAND_SECONDS}}),
                     &["sandboxId", "command"],
                 ),
                 false,
+            ),
+            spec(
+                "check_command",
+                "Wait for a command that was still running (`job` from run_command or start_sandbox) and get its newest output, or its end. Do other work first if there is any. `stop` true ends it.",
+                object(
+                    json!({"sandboxId": id, "job": {"type": "string"}, "seconds": {"type": "integer", "minimum": 1, "maximum": MAX_COMMAND_SECONDS, "description": "How long to wait for its end, 120 if left out."}, "stop": {"type": "boolean"}}),
+                    &["sandboxId", "job"],
+                ),
+                true,
             ),
             spec(
                 "write_sandbox_file",
@@ -150,7 +159,7 @@ impl Sandboxes {
             },
             spec(
                 "list_sandboxes",
-                "List the person's recent sandboxes and which are still running.",
+                "List the person's sandboxes that are up, and `from`: whose work each belongs to. Use the ones from this chat.",
                 object(json!({}), &[]),
                 true,
             ),
@@ -181,15 +190,12 @@ impl Sandboxes {
         match name {
             "start_sandbox" => {
                 let input: Start = parse(arguments)?;
-                let started = self
-                    .start(account, Source::Chat { once }, input.seconds, input.size.as_deref())
-                    .await
-                    .map_err(why)?;
+                let started = self.start_for_chat(account, once, input.seconds, input.size.as_deref()).await?;
                 let mut result = shown(&started);
                 if let Some(command) = input.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
                     // The machine is up and paid for whatever its first command does, so that never hides the machine.
-                    result["command"] = match self.run(account, started.id, command, None, None).await {
-                        Ok(output) => ran(&output),
+                    result["command"] = match self.run_job(account, started.id, &job_of(once), command, None, FIRST_SECONDS).await {
+                        Ok(job) => ran(&job, &job_of(once)),
                         Err(error) => json!({"failed": error.1}),
                     };
                     // One that failed stays up, so it can be put right there.
@@ -201,11 +207,21 @@ impl Sandboxes {
             }
             "run_command" => {
                 let input: Run = parse(arguments)?;
-                let output = self
-                    .run(account, input.sandbox_id, &input.command, input.cwd.as_deref(), input.seconds)
+                let (job, seconds) = (job_of(once), input.seconds.unwrap_or(60).clamp(1, MAX_COMMAND_SECONDS));
+                let done = self
+                    .run_job(account, input.sandbox_id, &job, &input.command, input.cwd.as_deref(), seconds)
                     .await
                     .map_err(why)?;
-                Ok(ran(&output))
+                Ok(ran(&done, &job))
+            }
+            "check_command" => {
+                let input: Check = parse(arguments)?;
+                let seconds = input.seconds.unwrap_or(120).clamp(1, MAX_COMMAND_SECONDS);
+                if input.job.is_empty() || input.job != job_of(&input.job) {
+                    return Err("There is no such job.".into());
+                }
+                let done = self.wait_job(account, input.sandbox_id, &input.job, input.stop, seconds).await.map_err(why)?;
+                Ok(ran(&done, &input.job))
             }
             "write_sandbox_file" => {
                 let input: Write = parse(arguments)?;
@@ -252,13 +268,24 @@ impl Sandboxes {
                 let input: Preview = parse(arguments)?;
                 Ok(json!({"url": self.preview(account, input.sandbox_id, input.port).await.map_err(why)?}))
             }
-            "list_sandboxes" => Ok(json!({"sandboxes": self.list(account).await.map_err(why)?.iter().map(shown).collect::<Vec<_>>()})),
+            "list_sandboxes" => {
+                let (all, places) = (self.list(account).await.map_err(why)?, self.places(account, once).await.map_err(why)?);
+                let up = places.iter().filter_map(|(id, _, from)| {
+                    let mut seen = shown(all.iter().find(|sandbox| sandbox.id == *id)?);
+                    seen["from"] = json!(from.words());
+                    Some(seen)
+                });
+                Ok(json!({"sandboxes": up.collect::<Vec<_>>()}))
+            }
             "enable_sandbox_ai" => {
                 let input: Ai = parse(arguments)?;
                 Ok(self.give_ai(account, input.sandbox_id, input.spend_cap).await.map_err(why)?)
             }
             "stop_sandbox" => {
                 let input: One = parse(arguments)?;
+                if let Some(why_not) = self.in_use(account, input.sandbox_id, once).await.map_err(why)? {
+                    return Err(why_not.into());
+                }
                 Ok(shown(&self.stop(account, input.sandbox_id).await.map_err(why)?))
             }
             _ => Err("There is no such tool.".into()),
@@ -279,8 +306,22 @@ pub fn worked(started: &Value) -> bool {
     started["command"]["exitCode"] == 0
 }
 
-fn ran(output: &crate::Output) -> Value {
-    json!({"exitCode": output.exit_code, "stdout": tail(&output.stdout), "stderr": tail(&output.stderr)})
+/// How long a new machine's first command is waited for.
+const FIRST_SECONDS: u64 = 120;
+
+/// A job's name, from the call that began it: letters, digits and dashes, so it is safe in a path.
+fn job_of(once: &str) -> String {
+    let plain: String = once.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    plain.chars().skip(plain.chars().count().saturating_sub(80)).collect()
+}
+
+fn ran(job: &crate::Job, name: &str) -> Value {
+    let (stdout, stderr) = (tail(&job.output.stdout), tail(&job.output.stderr));
+    if job.running {
+        json!({"running": true, "job": name, "stdout": stdout, "stderr": stderr, "note": "Still running, and it goes on by itself. Call check_command with this job for the rest."})
+    } else {
+        json!({"exitCode": job.output.exit_code, "stdout": stdout, "stderr": stderr})
+    }
 }
 
 /// Folders a search never looks in.
@@ -341,6 +382,16 @@ struct Search {
 struct Tree {
     sandbox_id: Uuid,
     folder: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Check {
+    sandbox_id: Uuid,
+    job: String,
+    seconds: Option<u64>,
+    #[serde(default)]
+    stop: bool,
 }
 
 #[derive(Deserialize)]
