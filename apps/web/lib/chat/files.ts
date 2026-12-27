@@ -1,25 +1,15 @@
-import { UPLOAD_TYPES } from "@/lib/chat/attachments";
+import { TEXT_BYTES as FILE_BYTES } from "@/lib/chat/attachments";
 import { PICTURE_TYPES } from "@/lib/pictures";
 
 /**
  * A file going with the next message. The core takes text and pictures only, so a file is read in this browser
- * and its words go into the message, fenced and named. Gap: PDFs and Office files need the core to read them.
+ * and its words go into the message, fenced and named. Any other file is uploaded (`attachments.ts`).
  */
 export type TextFile = { id: string; name: string; text: string };
 
 /** What the core takes in one message is 100,000 bytes; this leaves room for what the person writes. */
 export const FILES_BYTES = 80_000;
 export const MAX_FILES = 8;
-const FILE_BYTES = 60_000;
-
-/** What the file picker offers: pictures, and the text kinds people share most. */
-export const FILE_TYPES = [
-  PICTURE_TYPES,
-  UPLOAD_TYPES,
-  "text/*,application/json,application/xml,application/x-yaml,application/sql,application/javascript",
-  ".md,.mdx,.txt,.csv,.tsv,.json,.jsonl,.yaml,.yml,.toml,.ini,.env.example,.xml,.html,.css,.scss,.log,.sql",
-  ".js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.rb,.go,.rs,.java,.kt,.swift,.c,.h,.cpp,.hpp,.cs,.php,.sh,.ps1,.lua,.r,.dart,.vue,.svelte",
-].join(",");
 
 export const isPicture = (file: File) => PICTURE_TYPES.split(",").includes(file.type);
 

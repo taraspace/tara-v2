@@ -26,7 +26,7 @@ processes of its own. What Tara reads about its operations is `crates/pentool/GU
   photos in kits (a company, a client, themselves), with colours, fonts and rules. Actions `list_assets`, `see_asset`, `add_asset`,
   `set_kit` and `delete_asset` (asks first); the Images app uses the same ones. The picture is copied into a private "Assets"
   Space, so deleting the first file loses nothing; deleting an asset keeps the file, as designs may show it. `create_design`
-  says so when there are kits. Gap: not shared with a team.
+  says so when there are kits. A kit marked "use every time" is in what Tara is told in each chat, so she uses it without being asked. A picture in the Images app is added with "Add to your brand…". Gap: not shared with a team, and not told in team chats.
 - **Limits:** 100 designs, 4096 px canvas, 200 operations and 500,000 bytes an edit; drawing is 2 at once, 20 s each.
 - Fonts in the engine: Atkinson Hyperlegible, Noto Sans Myanmar, Noto Sans Thai. Words in SVG are saved as outlines, so
   they look the same anywhere but make the file larger.

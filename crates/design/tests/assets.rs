@@ -67,6 +67,21 @@ async fn an_asset_is_its_owners_and_goes_into_a_design() {
         (&json!("Acme"), &json!("#c8102e"), &json!("logo"), &json!(1))
     );
 
+    // The first kit is the one used every time; another takes its place, and there is never more than one.
+    assert_eq!(kit["everyTime"], true);
+    let told = design.brand_brief(me).await.unwrap().unwrap();
+    assert!(
+        told.contains("Acme") && told.contains("#c8102e") && told.contains(asset["picture"].as_str().unwrap()),
+        "{told}"
+    );
+    assert_eq!(design.brand_brief(other).await.unwrap(), None);
+    design.run(me, "set_kit", json!({"kit": "Client", "everyTime": true}), "k").await.unwrap();
+    let kits = design.run(me, "list_assets", json!({}), "l").await.unwrap();
+    assert_eq!((&kits["kits"][0]["everyTime"], &kits["kits"][1]["everyTime"]), (&json!(false), &json!(true)));
+    design.run(me, "set_kit", json!({"kit": "Client", "everyTime": false}), "k").await.unwrap();
+    let told = design.brand_brief(me).await.unwrap().unwrap();
+    assert!(told.starts_with("They keep brand kits for: Acme, Client."), "{told}");
+
     // It is told when a design is made, and its picture can be laid in one.
     let second = design
         .run(me, "create_design", json!({"name": "b", "width": 50, "height": 50}), "c1")

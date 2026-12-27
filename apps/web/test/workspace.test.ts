@@ -25,6 +25,7 @@ function server() {
 
   const api: TaraChat = {
     models: async () => [{ id: "m" }],
+    agent: async () => { throw new Error("not used"); },
     list: async () => [...chats.values()].map((view) => ({ id: view.id, title: view.title, updated_at: "", working: isWorking(view), asking: false })),
     async read(id) {
       const view = chats.get(id);

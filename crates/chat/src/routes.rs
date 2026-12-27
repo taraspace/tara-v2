@@ -43,6 +43,7 @@ pub fn router(chat: Chat) -> Router {
         .route("/v1/chats/{id}/continue", post(continue_chat))
         .route("/v1/chats/{id}/turns", post(send))
         .route("/v1/chats/{id}/orbit", get(orbit).put(save_orbit))
+        .route("/v1/turns/{id}/agent", get(agent))
         .route("/v1/turns/{id}/events", get(events))
         .route("/v1/turns/{id}/stop", post(stop))
         .route("/v1/turns/{id}/profile", post(save_profile))
@@ -343,6 +344,13 @@ async fn stop(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
 async fn call(State(chat): State<Chat>, headers: HeaderMap, Path((turn, call)): Path<(Uuid, String)>) -> Result<Json<Value>> {
     let user = turn_caller(&chat, &headers, turn).await?;
     Ok(Json(store::call(&chat.db, user.id, turn, &call).await?))
+}
+
+/// A subagent's own work so far, for whoever may open its chat. What it is doing now comes from its `events`.
+async fn agent(State(chat): State<Chat>, headers: HeaderMap, Path(turn): Path<Uuid>) -> Result<Json<Value>> {
+    let user = turn_caller(&chat, &headers, turn).await?;
+    let show = |name: &str, arguments: &Value, result: &Value| chat.tools.show(name, arguments, result);
+    Ok(Json(store::read_agent(&chat.db, user.id, turn, show).await?))
 }
 
 /// The person's answer to a question or an approval.

@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 
 import { clock, editedName, peaks } from "../lib/media/edit";
 import { begin, change, EMPTY, frameOf, LOOKS, place, redo, reorder, request, rows, split, total, undo, type Project, type Scene, type Sound } from "../lib/media/project";
-import { loudness, mixing } from "../lib/media/stage";
+import { draftOf, draftSaved, keepDraft, lastSaved } from "../lib/media/drafts";
+import { cents, opening, priceOf, sayFor, speakAt } from "../lib/media/narrate";
+import { drop, onTop, put } from "../lib/media/project";
+import { loudness, mixing, under } from "../lib/media/stage";
 
 const scene = (id: string, part: Partial<Scene> = {}): Scene => ({ id, file: `f-${id}`, name: `${id}.mp4`, kind: "video", length: 10, natural: [640, 360], start: 0, end: 4, speed: 1, volume: 1, turn: 0, look: "none", zoom: false, way: null, ...part });
 const sound = (part: Partial<Sound> = {}): Sound => ({ id: "s", file: "song", name: "song.mp3", length: 60, at: 1, start: 5, end: 11, volume: 1, fadeIn: 0, fadeOut: 0, ...part });
@@ -103,5 +106,81 @@ describe("the video editor", () => {
     expect(guess([one(2_000, 0, { output: "jpg" })], "jpg", 0)).toBe(2_000);
     expect(parts(one(10_000, 10, { took: { read: 1000, wait: 0, make: 8000, save: 500 } }))).toEqual([["Opening files", 1000], ["Making", 8000], ["Saving", 500], ["Sending", 500]]);
     expect(parts(one(10_000, 10))).toEqual([]);
+  });
+});
+
+describe("Tara's voice in a video", () => {
+  const voice = { fileId: "v", saved: "Voice.mp3", seconds: 6, captions: [{ text: "Honey never spoils.", start: 0.2, end: 2 }, { text: "Bees dance.", start: 3, end: 6 }] };
+  const spoken = () => speakAt(of({ size: "short", scenes: [scene("a", { end: 10 })], sounds: [sound({ at: 0, start: 0, end: 10 })] }), voice, 2, true);
+  const captions = (project: Project) => project.layers.map((one) => [one.from, one.to]);
+
+  test("lands at the line, with captions that follow it and share one look", () => {
+    const { project, id } = spoken();
+    expect(captions(project)).toEqual([[2.2, 4], [5, 8]]);
+    expect(onTop(project)).toBe(0);
+    expect(captions(put(project, id, { at: 3 }))).toEqual([[3.2, 5], [6, 9]]);
+    // Its start trimmed away: what is still said stays where it was.
+    expect(captions(put(project, id, { at: 3, start: 1 }))).toEqual([[2.2, 4], [5, 8]]);
+    const styled = put(project, project.layers[0].id, { y: 0.3, text: "Honey!" });
+    expect(styled.layers.map((one) => [one.y, one.kind === "words" && one.text])).toEqual([[0.3, "Honey!"], [0.3, "Bees dance."]]);
+    expect(drop(project, id).layers).toEqual([]);
+    const cut = split(project, 4.5, id)!;
+    expect(cut.project.sounds).toHaveLength(3);
+    expect(captions(drop(cut.project, cut.id))).toEqual([[2.2, 4]]);
+    expect(speakAt(project, voice, 0, false).project.layers).toHaveLength(2);
+  });
+
+  test("the core is asked for the captions, and to keep the rest quieter", () => {
+    const asked = request(spoken().project, "mp4", 0, new Map());
+    expect(asked.layers).toBeUndefined();
+    expect(asked.captions).toEqual([
+      { text: "Honey never spoils.", x: 0.5, y: 0.72, size: 0.07, colour: "#ffffff", start: 2.2, end: 4 },
+      { text: "Bees dance.", x: 0.5, y: 0.72, size: 0.07, colour: "#ffffff", start: 5, end: 8 }]);
+    expect((asked.sounds as { voice?: boolean }[]).map((one) => one.voice)).toEqual([undefined, true]);
+    expect(request(spoken().project, "jpg", 6, new Map()).captions).toMatchObject([{ text: "Bees dance.", start: 0, end: 1 }]);
+    expect(request(spoken().project, "mp3", 0, new Map()).captions).toBeUndefined();
+    const { sounds } = spoken().project;
+    expect([1, 1.85, 5, 8.15, 9].map((at) => Math.round(under(sounds[0], sounds, at) * 100))).toEqual([100, 65, 30, 65, 100]);
+    expect(under(sounds[1], sounds, 5)).toBe(1);
+  });
+
+  test("says what it costs and about how long it is", () => {
+    expect(priceOf(900, { pricing: { input_usd: "40" } })).toBeCloseTo(0.036);
+    expect(priceOf(900, {})).toBeNull();
+    expect([0.004, 0.036, 1.2].map(cents)).toEqual(["under 1¢", "about 4¢", "about $1.20"]);
+    expect(sayFor("a".repeat(150))).toBe(10);
+    expect(opening("Honey never spoils. It lasts 3.5 thousand years.")).toBe("Honey never spoils.");
+    expect(opening("ပျားရည်သည် မပုပ်ပါ။ ဆက်ဖတ်ပါ။")).toBe("ပျားရည်သည် မပုပ်ပါ။");
+    expect(opening("word ".repeat(60)).length).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("what is being made is kept", () => {
+  test("a saved video is no longer the draft, but can be gone on with", () => {
+    const kept = new Map<string, string>();
+    const had = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) } as unknown as Storage;
+    try {
+      const project = of({ scenes: [scene("a")] });
+      const files = [{ id: "f-a" }];
+      // One from before is offered, not opened.
+      kept.set("tara-edit:s:new", JSON.stringify(project));
+      expect([draftOf("s", undefined, files), lastSaved("s", undefined, files)]).toEqual([null, project]);
+      keepDraft("s", undefined, project);
+      expect(draftOf("s", undefined, files)).toEqual(project);
+      expect(draftOf("s", "f-a", files)).toBeNull();
+      draftSaved("s", undefined, project);
+      expect(draftOf("s", undefined, files)).toBeNull();
+      expect(lastSaved("s", undefined, files)).toEqual(project);
+      expect([...kept.keys()]).toEqual(["tara-edited:s:new"]);
+      // A file of it was deleted: there is nothing whole to go on with.
+      expect(lastSaved("s", undefined, [])).toBeNull();
+    } finally { globalThis.localStorage = had; }
+  });
+
+  test("every export has a name of its own", () => {
+    expect(editedName("Song (edited).mp3", "mp3", ["song (edited).mp3"])).toBe("Song (edited 2).mp3");
+    expect(editedName("Song (edited 2).mp3", "mp4", ["Song (edited).mp3"])).toBe("Song (edited).mp4");
+    expect(editedName("a.mp4", "mp4", ["a (edited).mp4", "a (edited 2).mp4"])).toBe("a (edited 3).mp4");
   });
 });

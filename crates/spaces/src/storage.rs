@@ -91,6 +91,25 @@ impl Storage {
         }
     }
 
+    /// Writes one object of `size` bytes from a stream, passed on as it arrives and never held in memory. R2 only.
+    pub async fn put_stream(&self, key: &str, size: u64, body: reqwest::Body) -> Result<()> {
+        let Storage::R2(r2) = self else { return Err(off()) };
+        let answer = r2
+            .client
+            .put(r2.presign("PUT", key, 600))
+            .header(reqwest::header::CONTENT_LENGTH, size)
+            .body(body)
+            .timeout(Duration::from_secs(600))
+            .send()
+            .await
+            .map_err(|_| failed("unreachable"))?;
+        if answer.status().is_success() {
+            Ok(())
+        } else {
+            Err(failed(answer.status().as_str()))
+        }
+    }
+
     /// The folder this stores into (development), so a route can write a stream to a file without holding it in memory.
     pub fn folder_path(&self, key: &str) -> Option<PathBuf> {
         match self {

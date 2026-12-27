@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::{
     Spaces,
     data::{self, File, Space, Viewer},
+    media,
     rules::{self, MAX_DELETE, MAX_FILE, Standing},
     storage,
 };
@@ -406,7 +407,11 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
 
 /// Pictures and text open in place; anything else is saved.
 fn disposition(file: &File) -> String {
-    let how = if file.content_type == "application/pdf" { "attachment" } else { "inline" };
+    let how = if matches!(file.content_type.as_str(), "application/pdf" | media::OTHER) {
+        "attachment"
+    } else {
+        "inline"
+    };
     let name: String = file
         .name
         .bytes()

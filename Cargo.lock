@@ -3975,6 +3975,7 @@ dependencies = [
  "axum",
  "bytes",
  "futures-util",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",
@@ -3982,6 +3983,7 @@ dependencies = [
  "tara-db",
  "tara-spaces",
  "tokio",
+ "tower",
  "tracing",
  "uuid",
 ]

@@ -73,7 +73,11 @@ pub async fn images(gateway: Arc<Gateway>, user: User, body: Value) -> Result<Re
         let replies = meter
             .call(&table, "image", TIMEOUT, |client, route, provider| {
                 if provider.api == Api::Meta {
-                    let url = format!("{}/images/generations", provider.base.trim_end_matches('/'));
+                    let url = format!(
+                        "{}/images/{}",
+                        provider.base.trim_end_matches('/'),
+                        if request.get("image").is_some() { "edits" } else { "generations" }
+                    );
                     let sent = meta_request(&request, &route.upstream_model).map_err(|message| bad(&message))?;
                     return Ok(vec![client.post(url).bearer_auth(&provider.key).json(&sent)]);
                 }
@@ -126,19 +130,37 @@ pub async fn images(gateway: Arc<Gateway>, user: User, body: Value) -> Result<Re
     .await
 }
 
-/// Meta's image request: the prompt, and the shape when one was asked for. The picture comes back as base64.
+/// The type of a picture sent as base64, by how its bytes begin.
+fn mime_of(image: &str) -> &'static str {
+    if image.starts_with("/9j/") {
+        "image/jpeg"
+    } else if image.starts_with("UklGR") {
+        "image/webp"
+    } else {
+        "image/png"
+    }
+}
+
+/// Meta's image request (dev.meta.ai/docs/api-reference/images, read 2026-12-28): the prompt, a picture to change if
+/// there is one, and the shape, which it takes from the proportions of `size`. The picture comes back as base64.
 fn meta_request(request: &Value, upstream: &str) -> std::result::Result<Value, String> {
     let prompt = request
         .get("prompt")
         .and_then(Value::as_str)
         .filter(|p| !p.trim().is_empty())
         .ok_or("prompt is required")?;
-    let mut sent = json!({"model": upstream, "prompt": prompt, "n": 1, "response_format": "b64_json"});
+    let mut sent = json!({"model": upstream, "prompt": prompt, "n": 1, "response_format": "b64_json",
+        "output_format": request.get("output_format").and_then(Value::as_str).unwrap_or("png")});
     if let Some(ratio) = request.get("aspect_ratio").and_then(Value::as_str) {
-        sent["aspect_ratio"] = json!(ratio);
+        let sides = ratio.split_once(':').and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)));
+        let (wide, high) = sides
+            .filter(|(w, h)| (1..=100).contains(w) && (1..=100).contains(h))
+            .ok_or("aspect_ratio is written like 16:9")?;
+        let long = wide.max(high);
+        sent["size"] = json!(format!("{}x{}", 1280 * wide / long, 1280 * high / long));
     }
-    if let Some(seed) = request.get("seed").and_then(Value::as_i64) {
-        sent["seed"] = json!(seed);
+    if let Some(image) = request.get("image").and_then(Value::as_str) {
+        sent["images"] = json!([{"image_url": format!("data:{};base64,{image}", mime_of(image))}]);
     }
     Ok(sent)
 }
@@ -158,13 +180,7 @@ fn google_request(request: &Value) -> std::result::Result<Value, String> {
         .ok_or("prompt is required")?;
     let mut parts = vec![json!({"text": prompt})];
     if let Some(image) = request.get("image").and_then(Value::as_str) {
-        let mime = if image.starts_with("/9j/") {
-            "image/jpeg"
-        } else if image.starts_with("UklGR") {
-            "image/webp"
-        } else {
-            "image/png"
-        };
+        let mime = mime_of(image);
         parts.push(json!({"inlineData": {"mimeType": mime, "data": image}}));
     }
     let mut config = json!({"responseModalities": ["IMAGE"]});
@@ -196,6 +212,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn meta_takes_the_shape_as_a_size_and_a_picture_to_change() {
+        let sent = meta_request(&json!({"prompt": "a boat", "aspect_ratio": "16:9"}), "muse").unwrap();
+        assert_eq!(
+            sent,
+            json!({"model": "muse", "prompt": "a boat", "n": 1, "response_format": "b64_json", "output_format": "png", "size": "1280x720"})
+        );
+        let sent = meta_request(&json!({"prompt": "at night", "image": "/9j/abc"}), "muse").unwrap();
+        assert_eq!(sent["images"][0]["image_url"], "data:image/jpeg;base64,/9j/abc");
+        assert!(sent.get("size").is_none());
+        for bad in ["wide", "0:9", "16:0"] {
+            assert!(meta_request(&json!({"prompt": "a boat", "aspect_ratio": bad}), "muse").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn the_openai_base_is_cut_back_to_the_native_one() {
         assert_eq!(google_base("https://x.test/v1beta/openai/"), "https://x.test/v1beta");
         assert_eq!(google_base("https://x.test/v1beta"), "https://x.test/v1beta");
@@ -205,7 +236,8 @@ mod tests {
     fn a_meta_image_request_needs_a_prompt() {
         assert!(meta_request(&json!({"seed": 1}), "m").is_err());
         let sent = meta_request(&json!({"prompt": "a car", "seed": 7}), "muse-image-1.0").unwrap();
-        assert_eq!((sent["model"].as_str(), sent["seed"].as_i64()), (Some("muse-image-1.0"), Some(7)));
+        assert_eq!(sent["model"], "muse-image-1.0");
+        assert!(sent.get("seed").is_none(), "Meta refuses a field it does not know");
     }
 
     #[test]

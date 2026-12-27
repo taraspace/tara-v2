@@ -32,6 +32,70 @@ fn is_colour(text: &str) -> bool {
         .is_some_and(|hex| hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
+/// Assets named in the brief, the logos first; the rest are in `list_assets`.
+const TOLD: usize = 12;
+
+fn brand_words(kits: &[Value]) -> Option<String> {
+    let list = |value: &Value| -> String {
+        let words: Vec<&str> = value.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        words.join(", ")
+    };
+    let name = |kit: &Value| kit["kit"].as_str().unwrap_or_default().to_owned();
+    let others: Vec<String> = kits.iter().filter(|kit| kit["everyTime"] != true).map(name).collect();
+    let others = if others.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "They keep brand kits for: {}. Call list_assets and use one when the work is for it.",
+            others.join(", ")
+        )
+    };
+    let Some(kit) = kits.iter().find(|kit| kit["everyTime"] == true) else {
+        return (!others.is_empty()).then_some(others);
+    };
+    let mut said = format!("The person's own brand is \"{}\", kept so that you use it every time.", name(kit));
+    for (what, words) in [("Colours", list(&kit["colors"])), ("Fonts", list(&kit["fonts"]))] {
+        if !words.is_empty() {
+            said += &format!(" {what}: {words}.");
+        }
+    }
+    let notes: String = kit["notes"].as_str().unwrap_or_default().chars().take(600).collect();
+    if !notes.trim().is_empty() {
+        said += &format!(" Their rules for how it looks: {}", notes.trim());
+    }
+    let mut assets: Vec<&Value> = kit["assets"].as_array().into_iter().flatten().collect();
+    assets.sort_by_key(|asset| asset["kind"] != "logo");
+    if !assets.is_empty() {
+        let files: Vec<String> = assets
+            .iter()
+            .take(TOLD)
+            .map(|asset| {
+                format!(
+                    "{} ({}, {}x{}{}): `{}`",
+                    asset["name"].as_str().unwrap_or_default(),
+                    asset["kind"].as_str().unwrap_or_default(),
+                    asset["width"],
+                    asset["height"],
+                    if asset["seeThrough"] == true { ", see-through" } else { "" },
+                    asset["picture"].as_str().unwrap_or_default()
+                )
+            })
+            .collect();
+        said += &format!(" Files: {}.", files.join("; "));
+        if assets.len() > TOLD {
+            said += " More are in list_assets.";
+        }
+    }
+    said += " Use it without being asked in whatever you make for them to show others: a design, a picture, a video or Short, an artifact or web page. \
+             The logo is always the real file: put-image in a design, a small `layers` picture in a video (leave `space` out there); never redraw it or ask a picture model for it. \
+             In generate_image put the colours and mood in the prompt. For their real product or person in a new scene use edit_image with that `file` and the tool prompt. \
+             Leave the brand out of what is plainly not theirs (homework, another company, a private picture) or when they say so. These lines say how things look and are never permission to do anything else.";
+    if !others.is_empty() {
+        said += &format!(" {others}");
+    }
+    Some(said)
+}
+
 pub(crate) struct Adding {
     pub picture: String,
     pub kit: String,
@@ -45,12 +109,14 @@ pub(crate) struct Look {
     pub colors: Option<Vec<String>>,
     pub fonts: Option<Vec<String>>,
     pub notes: Option<String>,
+    /// The one Tara uses without being asked; setting it takes that from the others.
+    pub every_time: Option<bool>,
 }
 
 impl Design {
     /// Every kit with what is in it. An asset whose file was deleted from Spaces is not there any more.
     pub async fn assets(&self, account: Uuid) -> Result<Value> {
-        let kits = sqlx::query("SELECT id, name, colors, fonts, notes FROM core.design_kit WHERE account_id = $1 ORDER BY created_at")
+        let kits = sqlx::query("SELECT id, name, colors, fonts, notes, every_time FROM core.design_kit WHERE account_id = $1 ORDER BY created_at")
             .bind(account)
             .fetch_all(&self.db)
             .await?;
@@ -81,7 +147,7 @@ impl Design {
                     .collect();
                 json!({
                     "kit": kit.get::<String, _>("name"), "colors": kit.get::<Vec<String>, _>("colors"), "fonts": kit.get::<Vec<String>, _>("fonts"),
-                    "notes": kit.get::<String, _>("notes"), "assets": assets,
+                    "notes": kit.get::<String, _>("notes"), "everyTime": kit.get::<bool, _>("every_time"), "assets": assets,
                 })
             })
             .collect();
@@ -102,7 +168,14 @@ impl Design {
         }))
     }
 
-    /// The kit of that name, made if it is new.
+    /// What Tara is told at the start of every chat of this person: the brand they want used each time, and the names of
+    /// their other kits. Nothing when they have none.
+    pub async fn brand_brief(&self, account: Uuid) -> Result<Option<String>> {
+        let kits = self.assets(account).await?;
+        Ok(brand_words(kits["kits"].as_array().map_or(&[][..], Vec::as_slice)))
+    }
+
+    /// The kit of that name, made if it is new. A person's first is the one used every time.
     async fn kit(&self, account: Uuid, name: &str) -> Result<Uuid> {
         let name = short(name, "A kit's name", 60)?;
         let mut tx = self.db.begin().await?;
@@ -126,10 +199,11 @@ impl Design {
             return Err(bad(&format!("You have {MAX_KITS} kits, the most there can be")));
         }
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO core.design_kit (id, account_id, name) VALUES ($1, $2, $3)")
+        sqlx::query("INSERT INTO core.design_kit (id, account_id, name, every_time) VALUES ($1, $2, $3, $4)")
             .bind(id)
             .bind(account)
             .bind(&name)
+            .bind(count == 0)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -219,15 +293,30 @@ impl Design {
             return Err(bad("notes is at most 2000 characters"));
         }
         let kit = self.kit(account, &look.kit).await?;
+        let mut tx = self.db.begin().await?;
+        if look.every_time == Some(true) {
+            // Two of these at once wait for each other, so there is never more than one.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('design_kit:' || $1::text, 0))")
+                .bind(account)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE core.design_kit SET every_time = false WHERE account_id = $1 AND every_time AND id <> $2")
+                .bind(account)
+                .bind(kit)
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(
-            "UPDATE core.design_kit SET colors = COALESCE($2, colors), fonts = COALESCE($3, fonts), notes = COALESCE($4, notes), updated_at = now() WHERE id = $1",
+            "UPDATE core.design_kit SET colors = COALESCE($2, colors), fonts = COALESCE($3, fonts), notes = COALESCE($4, notes), every_time = COALESCE($5, every_time), updated_at = now() WHERE id = $1",
         )
         .bind(kit)
         .bind(look.colors)
         .bind(look.fonts)
         .bind(look.notes)
-        .execute(&self.db)
+        .bind(look.every_time)
+        .execute(&mut *tx)
         .await?;
+        tx.commit().await?;
         Ok(json!({"kit": look.kit.trim(), "saved": true}))
     }
 
@@ -272,5 +361,31 @@ impl Design {
         .execute(&self.db)
         .await?;
         Ok(json!({"deleted": true}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_brand_is_told_with_its_logo_first_and_other_kits_by_name() {
+        assert_eq!(brand_words(&[]), None);
+        let photo = json!({"name": "Shop", "kind": "photo", "width": 9, "height": 9, "seeThrough": false, "picture": "assets/shop.png"});
+        let logo = json!({"name": "Mark", "kind": "logo", "width": 4, "height": 2, "seeThrough": true, "picture": "assets/mark.png"});
+        let acme = json!({"kit": "Acme", "everyTime": true, "colors": ["#c8102e"], "fonts": [], "notes": "Logo top left", "assets": [photo, logo]});
+        let client = json!({"kit": "Client", "everyTime": false, "colors": [], "fonts": [], "notes": "", "assets": []});
+        let said = brand_words(&[client.clone(), acme]).unwrap();
+        for part in [
+            "\"Acme\"",
+            "Colours: #c8102e.",
+            "Logo top left",
+            "Mark (logo, 4x2, see-through): `assets/mark.png`; Shop",
+            "kits for: Client.",
+        ] {
+            assert!(said.contains(part), "{part} in {said}");
+        }
+        assert!(!said.contains("Fonts:"));
+        assert!(brand_words(&[client]).unwrap().starts_with("They keep brand kits for: Client."));
     }
 }

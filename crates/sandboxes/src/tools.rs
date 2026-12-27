@@ -60,11 +60,13 @@ impl Sandboxes {
         let start = spec(
             "start_sandbox",
             format!(
-                "Start a private Linux machine to write and run code in any language: scripts, programs, tests, servers. Use it when the work needs more than a React artifact; for work the person will come back to, use a code project instead (create_project). Sizes: {}. It costs the person's credit by the second, so ask for only the time you need: {MIN_SECONDS} to {MAX_SECONDS} seconds. It and its files are gone when the time is up or you stop it. Check what is installed before relying on it.",
+                "Start a private Linux machine to write and run code in any language: scripts, programs, tests, servers. Use it when the work needs more than a React artifact; for work the person will come back to, use a code project instead (create_project). Sizes: {}. It costs the person's credit by the second, so ask for only the time you need: {MIN_SECONDS} to {MAX_SECONDS} seconds. Give `command` when you know the first thing to run: it runs as soon as the machine is up and saves a step. When that command is the whole job, give `stopAfter` true too: the machine is stopped when it ends well, and nothing more is needed (after a failure it stays up for you to fix). It and its files are gone when the time is up or you stop it. Check what is installed before relying on it.",
                 sizes.join("; ")
             ),
             object(
-                json!({"seconds": {"type": "integer", "minimum": MIN_SECONDS, "maximum": MAX_SECONDS}, "size": {"type": "string", "enum": names}}),
+                json!({"seconds": {"type": "integer", "minimum": MIN_SECONDS, "maximum": MAX_SECONDS}, "size": {"type": "string", "enum": names},
+                    "command": {"type": "string", "description": "A bash command to run at once, such as installing what the work needs. It must be safe to run twice."},
+                    "stopAfter": {"type": "boolean", "description": "Stop the machine when `command` ends well. Its files are gone then, so not when the person wants a file it makes."}}),
                 &[],
             ),
             true,
@@ -165,6 +167,14 @@ impl Sandboxes {
         specs
     }
 
+    /// Stops a machine whose one command is done, and says so in what is told of it. One that would not stop ends with its time.
+    pub async fn stop_after(&self, account: Uuid, id: Uuid, result: &mut Value) {
+        if let Ok(stopped) = self.stop(account, id).await {
+            result["status"] = json!(stopped.status);
+            result["costUsd"] = shown(&stopped)["costUsd"].take();
+        }
+    }
+
     /// Runs one of `specs`. The error is a sentence for the model.
     pub async fn call(&self, account: Uuid, name: &str, arguments: Value, once: &str) -> Result<Value, String> {
         let why = |error: Error| error.1;
@@ -175,7 +185,19 @@ impl Sandboxes {
                     .start(account, Source::Chat { once }, input.seconds, input.size.as_deref())
                     .await
                     .map_err(why)?;
-                Ok(shown(&started))
+                let mut result = shown(&started);
+                if let Some(command) = input.command.as_deref().map(str::trim).filter(|command| !command.is_empty()) {
+                    // The machine is up and paid for whatever its first command does, so that never hides the machine.
+                    result["command"] = match self.run(account, started.id, command, None, None).await {
+                        Ok(output) => ran(&output),
+                        Err(error) => json!({"failed": error.1}),
+                    };
+                    // One that failed stays up, so it can be put right there.
+                    if input.stop_after && worked(&result) {
+                        self.stop_after(account, started.id, &mut result).await;
+                    }
+                }
+                Ok(result)
             }
             "run_command" => {
                 let input: Run = parse(arguments)?;
@@ -183,7 +205,7 @@ impl Sandboxes {
                     .run(account, input.sandbox_id, &input.command, input.cwd.as_deref(), input.seconds)
                     .await
                     .map_err(why)?;
-                Ok(json!({"exitCode": output.exit_code, "stdout": tail(&output.stdout), "stderr": tail(&output.stderr)}))
+                Ok(ran(&output))
             }
             "write_sandbox_file" => {
                 let input: Write = parse(arguments)?;
@@ -252,6 +274,15 @@ fn shown(sandbox: &Sandbox) -> Value {
     json!({"sandboxId": sandbox.id, "status": sandbox.status, "expiresAt": sandbox.expires_at, "costUsd": sandbox.charged.map(|units| units as f64 / 1000.0)})
 }
 
+/// Did the first command of a new machine end well?
+pub fn worked(started: &Value) -> bool {
+    started["command"]["exitCode"] == 0
+}
+
+fn ran(output: &crate::Output) -> Value {
+    json!({"exitCode": output.exit_code, "stdout": tail(&output.stdout), "stderr": tail(&output.stderr)})
+}
+
 /// Folders a search never looks in.
 const SKIP: &str = "--exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=dist --exclude-dir=build --exclude-dir=target --exclude-dir=__pycache__ --exclude-dir=.venv";
 
@@ -278,10 +309,13 @@ fn tail(text: &str) -> String {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Start {
     seconds: Option<i64>,
     size: Option<String>,
+    command: Option<String>,
+    #[serde(default)]
+    stop_after: bool,
 }
 
 #[derive(Deserialize)]

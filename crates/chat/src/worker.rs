@@ -142,7 +142,7 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
     // A lookup that fails only leaves the team tools out.
     claimed.teams = claimed.team.is_none() && chat.teams.allows(&chat.db, claimed.account).await.unwrap_or(false);
     // Read once for the whole reply.
-    claimed.wants_group = wants_group(&chat, &claimed).await;
+    (claimed.wants_group, claimed.ready) = called_for(&chat, &claimed).await;
     // The team's Brain shows who is working.
     if let Some(team) = claimed.team.filter(|_| claimed.parent.is_none()) {
         tara_teams::ping(&chat.db, &chat.realtime, team, "sessions").await;
@@ -854,9 +854,10 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
             Ok(messages) => messages,
             Err(_) => messages.to_vec(),
         };
+        let kits = chat.tools.kits();
         let pinned = pinned_now(chat, claimed, &session).unwrap_or_default();
         let pinned = tool_catalog::pinned_available(&catalog, &pinned, offered);
-        let loaded = tool_catalog::loaded_from_messages(&session, &catalog, &pinned, offered);
+        let loaded = tool_catalog::loaded_from_messages(&session, &catalog, &kits, &pinned, offered);
         let mut tools = Vec::new();
         let mut allowed = HashSet::new();
         for name in &pinned {
@@ -865,7 +866,7 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
                 allowed.insert(name.clone());
             }
         }
-        tools.extend(tool_catalog::tools());
+        tools.extend(tool_catalog::tools(&kits));
         add_worker_tools(&mut tools, claimed);
         let stable = tools.len();
         let mut loaded_tools = Vec::new();
@@ -907,22 +908,51 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
     }
 }
 
-/// Whether what the person wrote or sent calls for the on-demand tools. A lookup that fails only leaves them to be loaded
-/// by name.
-pub(crate) async fn wants_group(chat: &Chat, claimed: &Claimed) -> bool {
-    let Some(group) = chat.tools.on_demand().filter(|_| claimed.team.is_none()) else {
-        return false;
-    };
+/// Kits put in place from the person's own words, at most: each is paid for on every step from then on.
+const READY_KITS: usize = 2;
+
+/// Whether what the person wrote or sent calls for the on-demand tools, and the tools of the kits it surely calls for. A
+/// lookup that fails only leaves them to be loaded.
+pub(crate) async fn called_for(chat: &Chat, claimed: &Claimed) -> (bool, Vec<String>) {
+    if claimed.team.is_some() {
+        return (false, Vec::new());
+    }
+    let (group, kits) = (chat.tools.on_demand(), chat.tools.kits());
+    if group.is_none() && kits.is_empty() {
+        return (false, Vec::new());
+    }
     let said = claimed.said_and_sent(&chat.db).await.unwrap_or_default();
-    said.iter().any(|(text, picture)| *picture || tool_catalog::calls_for(text, group.words))
+    let wants = group.is_some_and(|group| said.iter().any(|(text, picture)| *picture || tool_catalog::calls_for(text, group.words)));
+    // In the order they were first spoken of, so what a chat offers only ever grows at its end.
+    let mut ready: Vec<&crate::Kit> = Vec::new();
+    for (text, _) in &said {
+        for kit in &kits {
+            if ready.len() < READY_KITS && !ready.iter().any(|have| have.name == kit.name) && tool_catalog::calls_for(text, kit.ready) {
+                ready.push(kit);
+            }
+        }
+    }
+    (wants, ready.into_iter().flat_map(|kit| kit.names.iter().cloned()).collect())
 }
 
 /// The tools' brief for a personal chat, with the on-demand tools' guide or how to get them.
 pub(crate) async fn brief_now(chat: &Chat, claimed: &Claimed) -> Result<Option<String>> {
-    let (Some(brief), Some(group)) = (chat.tools.brief(), chat.tools.on_demand()) else {
-        return Ok(chat.tools.brief());
+    let Some(mut brief) = chat.tools.brief() else { return Ok(None) };
+    // Told by name, or she loads what is already in her list.
+    let ready: Vec<&str> = if claimed.ready.is_empty() {
+        Vec::new()
+    } else {
+        let kits = chat.tools.kits();
+        kits.iter()
+            .filter(|kit| kit.names.iter().all(|name| claimed.ready.contains(name)))
+            .map(|kit| kit.name)
+            .collect()
     };
-    let offered = claimed.wants_group || tool_catalog::ever_loaded(&claimed.tool_messages(&chat.db).await?, &group.names);
+    if !ready.is_empty() {
+        brief.push_str(&format!("\nAlready in your tools now, so do not load: the kits {}.", ready.join(", ")));
+    }
+    let Some(group) = chat.tools.on_demand() else { return Ok(Some(brief)) };
+    let offered = claimed.wants_group || loaded_one_of(chat, &claimed.tool_messages(&chat.db).await?, &group.names);
     Ok(Some(format!("{brief}\n{}", if offered { group.brief } else { group.hint })))
 }
 
@@ -930,11 +960,21 @@ pub(crate) async fn brief_now(chat: &Chat, claimed: &Claimed) -> Result<Option<S
 fn pinned_now(chat: &Chat, claimed: &Claimed, session: &[Value]) -> Option<Vec<String>> {
     let mut pinned = chat.tools.pinned()?;
     if let Some(group) = chat.tools.on_demand()
-        && (claimed.wants_group || tool_catalog::ever_loaded(session, &group.names))
+        && (claimed.wants_group || loaded_one_of(chat, session, &group.names))
     {
         pinned.extend(group.names);
     }
+    pinned.extend(claimed.ready.iter().cloned());
     Some(pinned)
+}
+
+fn loaded_one_of(chat: &Chat, session: &[Value], names: &[String]) -> bool {
+    // The catalog is built only for a chat that has loaded something.
+    session.iter().any(|message| {
+        message["tool_calls"]
+            .as_array()
+            .is_some_and(|calls| calls.iter().any(|call| call["function"]["name"] == tool_catalog::LOAD))
+    }) && tool_catalog::ever_loaded(session, names, &chat.tools.list(), &chat.tools.kits())
 }
 
 pub(crate) async fn tools_offered(chat: &Chat, claimed: &Claimed, place: Option<&Place>, messages: &[Value]) -> Vec<Value> {
@@ -1350,6 +1390,15 @@ async fn ask_person(
         }
         return Ok(Some(Outcome::Stopped));
     }
+    // Everything said yes to runs side by side, like the tools that need no yes.
+    let (allowed_now, states): (Vec<_>, Vec<_>) = states
+        .into_iter()
+        .partition(|(call, state)| !is_device(&call.name) && call.name != ASK && matches!(state, Some(Asked::Answered(reply)) if reply["allow"] == true));
+    for saved in join_all(allowed_now.iter().map(|(call, _)| run_tool(chat, claimed, place, run, call, allowed, scope))).await {
+        if !saved? {
+            return Ok(Some(Outcome::Lost));
+        }
+    }
     let mut room = MAX_ASKS - claimed.asks_so_far(&chat.db).await?;
     let (mut new, mut open) = (Vec::new(), false);
     for (call, state) in states {
@@ -1363,7 +1412,6 @@ async fn ask_person(
                 answer(chat, claimed, run, &call, reply["ok"] == true, reply["result"].as_str().unwrap_or("")).await?
             }
             Some(Asked::Answered(reply)) if call.name == ASK => answer(chat, claimed, run, &call, true, reply["text"].as_str().unwrap_or("")).await?,
-            Some(Asked::Answered(reply)) if reply["allow"] == true => run_tool(chat, claimed, place, run, &call, allowed, scope).await?,
             Some(Asked::Answered(_)) => answer(chat, claimed, run, &call, false, DENIED).await?,
             None if is_device(&call.name) && (claimed.device.is_none() || claimed.parent.is_some()) => {
                 answer(chat, claimed, run, &call, false, "No computer is connected to this reply.").await?
@@ -1447,15 +1495,16 @@ async fn run_meta(chat: &Chat, claimed: &Claimed, name: &str, arguments: &Value,
     let Some(pinned) = pinned_now(chat, claimed, &before) else {
         return Err("Tool search is not enabled for this chat.".into());
     };
+    let kits = chat.tools.kits();
     match name {
-        tool_catalog::SEARCH => tool_catalog::search_result(&catalog, &pinned, &messages, arguments, allow_ask),
-        tool_catalog::LOAD => tool_catalog::load_result(&catalog, &pinned, &messages, call_id, arguments, allow_ask),
-        tool_catalog::UNLOAD => tool_catalog::unload_result(&catalog, &pinned, &messages, call_id, arguments, allow_ask),
+        tool_catalog::SEARCH => tool_catalog::search_result(&catalog, &kits, &pinned, &messages, arguments, allow_ask),
+        tool_catalog::LOAD => tool_catalog::load_result(&catalog, &kits, &pinned, &messages, call_id, arguments, allow_ask),
+        tool_catalog::UNLOAD => tool_catalog::unload_result(&catalog, &kits, &pinned, &messages, call_id, arguments, allow_ask),
         _ => Err("There is no such tool.".into()),
     }
 }
 
-const NOT_LOADED: &str = "That tool is not loaded for this chat. Use search_tools to find it, then load_tools, and call it on the next step. If it was unloaded, load it again the same way.";
+const NOT_LOADED: &str = "That tool is not loaded for this chat. Call load_tools with its exact name, or its kit, and call it on the next step.";
 
 /// False when the turn is no longer this worker's.
 async fn run_tool(

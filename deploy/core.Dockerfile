@@ -34,8 +34,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && mkdir /pdfium && tar -xzf /pdfium.tgz -C /pdfium
 
 FROM debian:bookworm-slim
-# The Noto, Lato and Open Sans fonts are for designs (crates/pentool); DejaVu is for video captions.
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-color-emoji fonts-lato fonts-open-sans && rm -rf /var/lib/apt/lists/* \
+# The Noto, Lato and Open Sans fonts are for designs (crates/pentool); DejaVu is for words on a video,
+# and Noto also for captions in scripts the core has no font of its own for (Hindi, Tamil and others).
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-lato fonts-open-sans && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home /app tara
 WORKDIR /app
 COPY --from=compile /tara-core /usr/local/bin/tara-core

@@ -109,7 +109,11 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
       onOpen={(source) => { const panel = usePanelStore.getState(); panel.showPicture(source); panel.setOpen(true, isWide()); }}
     />)}
     {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
-    {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}
+    {parts.agents && turn ? <AgentList agents={turn.agents} onOpen={(agent) => {
+      const panel = usePanelStore.getState();
+      panel.watch({ chat: chatId, turn: turn.id, agent: agent.id });
+      panel.setOpen(true, isWide());
+    }} /> : null}
     {/* In the team's shared Fellow a question is for whoever asked it something. */}
     {turn?.mine === false ? asks.filter((ask) => ask.state === "open").map((ask) => <p key={ask.call} className="text-sm text-muted-foreground">Waiting for {siblings.find((other) => other.by)?.by ?? "someone else"} to answer.</p>)
       : asks.map((ask) => <AskCard key={ask.call} ask={ask} onReply={(reply) => answer(chatId, message.turn, ask.call, reply)} />)}

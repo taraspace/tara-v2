@@ -22,7 +22,7 @@ export const DOORS: Record<SpaceDoor, { name: string; means: string }> = {
   link: { name: "Anyone with the link", means: "Share links have no screen yet. Invited people can still get in." },
 };
 
-/** What the file chooser offers. The core decides what is really taken. */
+/** What the file chooser offers a guest of a Space; its owner may add any kind. The core decides what is really taken. */
 export const ACCEPTED = ".jpg,.jpeg,.png,.gif,.webp,.mp3,.m4a,.wav,.ogg,.flac,.mp4,.m4v,.mov,.webm,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.srt,.vtt,.log";
 
 export const fileSize = (bytes: number) =>
@@ -49,6 +49,7 @@ export function sniff(bytes: Uint8Array): Kind {
   if (starts("fLaC")) return "audio/flac";
   if (starts("ftyp", 4)) return starts("M4A ", 8) || starts("M4B ", 8) ? "audio/mp4" : "video/mp4";
   if (starts("\x1A\x45\xDF\xA3")) return "video/webm";
-  if (starts("PK\x03\x04")) return "application/octet-stream";
+  // Text has no NUL; a program, an archive or data nearly always has one this early.
+  if (starts("PK\x03\x04") || bytes.includes(0)) return "application/octet-stream";
   return "text/plain";
 }

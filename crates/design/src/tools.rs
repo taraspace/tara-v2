@@ -119,7 +119,7 @@ fn specs() -> Vec<Spec> {
         ),
         spec(
             "add_asset",
-            "Keep a picture as an asset to design with later, when the person asks (\"this is our logo\"). `picture` is one in their Spaces: `space/file name`, or just the name for 'Sandbox files'. A photo sent in the chat is saved there first with edit_picture_file and finish_picture.".into(),
+            "Keep a picture as an asset to design with later, when the person asks (\"this is our logo\", \"save this to my brand\"). `picture` is one in their Spaces: `space/file name`, or just the name for 'Sandbox files'. A photo sent in the chat is saved there first with edit_picture_file and finish_picture.".into(),
             json!({
                 "picture": {"type": "string", "maxLength": 200},
                 "kit": {"type": "string", "maxLength": 60, "description": "Whose it is, such as the company's name or \"Personal\". A new name makes a new kit."},
@@ -137,7 +137,8 @@ fn specs() -> Vec<Spec> {
                 "kit": {"type": "string", "maxLength": 60},
                 "colors": {"type": "array", "maxItems": 12, "items": {"type": "string", "description": "#rrggbb"}},
                 "fonts": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 60}},
-                "notes": {"type": "string", "maxLength": 2000}
+                "notes": {"type": "string", "maxLength": 2000},
+                "everyTime": {"type": "boolean", "description": "Use this kit in everything you make for them, without being asked. One kit at a time; the first is it from the start."}
             }),
             &["kit"],
             false,
@@ -229,6 +230,7 @@ impl Design {
                     colors: input.colors,
                     fonts: input.fonts,
                     notes: input.notes,
+                    every_time: input.every_time,
                 };
                 self.set_kit(account, look).await?
             }
@@ -281,6 +283,8 @@ struct Kit {
     colors: Option<Vec<String>>,
     fonts: Option<Vec<String>>,
     notes: Option<String>,
+    #[serde(rename = "everyTime")]
+    every_time: Option<bool>,
 }
 
 #[derive(Deserialize)]

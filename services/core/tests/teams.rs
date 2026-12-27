@@ -491,3 +491,84 @@ async fn tara_is_told_what_a_person_connected() {
     assert!(!told.contains("Unsigned") && !told.contains("Off") && !told.contains("example.com"), "{told}");
     assert_eq!(tools.brief_for(two).await, None);
 }
+
+type Written = Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// A stand-in for the sandbox provider: every machine starts, keeps what is written, and runs any command without a word.
+async fn machines() -> (String, Written) {
+    use axum::{body::Bytes, extract::Query, routing::get};
+    let written = Written::default();
+    let keep = written.clone();
+    let served = Router::new()
+        .route(
+            "/v2/sandboxes",
+            post(|| async { Json(json!({"sandboxID": Uuid::new_v4().simple().to_string()})) }),
+        )
+        .route(
+            "/sandboxes/{id}",
+            get(|| async { Json(json!({"envdAccessToken": "t"})) }).delete(|| async { axum::http::StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/files",
+            post(move |Query(at): Query<std::collections::HashMap<String, String>>, body: Bytes| async move {
+                keep.lock().unwrap().push((at["path"].clone(), body.to_vec()));
+                Json(json!([{"path": at["path"]}]))
+            }),
+        )
+        .route(
+            "/process.Process/Start",
+            post(|| async {
+                let body = json!({"event": {"end": {}}}).to_string().into_bytes();
+                [vec![0], (body.len() as u32).to_be_bytes().to_vec(), body].concat()
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, served).await });
+    (base, written)
+}
+
+#[tokio::test]
+async fn a_new_sandbox_starts_with_the_persons_own_files_of_any_kind_inside() {
+    let Some(db) = tara_db::testing::fresh_pool().await else { return };
+    let (url, written) = machines().await;
+    let folder = std::env::temp_dir().join(format!("tara-files-{}", Uuid::new_v4()));
+    let mut tools = tools(&db).await;
+    let config = tara_sandboxes::Config::read(|name| match name {
+        "E2B_API_KEY" => Some("key".into()),
+        "E2B_API_URL" | "E2B_ENVD_URL" => Some(url.clone()),
+        _ => None,
+    });
+    tools.sandboxes = tara_sandboxes::Sandboxes::new(db.clone(), tools.auth.clone(), reqwest::Client::new(), config);
+    tools.attachments = tara_attachments::Attachments::new(db.clone(), tools.auth.clone(), Storage::Folder(folder.clone()));
+    let (owner, other) = (person(&db).await, person(&db).await);
+    let mut ids = Vec::new();
+    for (who, name) in [(owner, "firmware.xyz"), (other, "secret.bin")] {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO core.attachment (id, account_id, name, size, content_type, state, expires_at) VALUES ($1, $2, $3, 4, 'application/octet-stream', 'ready', now() + interval '1 day')")
+            .bind(id).bind(who).bind(name).execute(&db).await.unwrap();
+        let at = folder.join(format!("attachments/{who}"));
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join(id.to_string()), [0, 1, 2, 255]).unwrap();
+        ids.push(id);
+    }
+    let start = |files: Value, once: &'static str| {
+        let given = json!({"seconds": 60, "files": files, "command": "file uploads/*", "stopAfter": true});
+        tools.call(owner, "start_sandbox", given, once)
+    };
+    let done = start(json!([ids[0]]), "turn:one").await.unwrap();
+    assert_eq!(done["files"][0]["path"], "/home/user/uploads/firmware.xyz", "{done}");
+    assert_eq!((&done["command"]["exitCode"], &done["status"]), (&json!(0), &json!("stopped")), "{done}");
+    assert_eq!(*written.lock().unwrap(), [("/home/user/uploads/firmware.xyz".to_owned(), vec![0, 1, 2, 255])]);
+
+    // Someone else's file does not get in, the command that needs it does not run, and the machine stays for another try.
+    let refused = start(json!([ids[0], ids[1]]), "turn:two").await.unwrap();
+    assert_eq!(
+        (&refused["files"][0]["done"], &refused["files"][1]["done"]),
+        (&json!(true), &json!(false)),
+        "{refused}"
+    );
+    assert!(refused["command"]["failed"].is_string() && refused["status"] != "stopped", "{refused}");
+    assert!(!written.lock().unwrap().iter().any(|(path, _)| path.contains("secret")));
+    std::fs::remove_dir_all(folder).ok();
+}

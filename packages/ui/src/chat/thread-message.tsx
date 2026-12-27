@@ -1,7 +1,7 @@
 "use client";
 
 import { seconds, toolLabel, type ChatMessage, type ChatToolCall, type LiveParts, type ReplyParts, type ThreadStyle } from "@tara/sdk";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Message, MessageContent, MessageResponse } from "./message";
@@ -32,27 +32,40 @@ const ON_ACCENT = "text-accent-foreground! prose-headings:text-inherit prose-str
 /** Notes the app adds for Tara (which code project an @ named) are hers to read, not the person's to see again. */
 const TARA_NOTE = /\n*\(@[^\n]* is the code project "[^\n]*" projectId [\w-]+: work in its files with the code file tools\)/g;
 
-export function Bubble({ role, text, images, isStreaming, look }: { role: "user" | "assistant"; text: string; images?: string[]; isStreaming?: boolean; look: ThreadStyle }) {
+/** The line that names an uploaded file for Tara (`withUploads`); a person sees the file, not the line. */
+const FILE_LINE = /^\[Attached file: ([^\[\]\n]*), \d+ bytes, id [\w-]{36}\]$/gm;
+
+/** A sent message as its person sees it: their words, and the files that went with them. */
+export function sentParts(text: string) {
+  const files = [...text.matchAll(FILE_LINE)].map((line) => line[1]!);
+  return { files, words: text.replace(FILE_LINE, "").replace(TARA_NOTE, "").trim() };
+}
+
+export function Bubble({ role, text: raw, images, isStreaming, look }: { role: "user" | "assistant"; text: string; images?: string[]; isStreaming?: boolean; look: ThreadStyle }) {
   const size = TEXT_SIZE[look.textSize];
   const { pictureSrc, openPicture } = useChatHost();
+  const { files, words: text } = role === "user" ? sentParts(raw) : { files: [], words: raw };
   // No entrance animation on saved bubbles: it would replay for the whole history on every reload.
   // New sends appear through the optimistic update; streaming has its own caret.
   const words = text ? <Message from={role} className={role === "assistant" || isStreaming ? "justify-start" : "justify-end"}>
     <MessageContent from={role} className={cn(role === "user" ? USER[look.userStyle] : "w-full max-w-full border-0 bg-transparent px-0 py-1 shadow-none ring-0", size)}>
-      <MessageResponse isStreaming={isStreaming} className={cn(size, role === "user" && look.userStyle === "pill" && ON_ACCENT)}>{role === "user" ? text.replace(TARA_NOTE, "").trim() : text}</MessageResponse>
+      <MessageResponse isStreaming={isStreaming} className={cn(size, role === "user" && look.userStyle === "pill" && ON_ACCENT)}>{text}</MessageResponse>
       {isStreaming ? <span aria-hidden="true" className="tara-ai-caret ml-1 inline-block h-4 w-2 translate-y-0.5 rounded-[1px] bg-foreground" /> : null}
     </MessageContent>
   </Message> : null;
-  if (!images?.length) return words;
+  if (!images?.length && !files.length) return words;
   return <div className="flex flex-col items-end gap-2">
-    <ul className="flex flex-wrap justify-end gap-2" aria-label="Pictures">
+    {files.length ? <ul className="flex flex-wrap justify-end gap-2" aria-label="Files">
+      {files.map((file, at) => <li key={at} className="flex max-w-64 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"><FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 truncate" title={file}>{file}</span></li>)}
+    </ul> : null}
+    {images?.length ? <ul className="flex flex-wrap justify-end gap-2" aria-label="Pictures">
       {images.map((image, at) => {
         const picture = <img src={pictureSrc(image)} alt={`Picture ${at + 1}`} className="max-h-56 max-w-56 rounded-xl border border-border object-contain" />;
         return <li key={at}>{openPicture
           ? <button type="button" aria-label={`Open picture ${at + 1}`} onClick={() => openPicture(image)} className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring">{picture}</button>
           : picture}</li>;
       })}
-    </ul>
+    </ul> : null}
     {words}
   </div>;
 }
@@ -113,9 +126,14 @@ function CallBody({ turn, call }: { turn: string; call: ChatToolCall }) {
 
 function Tools({ tools, turn }: { tools: NonNullable<ReplyParts["tools"]>; turn: string }) {
   if (!tools.calls) return <p className="tara-ai-tool-row text-xs text-muted-foreground">Used {tools.names.join(", ")}</p>;
+  return <ToolCalls calls={tools.calls} turn={turn} />;
+}
+
+/** `open` shows what each was given and gave back without a press. */
+export function ToolCalls({ calls, turn, open }: { calls: ChatToolCall[]; turn: string; open?: boolean }) {
   return <ul className="space-y-1" aria-label="Tool calls">
-    {tools.calls.map((call) => <li key={call.id}>
-      <details className="tara-ai-tool-row rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs">
+    {calls.map((call) => <li key={call.id}>
+      <details open={open} className="tara-ai-tool-row rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs">
         <summary className="cursor-pointer text-muted-foreground">
           {toolLabel(call.name)}
           {call.ok === false ? <span className="text-destructive"> · failed</span> : null}

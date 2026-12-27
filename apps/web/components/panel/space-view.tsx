@@ -219,17 +219,17 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   const others = files?.filter((file) => !file.type.startsWith("image/")) ?? [];
 
   const home = { label: space?.name ?? "Space", onSelect: back };
-  if (making && space) return <MediaEditor space={slug} files={files ?? []} bar={bar} onUpload={uploadOne} onSaved={(made) => { setMaking(false); again(); setLooking(made); }} onClose={() => { setMaking(false); again(); }} />;
+  if (making && space) return <MediaEditor space={slug} files={files ?? []} bar={bar} onUpload={uploadOne} onSaved={(made) => { setMaking(false); again(); setLooking(made); }} onNew={again} onClose={() => { setMaking(false); again(); }} />;
 
   return <div className="flex min-h-0 flex-1 flex-col">
     {looking && space ? null : <AppBar slot={bar}
       crumbs={settings ? [home, { label: "Settings" }] : [{ label: "Spaces", onSelect: onBack }, { label: space?.name ?? "Space" }]}
       menu={owner && !settings ? [{ label: "Space settings", icon: Settings, onSelect: () => setSettings(true) }] : []}>
-      {space && owner && !settings ? <Badge variant={space.door === "private" ? "secondary" : "outline"}>{DOORS[space.door].name}</Badge> : null}
-      {space && owner && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="outline" onClick={() => { useDeck.getState().audio?.pause(); setMaking(true); }}><Clapperboard aria-hidden="true" />New video</Button> : null}
-      {space?.upload && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="accent" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" />Add files</Button> : null}
+      {space && owner && !settings ? <Badge className="hidden @md:inline-flex" variant={space.door === "private" ? "secondary" : "outline"}>{DOORS[space.door].name}</Badge> : null}
+      {space && owner && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="outline" title="New video" onClick={() => { useDeck.getState().audio?.pause(); setMaking(true); }}><Clapperboard aria-hidden="true" /><span className="sr-only @md:not-sr-only">New video</span></Button> : null}
+      {space?.upload && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="accent" title="Add files" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" /><span className="sr-only @md:not-sr-only">Add files</span></Button> : null}
     </AppBar>}
-    <input ref={chooser} type="file" multiple accept={ACCEPTED} className="hidden" onChange={add} aria-hidden="true" tabIndex={-1} />
+    <input ref={chooser} type="file" multiple accept={owner ? undefined : ACCEPTED} className="hidden" onChange={add} aria-hidden="true" tabIndex={-1} />
     {sending ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{sending}</p> : null}
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}
     {picking && !looking && !settings ? <div role="group" aria-label="Chosen files" className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
@@ -245,7 +245,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
       </>}
     </div> : null}
     {!space ? (problem ? null : <div className="mx-auto w-full max-w-md space-y-4 p-4"><TextLoading /><FilesLoading /></div>)
-      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} sounds={sounds} files={files ?? []} onUpload={uploadOne} onFollow={({ id, name }) => setLooking({ id, name })} onMade={(made) => { again(); setLooking(made); }} onGone={() => setLooking(null)} onText={onText} />
+      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} sounds={sounds} files={files ?? []} onUpload={uploadOne} onFollow={({ id, name }) => setLooking({ id, name })} onMade={(made) => { again(); setLooking(made); }} onNew={again} onGone={() => setLooking(null)} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
       : <ScrollArea className="flex-1">
         <div className="mx-auto w-full max-w-md space-y-4 p-4">
@@ -328,6 +328,8 @@ type ViewerProps = {
   onUpload: (file: File) => Promise<SpaceFile>;
   /** The editor made a new file. */
   onMade: (file: Looking) => void;
+  /** It put another file in the Space, and stays. */
+  onNew: () => void;
   /** The music went on to this one. */
   onFollow: (file: Looking) => void;
   onText: (text: string) => void;
@@ -338,7 +340,7 @@ type Content = { url: string; type: string; text: string };
 const isMedia = (type: string) => type.startsWith("audio/") || type.startsWith("video/");
 
 /** One file, filling the panel: what it is and what can be done with it are in Orbit's bar. */
-function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText, sounds, files, onUpload, onMade, onFollow }: ViewerProps) {
+function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText, sounds, files, onUpload, onMade, onNew, onFollow }: ViewerProps) {
   const [content, setContent] = useState<Content>();
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -432,7 +434,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   };
 
   // The editor has the whole panel, and its own Cancel and Save in the header.
-  if (editing && content) return <MediaEditor space={slug} file={file ?? { id: looking.id, name, type: content.type, size: 0, by: "", mine: true, created_at: "", url: content.url }} files={files} bar={bar} onUpload={onUpload} onSaved={onMade} onClose={() => setEditing(false)} />;
+  if (editing && content) return <MediaEditor space={slug} file={file ?? { id: looking.id, name, type: content.type, size: 0, by: "", mine: true, created_at: "", url: content.url }} files={files} bar={bar} onUpload={onUpload} onSaved={onMade} onNew={onNew} onClose={() => setEditing(false)} />;
 
   return <div className="flex min-h-0 flex-1 flex-col">
     <AppBar slot={bar} crumbs={[{ label: space.name, onSelect: onBack }, { label: name }]} menu={menu}>

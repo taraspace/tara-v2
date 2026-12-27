@@ -1,31 +1,28 @@
 "use client";
 
-import { createTaraApps, type SpaceFile } from "@tara/sdk";
+import type { SpaceFile } from "@tara/sdk";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties, type PointerEvent as Pointer, type ReactNode } from "react";
-import { AudioLines, Blend, ChevronDown, ChevronLeft, CircleDashed, Copy, Gauge, ImagePlus, ListRestart, Maximize2, Music, Palette, Pause, Play, Plus, Proportions, Redo2, RotateCw, Scissors, SplitSquareHorizontal, Timer, Trash2, Type, Undo2, Volume2, ZoomIn, type LucideIcon } from "lucide-react";
+import { AudioLines, Blend, ChevronDown, ChevronLeft, CircleDashed, Copy, Gauge, History as Again, ImagePlus, ListRestart, Maximize2, Mic, Music, Palette, Pause, Play, Plus, Proportions, Redo2, RotateCw, Scissors, SplitSquareHorizontal, Timer, Trash2, Type, Undo2, Volume2, ZoomIn, type LucideIcon } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
 import { ExportLog, Making } from "@/components/media/export-log";
 import { fontOf, LayerBox, widthOf } from "@/components/media/layers";
 import { fitting, Timeline, useNow, usePlaying, type Drop } from "@/components/media/timeline";
 import { Tray, type TrayKind } from "@/components/media/tray";
+import { VoicePanel } from "@/components/media/voice-panel";
 import { Button } from "@tara/ui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
-import { authorization } from "@/lib/core";
 import { kindOf, loadAsset, releaseAssets, useAssets, type MediaKind } from "@/lib/media/assets";
 import { clock, editedName, LONGEST, type Fit, type Output, type Size } from "@/lib/media/edit";
+import { draftOf, draftSaved, forgetDraft, keepDraft, lastSaved } from "@/lib/media/drafts";
 import { exportsOf, guess, keepExport, stopwatch, type Took } from "@/lib/media/exports";
 import { drawWords, toBase64 } from "@/lib/media/letters";
-import { begin, change, drop, EMPTY, frameOf, LOOKS, MOST, newId, place, put, redo, request, split, total, undo, type Drawn, type Kind, type Layer, type Look, type Project, type Scene, type Sound, type Turn } from "@/lib/media/project";
+import { apps, NOTHING, speakAt, type Voice } from "@/lib/media/narrate";
+import { begin, change, drop, EMPTY, frameOf, isCaption, LOOKS, MOST, newId, onTop, place, put, redo, request, split, total, undo, type Drawn, type Kind, type Layer, type Look, type Project, type Scene, type Sound, type Turn } from "@/lib/media/project";
 import { Stage } from "@/lib/media/stage";
-
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
 
 type Props = {
   space: string;
@@ -36,6 +33,8 @@ type Props = {
   bar: HTMLElement | null;
   onUpload: (file: File) => Promise<SpaceFile>;
   onSaved: (file: { id: string; name: string }) => void;
+  /** A new file is in the Space, and the editor stays. */
+  onNew: () => void;
   onClose: () => void;
 };
 
@@ -51,30 +50,22 @@ const INKS = [["#ffffff", "White"], ["#111111", "Black"], ["#ffd60a", "Yellow"],
 /** The core takes a small request; the words' pictures are drawn smaller until they fit. */
 const MOST_SENT = 180_000;
 
-const draftKey = (space: string, file?: SpaceFile) => `tara-edit:${space}:${file?.id ?? "new"}`;
-/** What was being made here before, if every file of it is still in the Space. */
-function draftOf(key: string, files: readonly SpaceFile[]): Project | null {
-  try {
-    const kept = JSON.parse(localStorage.getItem(key) ?? "null") as Project | null;
-    if (!kept) return null;
-    const used = [...kept.scenes, ...kept.sounds, ...kept.layers.filter((one) => one.kind === "picture")].map((one) => one.file);
-    return used.length && used.every((id) => files.some((file) => file.id === id)) ? { ...EMPTY, ...kept } : null;
-  } catch { return null; }
-}
-
 /**
  * Makes a video, or a sound, from what a Space holds. The picture has the room; under it one row of tools for what is
  * chosen, and a timeline with a lane for words and pictures, one for the scenes and one for sound. Nothing here changes
  * a file: the core builds the result with ffmpeg as a new one.
  */
-export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClose }: Props) {
+export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onNew, onClose }: Props) {
   const [stage] = useState(() => new Stage());
-  const [history, setHistory] = useState(() => begin(draftOf(draftKey(space, file), files) ?? EMPTY));
+  const [history, setHistory] = useState(() => begin(draftOf(space, file?.id, files) ?? EMPTY));
   const project = history.now;
   const assets = useAssets((state) => state.assets);
   const [chosen, setChosen] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
-  const [tray, setTray] = useState<TrayKind | null>(null);
+  const [tray, setTray] = useState<TrayKind | "voice" | null>(null);
+  /** The one saved last, offered until something is made. */
+  const [last, setLast] = useState(() => lastSaved(space, file?.id, files));
+  const [script, setScript] = useState(NOTHING);
   const [dragged, setDragged] = useState<SpaceFile | null>(null);
   const [zoom, setZoom] = useState<number | null>(null);
   const [wide, setWide] = useState(0);
@@ -105,7 +96,7 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
     const kind = kindOf(from);
     if (!kind) { setProblem("That kind of file cannot go in a video. Use MP4, WebM, JPEG, PNG, WebP or a sound."); return; }
     const lane = kind === "sound" ? "sounds" : to.lane ?? "scenes";
-    if (project[lane].length >= MOST[lane]) { setProblem(`At most ${MOST[lane]} ${lane === "layers" ? "things on top" : lane}.`); return; }
+    if ((lane === "layers" ? onTop(project) : project[lane].length) >= MOST[lane]) { setProblem(`At most ${MOST[lane]} ${lane === "layers" ? "things on top" : lane}.`); return; }
     try {
       const asset = await open(from.id, kind);
       const id = newId();
@@ -137,13 +128,17 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
   // The file it was opened with is where the work begins, not a step of it to undo.
   const addFirst = async (from: SpaceFile) => { await add(from); setHistory((now) => (now.past.length === 1 ? begin(now.now) : now)); };
 
-  // The file it was opened with, or what the draft needs.
-  const start = useEffectEvent(() => {
-    if (history.now === EMPTY || !(project.scenes.length || project.sounds.length)) { if (file) void addFirst(file); else setTray("media"); return; }
+  const openAll = (project: Project) => {
     const kinds = new Map<string, MediaKind>([...project.scenes.map((one) => [one.file, one.kind] as const), ...project.sounds.map((one) => [one.file, kindOf(files.find(({ id }) => id === one.file) ?? { type: "" }) === "video" ? "video" as const : "sound" as const] as const),
       ...project.layers.flatMap((one) => (one.kind === "picture" ? [[one.file, "picture"] as const] : []))]);
     for (const [id, kind] of kinds) void open(id, kind).catch((failure) => setProblem(errorText(failure)));
+  };
+  // The file it was opened with, or what the draft needs.
+  const start = useEffectEvent(() => {
+    if (history.now === EMPTY || !(project.scenes.length || project.sounds.length)) { if (file) void addFirst(file); else if (!last) setTray("media"); return; }
+    openAll(project);
   });
+  const goOn = () => { if (!last) return; openAll(last); edit(() => last); setLast(null); setTray(null); choose(null); stage.seek(0); };
   useEffect(() => {
     const first = setTimeout(start, 0);
     return () => { clearTimeout(first); releaseAssets(); };
@@ -151,13 +146,11 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
   useEffect(() => { stage.set(project, assets); }, [stage, project, assets]);
   useEffect(() => {
     const later = setTimeout(() => {
-      try {
-        if (history.past.length || project.scenes.length > 1) localStorage.setItem(draftKey(space, file), JSON.stringify(project));
-      } catch { /* full or not allowed: the edit goes on without a draft */ }
+      if (history.past.length || project.scenes.length > 1) keepDraft(space, file?.id, project);
     }, 500);
     return () => clearTimeout(later);
   }, [history, project, space, file]);
-  const restart = () => { try { localStorage.removeItem(draftKey(space, file)); } catch { /* nothing kept */ } setHistory(begin(EMPTY)); choose(null); stage.seek(0); if (file) void addFirst(file); };
+  const restart = () => { forgetDraft(space, file?.id); setHistory(begin(EMPTY)); choose(null); stage.seek(0); if (file) void addFirst(file); };
 
   // --- what the buttons do
   const cut = () => {
@@ -170,17 +163,29 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
     const id = newId();
     if (scene && project.scenes.length < MOST.scenes) edit((now) => ({ ...now, scenes: now.scenes.flatMap((one) => (one.id === scene.id ? [one, { ...one, id, way: null }] : [one])) }));
     else if (sound && project.sounds.length < MOST.sounds) edit((now) => ({ ...now, sounds: [...now.sounds, { ...sound, id, at: sound.at + sound.end - sound.start }] }));
-    else if (layer && project.layers.length < MOST.layers) edit((now) => ({ ...now, layers: [...now.layers, { ...layer, id, x: Math.min(0.95, layer.x + 0.05), y: Math.min(0.95, layer.y + 0.05) }] }));
+    else if (layer && onTop(project) < MOST.layers) edit((now) => ({ ...now, layers: [...now.layers, { ...layer, ...(layer.kind === "words" ? { said: undefined } : {}), id, x: Math.min(0.95, layer.x + 0.05), y: Math.min(0.95, layer.y + 0.05) }] }));
     else return;
     setChosen(id);
   };
   const addWords = () => {
-    if (!project.scenes.length || project.layers.length >= MOST.layers) return;
+    if (!project.scenes.length || onTop(project) >= MOST.layers) return;
     stage.pause();
     const id = newId();
     const from = Math.min(stage.now(), Math.max(0, long - 1));
     edit((now) => ({ ...now, layers: [...now.layers, { id, kind: "words", text: "Your text", colour: INKS[0][0], boxed: false, x: 0.5, y: 0.8, size: frame[1] > frame[0] ? 0.09 : 0.06, from, to: Math.min(long, from + 4) }] }));
     choose(id, "words");
+  };
+  /** Tara's voice goes where the white line is, with her words on the picture. */
+  const speak = async (voice: Voice, captions: boolean) => {
+    onNew();
+    await open(voice.fileId, "sound");
+    const made = speakAt(project, voice, stage.now(), captions && project.layers.length - onTop(project) + voice.captions.length <= MOST.captions);
+    edit((now) => { const { sounds, layers } = made.project; return { ...now, sounds: [...now.sounds, ...sounds.filter((one) => one.id === made.id)], layers: [...now.layers, ...layers.filter((one) => isCaption(one) && one.said === made.id)] }; });
+    choose(made.id);
+    setScript((now) => ({ ...now, text: "", written: "" }));
+    setTray(null);
+    const over = stage.now() + voice.seconds - long;
+    if (project.scenes.length && over > 0.3) setProblem(`Her words go on ${over.toFixed(1)} s after the pictures end. Add a scene, or make one longer.`);
   };
   // Its sound becomes a block of its own, to move, trim and fade. A changed speed would not follow, nor what only WebM holds.
   const own = scene && files.find((one) => one.id === scene.file);
@@ -219,7 +224,7 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
   const once = useRef({ of: "", key: "" });
   const save = async (output: Output) => {
     if (output !== "jpg" && long > LONGEST[output] + 0.05) { setProblem(output === "gif" ? "A GIF can be at most 30 seconds. Cut it shorter first." : `This can be at most ${clock(LONGEST[output])} long. Cut it shorter first.`); return; }
-    const pictures = (less: number) => new Map<string, Drawn>(project.layers.map((one) => {
+    const pictures = (less: number) => new Map<string, Drawn>(project.layers.filter((one) => !isCaption(one)).map((one) => {
       const letters = Math.max(12, one.size * frame[0] * less);
       const canvas = one.kind === "words" ? drawWords(one, letters, fontOf()) : null;
       const width = canvas ? widthOf(one, canvas, letters) : one.size;
@@ -230,7 +235,7 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
     let asked = request(project, output, stage.now(), pictures(1));
     for (let less = 0.7; less > 0.2 && JSON.stringify(asked).length > MOST_SENT; less *= 0.7) asked = request(project, output, stage.now(), pictures(less));
     const named = file?.name ?? project.scenes[0]?.name ?? project.sounds[0]?.name ?? "Video";
-    const args = { ...asked, space, saveAs: editedName(named, output) };
+    const args = { ...asked, space, saveAs: editedName(named, output, [...files.map((one) => one.name), ...exportsOf(space).filter((one) => !one.problem).map((one) => one.name)]) };
     const of = JSON.stringify(args);
     if (once.current.of !== of) once.current = { of, key: crypto.randomUUID() };
     stage.pause();
@@ -244,6 +249,8 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
       const { result } = await apps.run("video", "edit_video", args, { key: once.current.key });
       const made = result as { fileId: string; saved: string; size?: number; took?: Took };
       keepExport(space, { ...kept, file: made.fileId, name: made.saved, bytes: made.size, total: watch.read(), took: made.took });
+      // A still is only a picture of it: the video itself is not made yet.
+      if (output !== "jpg") draftSaved(space, file?.id, project);
       onSaved({ id: made.fileId, name: made.saved });
     } catch (failure) {
       keepExport(space, { ...kept, total: watch.read(), problem: errorText(failure) });
@@ -273,6 +280,7 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
       { label: "Text", icon: Type, off: !project.scenes.length, run: addWords },
       { label: "Picture", icon: ImagePlus, off: !project.scenes.length, on: tray === "pictures", run: () => setTray(tray === "pictures" ? null : "pictures") },
       { label: "Audio", icon: Music, on: tray === "audio", run: () => setTray(tray === "audio" ? null : "audio") },
+      { label: "Voice", icon: Mic, on: tray === "voice", run: () => setTray(tray === "voice" ? null : "voice") },
       { ...opens("size", "Size", Proportions), off: !project.scenes.length },
       { ...opens("ends", "Fade", CircleDashed), off: !project.scenes.length },
     ];
@@ -321,7 +329,7 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
 
   const ready = long > 0 && !opening && !saving;
   return <section aria-label={file ? `Edit ${file.name}` : "New video"} className="@container relative flex min-h-0 flex-1 flex-col" onKeyDown={onKey}>
-    <AppBar slot={bar} crumbs={[{ label: file ? "Edit" : "New video" }]} menu={[{ label: "Start over", icon: ListRestart, onSelect: restart }, { label: "Export log", icon: Timer, onSelect: () => setLog(true) }]}>
+    <AppBar slot={bar} crumbs={[{ label: file ? "Edit" : "New video" }]} menu={[...(last ? [{ label: file ? "Continue last edit" : "Continue last video", icon: Again, onSelect: goOn }] : []), { label: "Start over", icon: ListRestart, onSelect: restart }, { label: "Export log", icon: Timer, onSelect: () => setLog(true) }]}>
       <Button type="button" size="xs" variant="ghost" disabled={!!saving} onClick={onClose}>Close</Button>
       {project.scenes.length ? <DropdownMenu>
         <DropdownMenuTrigger render={<Button type="button" size="xs" variant="accent" disabled={!ready} />}>{saving ? "Saving…" : "Save"}<ChevronDown aria-hidden="true" /></DropdownMenuTrigger>
@@ -333,8 +341,9 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
     <svg aria-hidden="true" className="absolute size-0">{Object.entries(LOOKS).map(([name, m]) => <filter key={name} id={`look-${name}`} colorInterpolationFilters="sRGB"><feColorMatrix values={`${m.slice(0, 3).join(" ")} 0 0 ${m.slice(3, 6).join(" ")} 0 0 ${m.slice(6).join(" ")} 0 0 0 0 0 1 0`} /></filter>)}</svg>
 
     <div className="relative flex min-h-0 flex-1">
-      {tray ? <Tray kind={tray} files={files} onAdd={(from) => void add(from, tray === "pictures" ? { lane: "layers" } : {})} onDrag={setDragged} onUpload={(list) => upload(list)} onListen={stage.pause} onClose={() => setTray(null)} /> : null}
-      <Screen stage={stage} project={project} frame={frame} chosen={chosen} assets={assets} empty={!project.scenes.length} onChoose={(id) => choose(id, project.layers.find((one) => one.id === id)?.kind === "words" ? "words" : null)} onPut={onPut} onRemove={remove} />
+      {tray === "voice" ? <VoicePanel space={space} script={script} onScript={setScript} full={project.sounds.length >= MOST.sounds} onSpoken={speak} onListen={stage.pause} onClose={() => setTray(null)} />
+        : tray ? <Tray kind={tray} files={files} onAdd={(from) => void add(from, tray === "pictures" ? { lane: "layers" } : {})} onDrag={setDragged} onUpload={(list) => upload(list)} onListen={stage.pause} onVoice={() => setTray("voice")} onClose={() => setTray(null)} /> : null}
+      <Screen stage={stage} project={project} frame={frame} chosen={chosen} assets={assets} empty={!project.scenes.length} onContinue={!file && last && !project.sounds.length ? goOn : undefined} onChoose={(id) => choose(id, project.layers.find((one) => one.id === id)?.kind === "words" ? "words" : null)} onPut={onPut} onRemove={remove} />
     </div>
 
     {/* One row, and its height is kept: opening a tool moves nothing. */}
@@ -368,10 +377,10 @@ export function MediaEditor({ space, file, files, bar, onUpload, onSaved, onClos
   </section>;
 }
 
-type ScreenProps = { stage: Stage; project: Project; frame: [number, number]; chosen: string | null; assets: Record<string, { url: string }>; empty: boolean; onChoose: (id: string | null) => void; onPut: (id: string, part: Partial<Layer>, tag?: string) => void; onRemove: (id: string) => void };
+type ScreenProps = { stage: Stage; project: Project; frame: [number, number]; chosen: string | null; assets: Record<string, { url: string }>; empty: boolean; /** Goes on with the video saved last. */ onContinue?: () => void; onChoose: (id: string | null) => void; onPut: (id: string, part: Partial<Layer>, tag?: string) => void; onRemove: (id: string) => void };
 
 /** The picture, as it will come out, with what lies on top to drag. */
-function Screen({ stage, project, frame, chosen, assets, empty, onChoose, onPut, onRemove }: ScreenProps) {
+function Screen({ stage, project, frame, chosen, assets, empty, onContinue, onChoose, onPut, onRemove }: ScreenProps) {
   const now = useNow(stage);
   const box = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLCanvasElement>(null);
@@ -395,7 +404,7 @@ function Screen({ stage, project, frame, chosen, assets, empty, onChoose, onPut,
         </div>
         <div ref={curtain} aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 bg-black opacity-0" />
       </div>
-      {empty ? <p className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">{project.sounds.length ? <><AudioLines className="size-10" strokeWidth={1.25} aria-hidden="true" />{project.sounds[0].name}</> : "Add a video, a picture or a sound to begin."}</p> : null}
+      {empty ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">{project.sounds.length ? <><AudioLines className="size-10" strokeWidth={1.25} aria-hidden="true" />{project.sounds[0].name}</> : <>Add a video, a picture or a sound to begin.{onContinue ? <Button type="button" size="sm" variant="outline" onClick={onContinue}><Again aria-hidden="true" />Continue last video</Button> : null}</>}</div> : null}
     </div>
   </div>;
 }

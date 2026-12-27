@@ -21,17 +21,21 @@ export type Scene = {
 /** Words or a picture on top, from one moment to another. `x` and `y` are its middle against the frame; `size` is the
  * height of the letters, or the picture's width, against the frame's width. */
 export type Layer = { id: string; x: number; y: number; size: number; from: number; to: number } & (
-  | { kind: "words"; text: string; colour: string; boxed: boolean }
+  | { kind: "words"; text: string; colour: string; boxed: boolean; /** The voice that says it: a caption. */ said?: string }
   | { kind: "picture"; file: string; name: string; ratio: number }
 );
 /** A piece of a sound, placed at a moment. */
-export type Sound = { id: string; file: string; name: string; length: number; at: number; start: number; end: number; volume: number; fadeIn: number; fadeOut: number };
+export type Sound = { id: string; file: string; name: string; length: number; at: number; start: number; end: number; volume: number; fadeIn: number; fadeOut: number; /** Someone speaking: the other sounds go quieter under it. */ voice?: boolean };
 
 export type Project = { scenes: Scene[]; layers: Layer[]; sounds: Sound[]; size: Size; fit: Fit; fadeIn: number; fadeOut: number };
 export const EMPTY: Project = { scenes: [], layers: [], sounds: [], size: "original", fit: "blur", fadeIn: 0, fadeOut: 0 };
 
 /** The core's limits (`crates/video`). */
-export const MOST = { scenes: 20, layers: 12, sounds: 8 } as const;
+export const MOST = { scenes: 20, layers: 12, sounds: 8, captions: 200 } as const;
+/** A line of what a voice says. The core draws these itself, so there may be many. */
+export const isCaption = (one: Layer): one is Layer & { kind: "words"; said: string } => one.kind === "words" && !!one.said;
+/** What counts against `MOST.layers`. */
+export const onTop = ({ layers }: Pick<Project, "layers">) => layers.filter((one) => !isCaption(one)).length;
 export const LONGEST_PICTURE = 30;
 export const SHORTEST_PICTURE = 0.5;
 
@@ -83,14 +87,28 @@ export function frameOf({ size, scenes }: Pick<Project, "size" | "scenes">): [nu
 export const newId = () => crypto.randomUUID();
 const swap = <T extends { id: string }>(list: readonly T[], id: string, make: (one: T) => T[]) => list.flatMap((one) => (one.id === id ? make(one) : [one]));
 
-/** Changes one scene, layer or sound. */
+/** What every caption of a voice shares: changing one changes them all. */
+const SHARED = ["x", "y", "size", "colour", "boxed"] as const;
+
+/** Changes one scene, layer or sound. The captions of a voice move with it. */
 export function put(project: Project, id: string, part: Partial<Scene> | Partial<Layer> | Partial<Sound>): Project {
   const with_ = <T extends { id: string }>(list: T[]) => (list.some((one) => one.id === id) ? swap(list, id, (one) => [{ ...one, ...part } as T]) : list);
-  return { ...project, scenes: with_(project.scenes), layers: with_(project.layers), sounds: with_(project.sounds) };
+  const next = { ...project, scenes: with_(project.scenes), layers: with_(project.layers), sounds: with_(project.sounds) };
+  const [was, is] = [project, next].map(({ sounds }) => sounds.find((one) => one.id === id));
+  const by = was && is ? is.at - is.start - (was.at - was.start) : 0;
+  if (Math.abs(by) > 1e-6) next.layers = next.layers.map((one) => (isCaption(one) && one.said === id ? { ...one, from: one.from + by, to: one.to + by } : one));
+  const line = project.layers.find((one) => one.id === id);
+  if (line && isCaption(line)) {
+    const look = Object.fromEntries(Object.entries(part).filter(([name]) => (SHARED as readonly string[]).includes(name)));
+    if (Object.keys(look).length) next.layers = next.layers.map((one) => (isCaption(one) && one.said === line.said ? { ...one, ...look } : one));
+  }
+  return next;
 }
 export function drop(project: Project, id: string): Project {
   const without = <T extends { id: string }>(list: T[]) => list.filter((one) => one.id !== id);
-  return { ...project, scenes: without(project.scenes), layers: without(project.layers), sounds: without(project.sounds) };
+  // A voice takes its captions along.
+  const layers = without(project.layers).filter((one) => !isCaption(one) || one.said !== id);
+  return { ...project, scenes: without(project.scenes), layers, sounds: without(project.sounds) };
 }
 
 /** Cuts in two at a moment: the chosen thing if the moment is in it, else the scene there. Null when there is nothing to
@@ -102,11 +120,13 @@ export function split(project: Project, at: number, id?: string | null): { proje
   if (sound) {
     if (!inside(sound.at, sound.at + sound.end - sound.start) || project.sounds.length >= MOST.sounds) return null;
     const cut = sound.start + at - sound.at;
-    return { id: fresh, project: { ...project, sounds: swap(project.sounds, sound.id, (one) => [{ ...one, end: cut, fadeOut: 0 }, { ...one, id: fresh, at, start: cut, fadeIn: 0 }]) } };
+    // What is said after the cut belongs to the second piece.
+    const layers = project.layers.map((one) => (isCaption(one) && one.said === sound.id && one.from >= at - 0.05 ? { ...one, said: fresh } : one));
+    return { id: fresh, project: { ...project, layers, sounds: swap(project.sounds, sound.id, (one) => [{ ...one, end: cut, fadeOut: 0 }, { ...one, id: fresh, at, start: cut, fadeIn: 0 }]) } };
   }
   const layer = project.layers.find((one) => one.id === id);
   if (layer) {
-    if (!inside(layer.from, layer.to) || project.layers.length >= MOST.layers) return null;
+    if (!inside(layer.from, layer.to) || (isCaption(layer) ? project.layers.length - onTop(project) >= MOST.captions : onTop(project) >= MOST.layers)) return null;
     return { id: fresh, project: { ...project, layers: swap(project.layers, layer.id, (one) => [{ ...one, to: at }, { ...one, id: fresh, from: at }]) } };
   }
   const placed = place(project.scenes).findLast((one) => at > one.at && at < one.at + one.lasts);
@@ -166,19 +186,25 @@ export function request(project: Project, output: Output, at: number, drawn: Rea
     if (project.fadeIn) steps.push({ op: "fade", direction: "in", start: 0, duration: round(Math.min(project.fadeIn, long)) });
     if (project.fadeOut) steps.push({ op: "fade", direction: "out", start: round(Math.max(0, long - project.fadeOut)), duration: round(Math.min(project.fadeOut, long)) });
   }
-  const layers = output === "mp3" ? [] : project.layers.filter((one) => (now ? one.from <= at && at < one.to : one.from < long)).flatMap((one) => {
+  const seen = output === "mp3" ? [] : project.layers.filter((one) => (now ? one.from <= at && at < one.to : one.from < long && one.to > 0));
+  const captions = seen.filter(isCaption).filter((one) => one.text.trim()).map((one) => ({
+    text: one.text, x: round(one.x), y: round(one.y), size: round(one.size), colour: one.colour, ...(one.boxed ? { boxed: true } : {}),
+    ...(now ? { start: 0, end: 1 } : { start: round(Math.max(0, one.from)), end: round(Math.min(one.to, long)) }),
+  }));
+  const layers = seen.filter((one) => !isCaption(one)).flatMap((one) => {
     const made = drawn.get(one.id);
     return made ? [{ ...made, x: round(made.x), y: round(made.y), width: round(made.width), ...(now ? {} : { start: round(one.from), end: round(Math.min(one.to, long)) }) }] : [];
   });
   const sounds = output === "mp3" || output === "mp4" ? project.sounds.filter((one) => one.at < long).map((one) => {
     // What sticks out past the last scene is not heard, so its fade out is brought forward.
     const end = Math.min(one.end, one.start + long - one.at);
-    return { file: one.file, at: round(one.at), start: round(one.start), end: round(end), ...(one.volume !== 1 ? { volume: round(one.volume) } : {}), ...(one.fadeIn ? { fadeIn: one.fadeIn } : {}), ...(one.fadeOut ? { fadeOut: one.fadeOut } : {}) };
+    return { file: one.file, at: round(one.at), start: round(one.start), end: round(end), ...(one.volume !== 1 ? { volume: round(one.volume) } : {}), ...(one.fadeIn ? { fadeIn: one.fadeIn } : {}), ...(one.fadeOut ? { fadeOut: one.fadeOut } : {}), ...(one.voice ? { voice: true } : {}) };
   }) : [];
   return {
     output, steps,
     ...(now ? { clips: [clip(now, 0, Math.min(now.scene.start + (at - now.at) * now.scene.speed, Math.max(0, now.scene.end - 0.1)))] } : placed.length ? { clips: placed.map((one, i) => clip(one, i)) } : {}),
     ...(layers.length ? { layers } : {}),
+    ...(captions.length ? { captions } : {}),
     ...(sounds.length ? { sounds } : {}),
   };
 }

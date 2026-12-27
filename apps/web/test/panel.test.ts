@@ -78,26 +78,46 @@ describe("Orbit", () => {
     expect(store.getState()).toMatchObject({ artifact: null, unseen: false, tabs: [] });
   });
 
-  test("each session keeps its own apps, and a new one keeps the open apps but not what was looked at", () => {
+  test("each session keeps its own apps, and a new one starts clean", () => {
     const store = createPanelStore(() => undefined, () => undefined);
     store.getState().launch("paint");
     // The first message makes the session: what is open stays.
     store.getState().adopt("one");
     expect(store.getState()).toMatchObject({ session: "one", tabs: ["paint"] });
     store.getState().enter(null);
-    expect(store.getState()).toMatchObject({ session: null, tabs: ["paint"], active: "paint" });
+    expect(store.getState()).toMatchObject({ session: null, tabs: [], active: null });
     store.getState().showArtifact("a1");
     store.getState().enter("one");
     store.getState().enter(null);
-    expect(store.getState()).toMatchObject({ tabs: ["paint"], artifact: null });
+    expect(store.getState()).toMatchObject({ tabs: [], artifact: null });
     store.getState().showArtifact("a1");
     store.getState().adopt("two");
     store.getState().enter("one");
     expect(store.getState()).toMatchObject({ tabs: ["paint"], active: "paint", artifact: null, space: null, thread: null, item: null, note: null });
     store.getState().enter("two");
-    expect(store.getState()).toMatchObject({ tabs: ["paint", "artifacts"], artifact: "a1" });
+    expect(store.getState()).toMatchObject({ tabs: ["artifacts"], artifact: "a1" });
+    // A call goes on, out of the way.
+    store.getState().launch("gather");
+    store.getState().setCall("abc-defg-hij");
+    store.getState().enter(null);
+    expect(store.getState()).toMatchObject({ tabs: ["gather"], active: null });
     store.getState().reset();
     expect(store.getState()).toMatchObject({ session: null, kept: {}, tabs: [] });
+  });
+
+  test("pictures waiting in the message box stay with their session", () => {
+    const store = createPanelStore(() => undefined, () => undefined);
+    const picture = { id: "p1" } as Parameters<ReturnType<typeof store.getState>["attach"]>[0];
+    store.getState().init(true);
+    store.getState().adopt("one");
+    store.getState().attach(picture);
+    store.getState().showPicture({ space: "abc", id: "f1" });
+    store.getState().enter(null);
+    expect(store.getState()).toMatchObject({ attached: [], imageAsk: null, screen: null });
+    store.getState().enter("one");
+    expect(store.getState().attached).toEqual([picture]);
+    store.getState().enter("two");
+    expect(store.getState().attached).toEqual([]);
   });
 
   test("an action's show opens that conversation, and Tara writing leaves what is shown alone", () => {
@@ -154,8 +174,8 @@ describe("Orbit", () => {
     expect(saves).toEqual(["old"]);
     store.getState().adopt("new");
     await settle();
-    // The new session started with the apps that were open.
-    expect(server.get("new")).toEqual({ tabs: ["bag", "notes", "paint"], active: "notes", artifact: null, space: null, thread: null, item: null, note: null });
+    // The new session has only what was opened in it.
+    expect(server.get("new")).toEqual({ tabs: ["notes"], active: "notes", artifact: null, space: null, thread: null, item: null, note: null });
   });
 
   test("only the tools that change artifacts refresh them", () => {

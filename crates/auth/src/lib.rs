@@ -130,6 +130,7 @@ pub const PAID_APPS: &[&str] = &[
     "argus",
     "interpreter",
     "ads",
+    "video",
 ];
 /// Apps no API key ever reaches.
 pub const KEYLESS_APPS: &[&str] = &["secrets", "distributor"];

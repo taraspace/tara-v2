@@ -17,7 +17,7 @@ mod routes;
 mod selfview;
 mod store;
 mod style;
-mod tool_catalog;
+pub mod tool_catalog;
 mod upstream;
 mod worker;
 
@@ -89,6 +89,19 @@ pub struct ToolGroup {
     pub hint: String,
 }
 
+/// The tools one job takes, loaded together in one step (`load_tools`).
+pub struct Kit {
+    pub name: &'static str,
+    /// What it is for, in a few words: the model picks by this.
+    pub about: &'static str,
+    /// The main tool first.
+    pub names: Vec<String>,
+    /// What people and models call this work, for finding its tools. In Burmese and Thai too.
+    pub words: &'static [&'static str],
+    /// Beginnings of words that surely mean this work: said by the person, the kit is there from the first step.
+    pub ready: &'static [&'static str],
+}
+
 /// Where tool calls go. `once` is the same for every try of the same call, so a tool can ignore a repeat.
 pub trait Tools: Send + Sync {
     fn list(&self) -> Vec<ToolSpec>;
@@ -101,6 +114,10 @@ pub trait Tools: Send + Sync {
     /// them; from then on they stay for the whole chat. Only with progressive loading.
     fn on_demand(&self) -> Option<ToolGroup> {
         None
+    }
+    /// The kits the catalog is sorted into. Only with progressive loading.
+    fn kits(&self) -> Vec<Kit> {
+        Vec::new()
     }
     fn call<'a>(&'a self, account: Uuid, name: &'a str, arguments: Value, once: &'a str) -> ToolFuture<'a>;
     /// What the model is told before a chat's messages: how to work with these tools.

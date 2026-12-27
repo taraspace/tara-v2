@@ -537,8 +537,13 @@ impl Spaces {
         if body.is_empty() || body.len() > MAX_FILE {
             return Err(bad("A file is between 1 byte and 20 MB"));
         }
-        let kind = media::kind(&name, body)?;
-        let body = Bytes::from(media::strip(kind, body)?);
+        // The owner keeps files of any kind (a zip, a program, a data set), but one that is not on the list is theirs alone:
+        // a Space open to others never hands it out.
+        let (kind, body) = match media::kind(&name, body) {
+            Ok(kind) => (kind, Bytes::from(media::strip(kind, body)?)),
+            Err(_) if who.owner => (media::OTHER, Bytes::copy_from_slice(body)),
+            Err(why) => return Err(why),
+        };
         let size = body.len() as i64;
         let id = Uuid::new_v4();
         let audience = if who.owner { "everyone" } else { space.uploads_seen_by.as_str() };
@@ -595,7 +600,11 @@ impl Spaces {
                 .await?;
             return Err(error);
         }
-        let state = if who.owner || !space.uploads_approval { "shown" } else { "waiting" };
+        let state = match kind {
+            media::OTHER => "hidden",
+            _ if who.owner || !space.uploads_approval => "shown",
+            _ => "waiting",
+        };
         sqlx::query("UPDATE core.space_file SET state = $2 WHERE id = $1")
             .bind(id)
             .bind(state)
@@ -622,6 +631,9 @@ pub(crate) async fn set_state(db: &PgPool, space: &Space, who: Standing, id: Uui
     let found = file(db, space, id).await?;
     if !found.visible_to(who, Some(space.owner)) {
         return Err(no_file());
+    }
+    if state == "shown" && found.content_type == media::OTHER {
+        return Err(bad("Only you can see a file of this kind"));
     }
     let mut tx = db.begin().await?;
     if found.state == "removed" {

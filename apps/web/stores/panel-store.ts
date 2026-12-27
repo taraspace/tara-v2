@@ -1,3 +1,4 @@
+import { hasUnsaved } from "@/lib/use-unsaved-warning";
 import type { ActionShow } from "@tara/sdk";
 import { create } from "zustand";
 
@@ -48,6 +49,9 @@ export type PanelState = OrbitView & {
   /** Where a hosted app is pointed when a URL names a path (`/inswarmgen/...`). Not part of a session's view. */
   hostedPath: string;
   setHostedPath: (app: AppId, path: string) => void;
+  /** The subagents of a reply, shown over the open app; `agent` null is their list. Never saved. */
+  watching: { chat: string; turn: string; agent: string | null } | null;
+  watch: (watching: PanelState["watching"]) => void;
   /** What is on the paint canvas, kept while the panel is shut. */
   painting: string | null;
   /** Goes up when artifacts, Spaces, messages, the calendar or reviews changed, so lists are read again. */
@@ -61,7 +65,7 @@ export type PanelState = OrbitView & {
   init: (wide: boolean) => void;
   /** Only a wide screen's choice is remembered: on a small one the panel covers the chat. */
   setOpen: (open: boolean, wide: boolean) => void;
-  /** Switches to a session's view; a new session starts empty. */
+  /** Switches to a session's view and waiting pictures; a new session starts empty. */
   enter: (session: string | null) => void;
   /** The new session got its id: what is open is now its. */
   adopt: (session: string | null) => void;
@@ -145,6 +149,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
     }
   };
 
+  /** Pictures put in a session's message box and not sent, while another session is shown (this visit only). */
+  const waiting = new Map<string, Picture[]>();
+
   return create<PanelState>()((set, get) => {
     const setAttached = (attached: Picture[]) => {
       set({ attached });
@@ -171,6 +178,8 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       painting: null,
       preview: null,
       setPreview: (preview) => set({ preview }),
+      watching: null,
+      watch: (watching) => set({ watching }),
       hostedPath: "",
       setHostedPath: (app, path) => {
         if (isHostedApp(app)) set({ hostedPath: path.replace(/^\/+/, "").slice(0, 300) });
@@ -212,11 +221,19 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         const state = get();
         if (state.stashed || state.session === session) return;
         const kept = state.session ? { ...state.kept, [state.session]: viewOf(state) } : state.kept;
-        // A new session keeps the apps that are open, as a new chat is not a new desktop, but not what was being looked
-        // at: that belongs to the conversation it came from.
-        // On a phone the open app would fill the screen, so a new chat starts Orbit on its home screen instead.
-        const fresh = session ? EMPTY_VIEW : { ...EMPTY_VIEW, tabs: state.tabs, active: typeof window === "undefined" || isWide() ? state.active : null };
-        set({ ...((session && kept[session]) || fresh), session, kept, unseen: false });
+        // A new session starts on a clean home screen: what was open belongs to the conversation it came from, and is
+        // there again on going back. Only what closing would lose stays, behind the home screen.
+        const fresh = session ? EMPTY_VIEW : { ...EMPTY_VIEW, tabs: state.tabs.filter((app) => hasUnsaved(app) || (app === "gather" && state.call)) };
+        set({
+          ...((session && kept[session]) || fresh), session, kept, unseen: false, watching: null,
+          ...(session ? {} : { imageAsk: null, secretAsk: null, preview: null, painting: null, screen: null, hostedPath: "" }),
+        });
+        // Pictures waiting in the message box stay with the message they were meant for.
+        // Before `init` there are none to move: the ones kept over a reload are read there.
+        if (state.ready) {
+          if (state.session) waiting.set(state.session, state.attached);
+          setAttached((session && waiting.get(session)) || []);
+        }
       },
       adopt: (session) => {
         if (!get().stashed) set({ session });
@@ -224,12 +241,13 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       restore: (view) => set(viewOf(view)),
       launch: (app) => set((state) => ({
         active: app,
+        watching: null,
         tabs: state.tabs.includes(app) ? state.tabs : [...state.tabs, app],
         unseen: app === "artifacts" ? false : state.unseen,
         // Opening a hosted app from the launcher starts at its root; a URL that names a path sets it right after.
         hostedPath: isHostedApp(app) && state.active !== app ? "" : state.hostedPath,
       })),
-      home: () => set({ active: null }),
+      home: () => set({ active: null, watching: null }),
       closeTab: (app) => {
         const tabs = get().tabs.filter((other) => other !== app);
         set({ tabs, active: get().active === app ? (tabs.at(-1) ?? null) : get().active });
@@ -350,7 +368,8 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       },
       reset: () => {
         setAttached([]);
-        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, painting: null, hostedPath: "", unseen: false });
+        waiting.clear();
+        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, watching: null, painting: null, hostedPath: "", unseen: false });
       },
       browse: () => {
         set((state) => ({ open: true, active: null, homeTick: state.homeTick + 1 }));

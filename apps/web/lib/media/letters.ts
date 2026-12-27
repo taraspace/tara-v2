@@ -9,13 +9,21 @@ const dark = (colour: string) => {
   return r * 0.299 + g * 0.587 + b * 0.114 < 140;
 };
 
-/** Draws the words with letters `size` pixels high, as small a picture as holds them. */
-export function drawWords({ text, colour, boxed }: Words, size: number, font: string): HTMLCanvasElement {
+/** Draws the words with letters `size` pixels high, as small a picture as holds them. Wider than `most` pixels, they go on
+ * in the next line, as the core does with captions. */
+export function drawWords({ text, colour, boxed }: Words, size: number, font: string, most = Infinity): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   const pen = canvas.getContext("2d")!;
   const face = `700 ${size}px ${font}`;
-  const lines = (text.trim() || " ").split("\n");
   pen.font = face;
+  const lines = (text.trim() || " ").split("\n").flatMap((line) => {
+    const made = [""];
+    for (const word of line.split(/(?<=\s)/)) {
+      if (made.at(-1) && pen.measureText(made.at(-1) + word.trimEnd()).width > most) made.push("");
+      made[made.length - 1] += word;
+    }
+    return made.map((one) => one.trimEnd());
+  });
   const [side, over] = [size * (boxed ? 0.5 : 0.25), size * (boxed ? 0.28 : 0.2)];
   const widest = Math.max(...lines.map((line) => pen.measureText(line).width), size * 0.5);
   canvas.width = Math.ceil(widest + side * 2);

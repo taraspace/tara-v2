@@ -649,6 +649,7 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "create_space" => ("spaces", result["space"]["slug"].as_str()),
         "update_space" | "set_space_access" => ("spaces", result["slug"].as_str()),
         "write_space_page" => ("spaces", arguments["space"].as_str()),
+        "copy_space_file" => ("spaces", result["spaceSlug"].as_str()),
         // A file kept from a machine: its Space opens, where pictures show.
         "save_sandbox_file" | "finish_picture" | "edit_video_file" => ("spaces", result["spaceSlug"].as_str()),
         "send_message" | "reply_message" => ("messages", result["threadId"].as_str()),
@@ -760,6 +761,8 @@ pub(crate) struct Apps {
 /// What does the work of each app.
 #[derive(Clone)]
 pub struct Services {
+    /// Models, for the actions here that ask one on the person's credit.
+    pub gateway: Arc<tara_gateway::Gateway>,
     pub spaces: Spaces,
     pub servers: Servers,
     pub deployments: tara_deployments::Deployments,
@@ -987,7 +990,7 @@ impl Apps {
             Kind::Projects => services.projects.run(user, tool, arguments, once).await,
             Kind::Code => services.code.run(user, tool, arguments, once).await,
             Kind::Secrets => services.secrets.run(user, tool, arguments).await,
-            Kind::Video => crate::video_app::run(&services.spaces, user, tool, arguments, once).await,
+            Kind::Video => crate::video_app::run(&services.gateway, &services.spaces, user, tool, arguments, once).await,
             Kind::Factory => services.factory.run(user, tool, arguments, once).await,
             Kind::Distributor => services.distributors.run(user, tool, arguments, once).await,
             Kind::Platform => services.platform.run(headers, tool, arguments, once).await,

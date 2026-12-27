@@ -98,6 +98,8 @@ function tintFor(doc: HTMLCanvasElement) {
   context(canvas).scale(canvas.width / doc.width, canvas.height / doc.height);
   return canvas;
 }
+/** Pictures that are only a saved design's own background. */
+const grounds = new WeakSet<HTMLCanvasElement>();
 const NONE: { shapes: Shape[]; pics: Pic[] } = { shapes: [], pics: [] };
 /** Upscale takes about one megapixel: a larger picture is made to fit first. */
 const fitted = (canvas: HTMLCanvasElement) => {
@@ -198,6 +200,8 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [edits, setEdits] = useState(0);
+  /** Goes up when the picture is to be added to the person's brand: the panel opens its form. */
+  const [brandAsked, setBrandAsked] = useState(0);
   const [shapes, setShapes] = useState<Shape[]>([]);
   const [pics, setPics] = useState<Pic[]>([]);
   const sentLayers = useRef<{ shapes: Shape[]; pics: Pic[]; pending: string } | null>(null);
@@ -217,8 +221,8 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
     : "";
   // "Saved" holds only while the layers are the ones that were saved; a change to the picture itself clears it in `commit` and `travel`.
   const saved = savedAs && savedAs.shapes === shapes && savedAs.pics === pics && savedAs.pending === pending ? savedAs.kept : null;
-  // Shapes in a live design are already kept there.
-  const unsaved = !saved && (edits > 0 || pics.length > 0 || (shapes.length > 0 && !liveName) || pending !== "");
+  // A live design is already kept: its shapes, and the background it came with. Painting on that makes another picture.
+  const unsaved = !saved && ((edits > 0 && !(liveName && grounds.has(doc))) || pics.length > 0 || (shapes.length > 0 && !liveName) || pending !== "");
   useUnsavedWarning(unsaved, "images");
   useEffect(() => { onUnsaved(unsaved); }, [unsaved, onUnsaved]);
   const [asking, setAsking] = useState("");
@@ -743,6 +747,7 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
     if (opened.ground) c.drawImage(opened.ground, 0, 0, page.width, page.height);
     else { c.fillStyle = opened.background; c.fillRect(0, 0, page.width, page.height); }
     blank.current = page;
+    grounds.add(page);
     ground.current = opened.background;
     return page;
   };
@@ -938,6 +943,10 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
     saving.current = job.catch(() => undefined);
     return job;
   }, []);
+  // Closed before the last change was written: it is written now.
+  useEffect(() => () => {
+    if (openedName.current && dirty.current) flush(openedName.current).catch(() => undefined);
+  }, [flush]);
   useEffect(() => {
     if (!opening) return;
     // The design is already open here: its own stream brings Tara's drawing in. Otherwise open it without asking.
@@ -1734,7 +1743,7 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
               </ul>
             ) : pics.length ? null : note("Shapes, text and pictures you or Tara add show here, top first.")}
             <Button type="button" variant="outline" className="h-10 w-fit" disabled={!shapes.length && !pics.length} onClick={() => mergeShapes()}>Merge into picture</Button>
-            <div className="mt-2 border-t pt-3"><AssetsPanel onUse={addPicture} /></div>
+            <div className="mt-2 border-t pt-3"><AssetsPanel onUse={addPicture} onTake={() => keepBlob(finished())} asked={brandAsked} /></div>
           </div>
   );
   const stylePanel = (sel: Shape | undefined) => <>
@@ -1979,6 +1988,7 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
             <DropdownMenuItem className="min-h-10" onClick={() => void download("svg")}>SVG, sharp at any size ($0.005)</DropdownMenuItem>
             <DropdownMenuItem className="min-h-10" onClick={() => void download("vector")}>PDF, sharp at any size ($0.005)</DropdownMenuItem>
           </> : null}
+          <DropdownMenuItem className="min-h-10" onClick={() => { choose("move"); setTab("layers"); setBrandAsked((n) => n + 1); }}>Add to your brand…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
   </>;

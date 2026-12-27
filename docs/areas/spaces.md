@@ -6,7 +6,7 @@ needs a signed-in session, and API keys are refused. A new Space is private, upl
 them on, and Tara asks before opening a door or inviting. Files go to a private R2 bucket (`SPACES_R2_*`) and are
 only ever served by the core. The client is `createTaraSpaces` in `packages/sdk`; the web screen is an Orbit app
 (`apps/web/components/panel/spaces-app.tsx`). Deleting files is for good
-(`Spaces::erase`: up to 100 a request, all theirs or none). A new file type needs its bytes checked in `media.rs` and
+(`Spaces::erase`: up to 100 a request, all theirs or none). **Any other kind of file** (a zip, a program, a data set) is kept for the Space's owner alone: served only as a download (`media::OTHER`), always `hidden`, never shown to a visitor, and refused from a guest. `copy_space_file` (Tara) copies, moves or renames between the person's own Spaces; into one that is not private only when told it is shared. A new file type with a preview needs its bytes checked in `media.rs` and
 the same in `sniff` (`apps/web/lib/spaces/client.ts`). Sound and video stream by parts (`Range` in `content`,
 `routes.rs`), at most 2 MB an answer (`PART`), read from storage at once: a paused player used to leave a half-read download
 open there, and two of them held up every other file. The player is `components/media/player.tsx` (sound shapes, next and
