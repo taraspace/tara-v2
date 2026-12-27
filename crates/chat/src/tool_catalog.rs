@@ -933,6 +933,7 @@ mod tests {
             names: names.iter().map(|name| (*name).to_owned()).collect(),
             words,
             ready,
+            guide: "",
         };
         vec![
             kit("mail", &["email_send", "email_list"], &["letter", "อีเมล"], &["email"]),

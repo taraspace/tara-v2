@@ -8,7 +8,7 @@ import { isOpen } from "@tara/sdk";
 import { GoogleButton } from "@/components/account/google-button";
 import { PromptInput, PromptInputActions, PromptInputSubmit, PromptInputTextarea } from "@tara/ui/chat/prompt-input";
 import { AttachMenu } from "@/components/chat/attach-menu";
-import { sendUpload, withUploads, wantsUpload, type Upload } from "@/lib/chat/attachments";
+import { sendUpload, tableStart, withUploads, wantsUpload, type Upload } from "@/lib/chat/attachments";
 import { isPicture, readTextFiles, withFiles, type TextFile } from "@/lib/chat/files";
 import { ChatHeaderActions, ExportConversation } from "@/components/chat/chat-header-actions";
 import { ContextPopover } from "@/components/chat/context-popover";
@@ -156,7 +156,7 @@ ${said.text}` : said.text));
   const addFiles = async (chosen: File[]) => {
     const pictures = chosen.filter(isPicture);
     const rest = chosen.filter((file) => !isPicture(file));
-    const uploading = await Promise.all(rest.map(wantsUpload));
+    const uploading = await Promise.all(rest.map((file) => wantsUpload(file, viewer.status === "user" && !inTeam)));
     const big = rest.filter((_, at) => uploading[at]);
     const others = rest.filter((_, at) => !uploading[at]);
     if (big.length && viewer.status !== "user") setPictureProblem("Sign in to attach this kind of file.");
@@ -165,7 +165,8 @@ ${said.text}` : said.text));
     else for (const file of big) {
       const id = crypto.randomUUID();
       setUploads((now) => [...now, { id, name: file.name, size: file.size, progress: 0, state: "sending" }]);
-      void sendUpload(file, (change) => setUploads((now) => now.map((u) => (u.id === id ? { ...u, ...change } : u))));
+      const update = (change: Partial<Upload>) => setUploads((now) => now.map((u) => (u.id === id ? { ...u, ...change } : u)));
+      void tableStart(file).then((start) => { update({ start }); return sendUpload(file, update); });
     }
     void Promise.all([
       pictures.length ? addPictureFiles(pictures) : Promise.resolve(null),

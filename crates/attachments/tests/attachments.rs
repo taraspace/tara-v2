@@ -74,5 +74,21 @@ async fn a_file_of_any_kind_is_sent_by_whoever_began_it_and_nobody_else() {
     assert_eq!(send(&app, Some(&owner), "PUT", &data, bytes).await.0, StatusCode::NO_CONTENT);
     assert_eq!(send(&app, Some(&stranger), "POST", &done, Vec::new()).await.0, StatusCode::NOT_FOUND);
     assert_eq!(send(&app, Some(&owner), "POST", &done, Vec::new()).await.0, StatusCode::OK);
+    // Its owner reads it back, whole or from the start; nobody else does.
+    assert_eq!(send(&app, None, "GET", &data, Vec::new()).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(send(&app, Some(&stranger), "GET", &data, Vec::new()).await.0, StatusCode::NOT_FOUND);
+    for (path, bytes) in [
+        (data.clone(), vec![0, 1, 2, 255]),
+        (format!("{data}?first=2"), vec![0, 1]),
+        (format!("{data}?first=99"), vec![0, 1, 2, 255]),
+    ] {
+        let request = Request::get(path)
+            .header(header::AUTHORIZATION, format!("Bearer {owner}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.headers()[header::CONTENT_DISPOSITION], "attachment");
+        assert_eq!(to_bytes(response.into_body(), 100).await.unwrap(), bytes);
+    }
     std::fs::remove_dir_all(folder).ok();
 }

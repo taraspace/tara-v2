@@ -32,18 +32,34 @@ const ON_ACCENT = "text-accent-foreground! prose-headings:text-inherit prose-str
 /** Notes the app adds for Tara (which code project an @ named) are hers to read, not the person's to see again. */
 const TARA_NOTE = /\n*\(@[^\n]* is the code project "[^\n]*" projectId [\w-]+: work in its files with the code file tools\)/g;
 
-/** The line that names an uploaded file for Tara (`withUploads`); a person sees the file, not the line. */
-const FILE_LINE = /^\[Attached file: ([^\[\]\n]*), \d+ bytes, id [\w-]{36}\]$/gm;
+/** The line that names an uploaded file for Tara (`withUploads`), and a table's first lines under it; a person sees the file, not the lines. */
+const FILE_LINE = /^\[Attached file: ([^\[\]\n]*), (\d+) bytes, id ([\w-]{36})\](?:\n\[First lines: [^\n]*\])?$/gm;
+/** A short text file whose words went into the message (`withFiles`): its name, then a fence marked with its ending. */
+const PASTED = /(?:^|\n\n)([^\n`]{1,120})\n(`{3,})([^\n`]*)\n([\s\S]*?)\n\2(?=\n\n|$)/g;
+
+/** A file that went with a message: kept by the core (`id`), or its words in the message itself (`text`). */
+export type SentFile = { name: string; id?: string; size?: number; text?: string };
 
 /** A sent message as its person sees it: their words, and the files that went with them. */
 export function sentParts(text: string) {
-  const files = [...text.matchAll(FILE_LINE)].map((line) => line[1]!);
-  return { files, words: text.replace(FILE_LINE, "").replace(TARA_NOTE, "").trim() };
+  const files: SentFile[] = [];
+  const words = text
+    .replace(PASTED, (whole, name: string, _fence, ending: string, body: string) => {
+      // Someone's own code block under a line of words stays as they wrote it.
+      if (name.includes(".") ? name.split(".").pop() !== ending : ending || /\s/.test(name)) return whole;
+      files.push({ name, text: body });
+      return "";
+    })
+    .replace(FILE_LINE, (_line, name: string, size: string, id: string) => {
+      files.push({ name, size: Number(size), id });
+      return "";
+    });
+  return { files, words: words.replace(TARA_NOTE, "").trim() };
 }
 
 export function Bubble({ role, text: raw, images, isStreaming, look }: { role: "user" | "assistant"; text: string; images?: string[]; isStreaming?: boolean; look: ThreadStyle }) {
   const size = TEXT_SIZE[look.textSize];
-  const { pictureSrc, openPicture } = useChatHost();
+  const { pictureSrc, openPicture, openFile } = useChatHost();
   const { files, words: text } = role === "user" ? sentParts(raw) : { files: [], words: raw };
   // No entrance animation on saved bubbles: it would replay for the whole history on every reload.
   // New sends appear through the optimistic update; streaming has its own caret.
@@ -56,7 +72,13 @@ export function Bubble({ role, text: raw, images, isStreaming, look }: { role: "
   if (!images?.length && !files.length) return words;
   return <div className="flex flex-col items-end gap-2">
     {files.length ? <ul className="flex flex-wrap justify-end gap-2" aria-label="Files">
-      {files.map((file, at) => <li key={at} className="flex max-w-64 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground"><FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 truncate" title={file}>{file}</span></li>)}
+      {files.map((file, at) => {
+        const chip = <><FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 truncate" title={file.name}>{file.name}</span></>;
+        const box = "flex max-w-64 items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs text-foreground";
+        return <li key={at} className="min-w-0">{openFile
+          ? <button type="button" aria-label={`Open ${file.name}`} onClick={() => openFile(file)} className={cn(box, "outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-10")}>{chip}</button>
+          : <span className={box}>{chip}</span>}</li>;
+      })}
     </ul> : null}
     {images?.length ? <ul className="flex flex-wrap justify-end gap-2" aria-label="Pictures">
       {images.map((image, at) => {

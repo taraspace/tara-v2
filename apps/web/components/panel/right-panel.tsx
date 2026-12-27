@@ -11,6 +11,7 @@ import { MoreMenu, OrbitMenu, type AppAction } from "@/components/panel/app-bar"
 import { FULL } from "@/components/panel/add-pictures";
 import { useEditorStore } from "@/stores/editor-store";
 import { AgentView } from "@/components/panel/agent-view";
+import { FileView } from "@/components/panel/file-view";
 import { MiniPlayer } from "@/components/media/mini-player";
 import { OrbitRail, OrbitTabs, PhoneBar } from "@/components/panel/orbit-dock";
 import { OrbitAppView, preloadApp, TeamAppView } from "@/components/panel/orbit-app-view";
@@ -62,7 +63,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
   const active = team ? teamActive : ownActive;
   const ownLaunch = usePanelStore((state) => state.launch);
   const teamLaunch = useTeamStore((state) => state.launch);
-  // Opening an app, or home, puts away the subagents shown over it. A team's apps are in another store.
+  // Opening an app, or home, puts away the subagents or file shown over it. A team's apps are in another store.
   const launch = team ? (app: AppId) => { usePanelStore.getState().watch(null); teamLaunch(app); } : ownLaunch;
   const ownHome = usePanelStore((state) => state.home);
   const teamHome = useTeamStore((state) => state.home);
@@ -83,6 +84,8 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
   const closeAll = team ? teamCloseAll : ownCloseAll;
   const setOpen = usePanelStore((state) => state.setOpen);
   const watching = usePanelStore((state) => !!state.watching);
+  const file = usePanelStore((state) => !!state.file);
+  const covered = watching || file;
   const panelOpen = usePanelStore((state) => state.open);
   const unseen = usePanelStore((state) => state.unseen) && !team;
   const guest = useWorkspaceStore((state) => state.viewer.status === "guest");
@@ -262,9 +265,10 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Over the open app, which stays as it was behind it. */}
         {watching ? <AgentView /> : null}
+        {file ? <FileView /> : null}
         {/* The shown app's header: its name, then its main buttons and menu. Orbit's own controls are in the rail, and
             on small screens at the end of the ⋯ menu. One row that wraps: views drop to a full row of their own. */}
-        <div data-orbit-header data-sheet-grip className={`@container relative flex min-h-12 shrink-0 flex-wrap items-center gap-1 px-1.5 py-0.5 ${watching ? "hidden!" : ""} ${prefs.railLayout === "tabs" && desktopClaims === 0 ? "lg:hidden" : ""}`}>
+        <div data-orbit-header data-sheet-grip className={`@container relative flex min-h-12 shrink-0 flex-wrap items-center gap-1 px-1.5 py-0.5 ${covered ? "hidden!" : ""} ${prefs.railLayout === "tabs" && desktopClaims === 0 ? "lg:hidden" : ""}`}>
           {/* Phones: only a title here. Going to the chat, to all apps and between open ones is in the bar at the bottom. */}
           {active ? (claims ? null : <span className="min-w-0 truncate px-2 text-sm font-medium lg:hidden">{label(active)}</span>) : <span className="flex h-10 items-center px-2 text-sm font-medium lg:hidden">{teamName ?? "Apps"}</span>}
           {active && prefs.railLayout !== "tabs" ? <span className="orbit-current hidden h-5 min-w-0 items-center leading-none lg:flex" aria-current="page">
@@ -274,7 +278,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
           <div ref={setBar} className="orbit-header-slot contents" />
           {claims ? null : <div className="ml-auto lg:hidden"><MoreMenu menu={[]} orbit={items} /></div>}
         </div>
-        <div className={watching ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
+        <div className={covered ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col"}>
           {active ? null : <div data-slot="orbit-home" className="relative flex min-h-0 flex-1 flex-col">
             <div className="relative flex min-h-0 flex-1 flex-col"><OrbitHome team={teamName} apps={team ? TEAM_APPS : undefined} guest={guest} unseen={unseen} tabs={tabs} onLaunch={launch} onText={sayAndShow} onClose={close} onCloseAll={closeEvery} /></div>
           </div>}

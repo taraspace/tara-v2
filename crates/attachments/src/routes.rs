@@ -2,9 +2,10 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Path, State},
-    http::HeaderMap,
-    routing::{get, post, put},
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
 };
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -22,7 +23,9 @@ pub fn router(attachments: Attachments) -> Router {
         .layer(DefaultBodyLimit::max(16 * 1024));
     // When the browser cannot reach the bucket (its CORS rule is missing, a strict network), or in development without one:
     // the file comes through here, passed on as it arrives.
-    let data = Router::new().route("/v1/attachments/{id}/data", put(data)).layer(DefaultBodyLimit::disable());
+    let data = Router::new()
+        .route("/v1/attachments/{id}/data", get(read).put(data))
+        .layer(DefaultBodyLimit::disable());
     small.merge(data).with_state(attachments)
 }
 
@@ -57,6 +60,30 @@ async fn done(State(this): State<Attachments>, headers: HeaderMap, Path(id): Pat
 async fn list(State(this): State<Attachments>, headers: HeaderMap) -> Result<Json<Value>> {
     let user = this.auth.session(&headers).await?;
     Ok(Json(json!({"attachments": this.list(user.id).await?})))
+}
+
+#[derive(Deserialize)]
+struct Part {
+    /// Only this many bytes, from the start.
+    first: Option<u64>,
+}
+
+/// The person's own file, to look at or download. Never shown as a page of ours: it is whatever they uploaded.
+async fn read(State(this): State<Attachments>, headers: HeaderMap, Path(id): Path<Uuid>, Query(part): Query<Part>) -> Result<Response> {
+    let user = this.auth.session(&headers).await?;
+    let found = this.find(user.id, id, true).await?;
+    let length = part.first.unwrap_or(u64::MAX).clamp(1, found.size as u64);
+    if length > rules::THROUGH_BYTES as u64 {
+        return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, "A file over 100 MB cannot be downloaded here".into()));
+    }
+    let body = this.storage.open(&key(user.id, id), Some((0, length - 1))).await?;
+    let about = [
+        (header::CONTENT_TYPE, "application/octet-stream"),
+        (header::CONTENT_DISPOSITION, "attachment"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CACHE_CONTROL, "private, no-store"),
+    ];
+    Ok((about, body).into_response())
 }
 
 async fn data(State(this): State<Attachments>, headers: HeaderMap, Path(id): Path<Uuid>, body: Body) -> Result<StatusCode> {

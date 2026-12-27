@@ -11,6 +11,7 @@ pub mod crowd_routes;
 pub mod deployment_routes;
 mod drafts;
 pub mod factory_routes;
+mod guides;
 pub mod image_routes;
 mod image_tools;
 mod kits;

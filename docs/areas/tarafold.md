@@ -1,12 +1,13 @@
 # Tarafold
 
-**How members use it: Tara runs it in their sandbox.** `TARAFOLD` in `services/core/src/chat_tools.rs` is added to
-Tara's brief when sandboxes are on. She starts a small E2B sandbox (asks first), downloads the pinned Linux release of
-`agkomyint/tarafold`, checks its SHA-256, runs it on the pasted or attached CSV, explains the equation and its grade,
-saves a Markdown summary to Spaces and stops the sandbox. Nothing runs on our server; the person pays for the sandbox
-seconds and the model. To move the version, change the version and the checksum together. Tried for real on 2026-12-23
-with `nexus-auto` and E2B on 60 pasted rows. Gaps: Spaces takes no HTML, so the interactive `report.html` is not kept;
-an attached file (`attach_to_sandbox`) has not been tried with it; the program is downloaded each time, not in the
+**How members use it: Tara runs it in their sandbox.** Its steps are in the sandbox kit's
+guide (`services/core/src/guides.rs`), told once that kit is in the chat. One `start_sandbox` call (asks first) does it all: it
+downloads the pinned Linux release of `agkomyint/tarafold`, checks its SHA-256, runs it on the pasted or attached CSV and stops
+the machine; she then explains the equation and its grade. Several files go in together: she stacks or joins them (CSV, Excel) in the same command. A summary is saved to Spaces only when asked. The word "tarafold"
+puts the kit in place. Nothing runs on our server; the person pays for the sandbox seconds and the model. To move the version,
+change the version and the checksum together. Tried for real on 2026-12-28
+with `nexus-auto` and E2B on 60 rows, pasted and as an attached CSV: 2 steps, about 20 seconds (it was 12 steps). Gaps: Spaces takes no HTML, so the interactive `report.html` is not kept;
+the program is downloaded each time, not in the
 template.
 
 **The older app, off in production.** Without `TARAFOLD_BIN` it is not listed at `/v1/apps`, its actions are a 404 and

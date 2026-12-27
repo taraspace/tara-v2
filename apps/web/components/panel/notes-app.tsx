@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, Copy, Download, FilePlus2, ImagePlus, MessageSquarePlus, Pencil, RefreshCw, Trash2 } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
+import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
@@ -182,6 +183,10 @@ function OneNote({ id, bar, onText, onBack, onMade }: { id: string; bar: HTMLEle
   });
   const dirty = draft !== null && (fresh ? !empty || draft.title.trim() !== "" : draft.title !== note?.title || draft.markdown !== note?.markdown);
   useUnsavedWarning(dirty, "notes");
+  const leave = async () => {
+    if (dirty && !await confirmAction({ title: "Leave without saving?", description: "What you changed in this note will be lost.", confirm: "Leave", destructive: true })) return;
+    onBack();
+  };
 
   const photo = useRef<HTMLInputElement>(null);
   const addPicture = (file: File) => void act(async () => {
@@ -199,23 +204,23 @@ function OneNote({ id, bar, onText, onBack, onMade }: { id: string; bar: HTMLEle
       event.target.value = "";
       if (file) addPicture(file);
     }} />
-    <AppBar slot={bar} menu={[
+    <AppBar slot={bar} crumbs={[{ label: "Notes", onSelect: () => void leave() }, { label: draft ? (fresh ? "New note" : "Editing") : note?.title ?? "Note" }]} menu={[
+      ...(draft ? [{ label: "Add to chat", icon: MessageSquarePlus, onSelect: () => onText(text.trim()), disabled: empty }] : []),
       { label: "Copy all", icon: Copy, onSelect: () => void act(() => navigator.clipboard.writeText(text)), disabled: empty },
       { label: "Download as Markdown", icon: Download, onSelect: () => download("note.md", new Blob([text], { type: "text/markdown" })), disabled: empty },
       ...(draft && !fresh ? [{ label: "Discard changes", icon: Trash2, onSelect: () => setDraft(null), disabled: !dirty }] : []),
       ...(note ? [{ label: note.archived ? "Bring back" : "Archive", icon: note.archived ? ArchiveRestore : Archive, onSelect: () => archive(!note.archived), separated: true }] : []),
     ]}>
-      <Button type="button" variant="outline" size="xs" aria-label="Add to chat" title="Add to chat" disabled={empty} onClick={() => onText(text.trim())}><MessageSquarePlus aria-hidden="true" /><span className="hidden @3xs:inline">Add to chat</span></Button>
+      {draft ? <>
+        <Button type="button" size="icon-xs" variant="ghost" className="pointer-coarse:size-10" aria-label="Add picture" title="Add a picture (1 MB max)" onClick={() => photo.current?.click()}><ImagePlus aria-hidden="true" /></Button>
+        <Button type="button" size="xs" variant="accent" className="pointer-coarse:h-10" disabled={busy || !dirty || draft.markdown.length > MAX_BODY} onClick={save}>Save</Button>
+      </> : note ? <>
+        <Button type="button" size="icon-xs" variant="ghost" className="pointer-coarse:size-10" aria-label="Add to chat" title="Add to chat" disabled={empty} onClick={() => onText(text.trim())}><MessageSquarePlus aria-hidden="true" /></Button>
+        <Button type="button" size="icon-xs" variant="ghost" className="pointer-coarse:size-10" aria-label="Edit" title="Edit" onClick={() => setDraft({ title: note.title, markdown: note.markdown })}><Pencil aria-hidden="true" /></Button>
+      </> : null}
     </AppBar>
-    <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-      <Button type="button" size="icon-xs" variant="ghost" aria-label="Back to notes" title={dirty ? "Save or discard your changes first" : "Back to notes"} disabled={dirty && !fresh} onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
-      {draft ? <Button type="button" size="icon-xs" variant="ghost" aria-label="Add picture" title="Add a picture (1 MB max)" onClick={() => photo.current?.click()}><ImagePlus aria-hidden="true" /></Button> : null}
-      {draft ? <Input aria-label="Title" placeholder="Title" maxLength={MAX_TITLE} value={draft.title} onChange={(change) => setDraft({ ...draft, title: change.target.value })} />
-        : <h3 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{note?.title}</h3>}
-      {draft ? <Button type="button" size="xs" variant="accent" disabled={busy || !dirty || draft.markdown.length > MAX_BODY} onClick={save}>Save</Button>
-        : note ? <Button type="button" size="xs" variant="outline" onClick={() => setDraft({ title: note.title, markdown: note.markdown })}><Pencil aria-hidden="true" />Edit</Button> : null}
-    </div>
     {problem || loadProblem ? <p role="alert" className="px-4 py-2 text-sm text-destructive">{problem ?? loadProblem}</p> : null}
+    {draft ? <input aria-label="Title" placeholder="Title" maxLength={MAX_TITLE} value={draft.title} onChange={(change) => setDraft({ ...draft, title: change.target.value })} className="w-full shrink-0 bg-transparent px-4 pt-4 text-lg font-semibold outline-none placeholder:text-muted-foreground" /> : null}
     {draft ? <textarea
       value={draft.markdown}
       maxLength={MAX_BODY}

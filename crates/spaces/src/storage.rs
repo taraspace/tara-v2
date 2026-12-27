@@ -148,7 +148,7 @@ impl Storage {
     }
 
     /// An object, or its bytes from the first to the last named, passed on as they arrive instead of held in memory.
-    pub(crate) async fn open(&self, key: &str, part: Option<(u64, u64)>) -> Result<Body> {
+    pub async fn open(&self, key: &str, part: Option<(u64, u64)>) -> Result<Body> {
         match self {
             Storage::Off => Err(off()),
             // Development only: just the part asked for is read.

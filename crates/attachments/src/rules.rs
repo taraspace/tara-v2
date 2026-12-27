@@ -6,7 +6,7 @@ pub const MAX_BYTES: i64 = 2 << 30;
 /// The most that may pass through the core, when the browser cannot reach the bucket itself.
 pub const THROUGH_BYTES: i64 = 100 << 20;
 /// Files a person starts in a day.
-pub const PER_DAY: i64 = 20;
+pub const PER_DAY: i64 = 100;
 /// Bytes held at once (files not yet expired).
 pub const HELD_BYTES: i64 = 10 << 30;
 /// A file is kept this long; the bucket should expire `attachments/` after the same time.
