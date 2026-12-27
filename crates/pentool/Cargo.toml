@@ -9,7 +9,7 @@ publish.workspace = true
 base64.workspace = true
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # These move together: usvg reads the scene, resvg paints it, svg2pdf (on pdf-writer) writes it.
-pdf-writer = "0.12"
+pdf-writer = "0.16"
 resvg = "0.45.1"
 # Only for how wide a syllable is (src/text.rs). The one usvg shapes with.
 rustybuzz = "0.20.1"
