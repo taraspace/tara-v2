@@ -24,6 +24,8 @@ never look asleep by mistake.
   tagging is built. The item is `thread:newest message`, so a newer message is brought again after Later.
 - **Tara:** open questions and approvals in personal chats, a Fellow's channel included; never a team's chat or a call on
   their computer. An approval is only pointed to: the yes is given in its chat, where the whole of it can be read.
+- **Fellows:** the newest update of each of their own Fellows, a failed run, and a Fellow that stopped itself; not while its
+  page is open. Facts come from `tara_fellows::unseen`; Later and the star work as for the rest, and opening the page clears it.
 - **It cannot answer.** A `Run` names one of the app's own actions, or the answer route of the chat; the web calls that.
 - The tables hold no words anyone wrote. Logs have the account and the source.
 - Pings: `{"kind":"ask"}` when a question opens or is answered (`crates/chat`), `{"kind":"buddy"}` after Later or a star.
@@ -52,5 +54,5 @@ app gives facts and draws nothing; it cannot call itself urgent, only say when t
 - Seven stars finish a drawing (`STARS_IN_A_DRAWING`, `lib/buddy.ts`); the album draws all of them as the buddy of today.
 - The choice of buddy is kept with the account and copied to the browser's appearance.
 
-**Gaps:** CLI, desktop and Android have no buddy; groups, ready replies, Fellows on a schedule and push are later steps;
+**Gaps:** CLI, desktop and Android have no buddy; groups, ready replies, updates of a team's Fellows, scheduled runs that ask, and push are later steps;
 files cannot go with an answer; saying no to a stranger gives no star; drafts are gone after a reload.

@@ -224,6 +224,10 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
         }
         crate::brainnote::after_reply(&chat, claimed.chat);
     }
+    // A run that failed is told too: the buddy brings it.
+    if finished && matches!(outcome, Outcome::Failed(_)) && claimed.parent.is_none() && claimed.team.is_none() && claimed.fellow_task_id.is_some() {
+        chat.realtime.ping([claimed.account], json!({"kind": "fellow"}));
+    }
     let Run { out, profile: timings, .. } = run;
     let pushes = out.finish().await;
     timings.mark("published", json!({}));

@@ -422,6 +422,70 @@ async fn a_file_address_is_only_good_for_its_viewer_and_while_they_may() {
 }
 
 #[tokio::test]
+async fn a_player_gets_the_part_it_asks_for_and_a_fresh_address_if_it_may() {
+    let Some(world) = world().await else { return };
+    let owner = sign_in(&world.db, true).await;
+    let stranger = sign_in(&world.db, true).await;
+    let slug = world.space(&owner).await;
+    let (status, file) = world.upload(Some(&owner), &slug, "a.mp3", b"ID3\x04456789").await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let url = file["url"].as_str().unwrap();
+    let tag = format!("\"{}\"", file["id"].as_str().unwrap());
+
+    let ask = async |path: &str, headers: &[(&str, &str)]| {
+        let request = headers
+            .iter()
+            .fold(Request::builder().uri(path), |request, (name, value)| request.header(*name, *value));
+        let response = world.app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        let (status, headers) = (response.status(), response.headers().clone());
+        (status, headers, to_bytes(response.into_body(), 100).await.unwrap().to_vec())
+    };
+    let (status, headers, body) = ask(url, &[]).await;
+    assert_eq!((status, body.as_slice()), (StatusCode::OK, &b"ID3\x04456789"[..]));
+    assert_eq!(
+        (&headers[header::ACCEPT_RANGES], &headers[header::ETAG]),
+        (&"bytes".parse().unwrap(), &tag.parse().unwrap())
+    );
+    for (range, bytes, said) in [
+        ("bytes=0-1", &b"ID"[..], "bytes 0-1/10"),
+        ("bytes=7-", b"789", "bytes 7-9/10"),
+        ("bytes=-2", b"89", "bytes 8-9/10"),
+    ] {
+        let (status, headers, body) = ask(url, &[("range", range)]).await;
+        assert_eq!((status, body.as_slice()), (StatusCode::PARTIAL_CONTENT, bytes), "{range}");
+        assert_eq!(headers[header::CONTENT_RANGE], said);
+        assert_eq!(headers[header::CONTENT_LENGTH], bytes.len().to_string());
+        assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
+        assert!(headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("sandbox"));
+    }
+    let (status, headers, body) = ask(url, &[("range", "bytes=10-")]).await;
+    assert_eq!((status, body.len()), (StatusCode::RANGE_NOT_SATISFIABLE, 0));
+    assert_eq!(headers[header::CONTENT_RANGE], "bytes */10");
+    // Part of another version would not fit what the player has.
+    assert_eq!(ask(url, &[("range", "bytes=0-1"), ("if-range", "\"other\"")]).await.0, StatusCode::OK);
+    assert_eq!(ask(url, &[("range", "bytes=0-1"), ("if-range", &tag)]).await.0, StatusCode::PARTIAL_CONTENT);
+
+    // Asking for a part gets nobody past the door, and a fresh address is only for who may see the file.
+    let bare = url.split_once('?').unwrap().0;
+    assert_eq!(ask(bare, &[("range", "bytes=0-1")]).await.0, StatusCode::NOT_FOUND);
+    let about = format!("{bare}/about");
+    for who in [None, Some(&stranger)] {
+        assert_eq!(world.get(who, &about).await, StatusCode::NOT_FOUND);
+    }
+    let (status, fresh) = world.call(Some(&owner), "GET", &about, None).await;
+    assert_eq!((status, &fresh["id"], &fresh["type"]), (StatusCode::OK, &file["id"], &json!("audio/mpeg")));
+    assert_eq!(
+        ask(fresh["url"].as_str().unwrap(), &[("range", "bytes=0-1")]).await.0,
+        StatusCode::PARTIAL_CONTENT
+    );
+    // A hidden file is the owner's alone, in a Space open to everyone too.
+    world.patch(&owner, &slug, json!({"door": "public"})).await;
+    assert_eq!(world.get(None, &about).await, StatusCode::OK);
+    world.call(Some(&owner), "PATCH", bare, Some(json!({"state": "hidden"}))).await;
+    assert_eq!(world.get(Some(&stranger), &about).await, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn taras_tools_work_on_the_persons_own_spaces_only() {
     let Some(world) = world().await else { return };
     let owner = sign_in(&world.db, true).await;

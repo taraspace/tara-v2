@@ -37,6 +37,7 @@ pub fn router(spaces: Spaces) -> Router {
         .route("/v1/spaces/{slug}/files", get(files).post(upload))
         .route("/v1/spaces/{slug}/files/delete", post(remove_many))
         .route("/v1/spaces/{slug}/files/{file}", get(content).patch(set_state).delete(remove))
+        .route("/v1/spaces/{slug}/files/{file}/about", get(about))
         .route("/v1/spaces/{slug}/files/{file}/report", post(report))
         // Uploads read their own body, with their own limit, only after the uploader is allowed.
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -251,6 +252,17 @@ async fn files(State(app): State<Spaces>, headers: HeaderMap, Path(slug): Path<S
     Ok(Json(json!({ "files": files, "more": more })))
 }
 
+/// One file as a list shows it, with a fresh address. For whoever may see the file, signed in or not.
+async fn about(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id)): Path<(String, Uuid)>, Query(query): Query<LinkQuery>) -> Result<Json<Value>> {
+    let person = app.anyone(&headers).await?;
+    let (space, who) = data::open(&app.db, &slug, person.viewer(query.key)).await?;
+    let file = data::file(&app.db, &space, id).await?;
+    if !file.visible_to(who, person.id) {
+        return Err(data::no_file());
+    }
+    Ok(Json(app.shown(&space, who, person.id, &file)))
+}
+
 #[derive(Deserialize)]
 struct UploadQuery {
     name: String,
@@ -285,6 +297,45 @@ struct ContentQuery {
     t: Option<String>,
 }
 
+/// What a `Range` header asks of a file: its first and last byte.
+#[derive(Debug, PartialEq)]
+enum Part {
+    /// No range, or one we do not read (several at once, other units): the whole file is a right answer to those.
+    Whole,
+    Bytes(u64, u64),
+    /// Past the end.
+    Outside,
+}
+
+/// The most a player is given in one answer, however much it asks for; it asks again for what follows. A video that is
+/// paused, or watched on a slow line, then never leaves a half-read download open at the storage behind us.
+const PART: u64 = 2 * 1024 * 1024;
+
+fn part(range: Option<&str>, size: u64) -> Part {
+    match asked(range, size) {
+        Part::Bytes(first, last) => Part::Bytes(first, last.min(first + PART - 1)),
+        other => other,
+    }
+}
+
+fn asked(range: Option<&str>, size: u64) -> Part {
+    let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit()).then(|| text.parse::<u64>().unwrap_or(u64::MAX));
+    let Some((first, last)) = range.and_then(|range| range.strip_prefix("bytes=")).and_then(|range| range.split_once('-')) else {
+        return Part::Whole;
+    };
+    match (first.is_empty(), last.is_empty(), digits(first), digits(last)) {
+        // The last so many bytes.
+        (true, false, _, Some(count)) if count > 0 && size > 0 => Part::Bytes(size.saturating_sub(count), size - 1),
+        (true, false, _, Some(_)) => Part::Outside,
+        (false, true, Some(first), _) if first < size => Part::Bytes(first, size - 1),
+        (false, false, Some(first), Some(last)) if last < first => Part::Whole,
+        (false, false, Some(first), Some(last)) if first < size => Part::Bytes(first, last.min(size - 1)),
+        (false, _, Some(_), Some(_)) => Part::Outside,
+        _ => Part::Whole,
+    }
+}
+
+/// A file, or the part of it a player asks for, so sound and video start and jump without all of it.
 async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id)): Path<(String, Uuid)>, Query(query): Query<ContentQuery>) -> Result<Response> {
     let (person, link) = match &query.t {
         Some(token) => {
@@ -304,14 +355,35 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
     if !file.visible_to(who, person.id) {
         return Err(data::no_file());
     }
-    let body = app.storage.get(&file.key(space.id)).await?;
-    Ok((
+    // The bytes behind an id never change, so the id says which version this is.
+    let tag = format!("\"{}\"", file.id);
+    let sent = |name| headers.get(name).and_then(|value| value.to_str().ok());
+    let size = u64::try_from(file.size).unwrap_or(0);
+    let wanted = match sent(header::IF_RANGE) {
+        Some(other) if other != tag => Part::Whole,
+        _ => part(sent(header::RANGE), size),
+    };
+    let (status, length, range, bytes) = match wanted {
+        Part::Whole => (StatusCode::OK, size, None, None),
+        Part::Bytes(first, last) => (
+            StatusCode::PARTIAL_CONTENT,
+            last - first + 1,
+            Some(format!("bytes {first}-{last}/{size}")),
+            Some((first, last)),
+        ),
+        Part::Outside => return Ok((StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{size}"))]).into_response()),
+    };
+    let body = app.storage.open(&file.key(space.id), bytes).await?;
+    let mut response = (
+        status,
         [
             // Text of any sort is shown as plain text, so nothing in it ever runs.
             (
                 header::CONTENT_TYPE,
                 match file.content_type.as_str() {
                     kind if kind.starts_with("text/") => "text/plain; charset=utf-8".to_owned(),
+                    // Browsers that can play a MOV do, but some refuse its own name.
+                    "video/quicktime" => "video/mp4".to_owned(),
                     kind => kind.to_owned(),
                 },
             ),
@@ -319,10 +391,17 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
             (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox".to_owned()),
             (header::REFERRER_POLICY, "no-referrer".to_owned()),
             (header::CONTENT_DISPOSITION, disposition(&file)),
+            (header::ACCEPT_RANGES, "bytes".to_owned()),
+            (header::ETAG, tag),
+            (header::CONTENT_LENGTH, length.to_string()),
         ],
         body,
     )
-        .into_response())
+        .into_response();
+    if let Some(range) = range.and_then(|range| range.parse().ok()) {
+        response.headers_mut().insert(header::CONTENT_RANGE, range);
+    }
+    Ok(response)
 }
 
 /// Pictures and text open in place; anything else is saved.
@@ -409,4 +488,43 @@ async fn report(
     data::report(&app.db, id, account, &input.reason).await?;
     tracing::warn!(space = %space.id, file = %id, %account, "space file reported");
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PART, Part::*, part};
+
+    #[test]
+    fn a_range_is_read_or_the_whole_file_is_sent() {
+        for (range, expected) in [
+            (None, Whole),
+            (Some("bytes=0-1"), Bytes(0, 1)),
+            (Some("bytes=0-"), Bytes(0, 99)),
+            (Some("bytes=90-"), Bytes(90, 99)),
+            (Some("bytes=90-500"), Bytes(90, 99)),
+            (Some("bytes=-10"), Bytes(90, 99)),
+            (Some("bytes=-500"), Bytes(0, 99)),
+            (Some("bytes=99-99"), Bytes(99, 99)),
+            (Some("bytes=100-"), Outside),
+            (Some("bytes=100-200"), Outside),
+            (Some("bytes=-0"), Outside),
+            (Some("bytes=99999999999999999999999-"), Outside),
+            // Not ranges we read.
+            (Some("bytes=5-2"), Whole),
+            (Some("bytes=0-1,5-6"), Whole),
+            (Some("bytes=-"), Whole),
+            (Some("bytes=+1-2"), Whole),
+            (Some("items=0-1"), Whole),
+            (Some("nonsense"), Whole),
+        ] {
+            assert_eq!(part(range, 100), expected, "{range:?}");
+        }
+        // Never more than one part at a time, wherever it starts; the last is what is left.
+        assert_eq!(part(Some("bytes=0-"), 5 * PART), Bytes(0, PART - 1));
+        assert_eq!(part(Some("bytes=100-99999999"), 5 * PART), Bytes(100, PART + 99));
+        assert_eq!(part(Some("bytes=10485700-"), 5 * PART), Bytes(10_485_700, 5 * PART - 1));
+        assert_eq!(part(None, 5 * PART), Whole);
+        assert_eq!(part(Some("bytes=0-"), 0), Outside);
+        assert_eq!(part(Some("bytes=-5"), 0), Outside);
+    }
 }

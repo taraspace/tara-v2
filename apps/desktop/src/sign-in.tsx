@@ -1,10 +1,10 @@
 import { waitForDevice, type DeviceLogin } from "@tara/sdk";
 import { TaraLogo } from "@tara/ui/brand/tara-logo";
 import { Button } from "@tara/ui/ui/button";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
 
 import { api, errorText } from "./host";
+import { openUrl } from "./native";
 import { useStore } from "./store";
 
 /** The app never sees a password: the person approves the code on the website. */

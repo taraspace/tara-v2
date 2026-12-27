@@ -34,7 +34,7 @@ export type SpaceFile = {
   by: string;
   mine: boolean;
   created_at: string;
-  /** A path on the core that opens this file for you for about ten minutes, usable as an image's source. */
+  /** A path on the core that opens this file for you for about ten minutes, usable as the source of an image, sound or video. */
   url: string;
   state?: "waiting" | "shown" | "hidden" | "removed";
   seenBy?: "owner" | "everyone";
@@ -109,6 +109,8 @@ export function createTaraSpaces({ baseUrl, token, fetch: send = (input, init) =
     upload: async (slug: string, name: string, content: Blob | ArrayBuffer | string, key?: string) =>
       (await (await request(`${space(slug)}/files${query({ name, key })}`, "POST", content, "application/octet-stream")).json()) as SpaceFile,
     read: async (slug: string, id: string, key?: string) => (await request(`${file(slug, id)}${query({ key })}`)).arrayBuffer(),
+    /** One file with a fresh `url`, for playing it after the last one ended. */
+    about: (slug: string, id: string, key?: string) => json<SpaceFile>(`${file(slug, id)}/about${query({ key })}`),
     /** The owner approves, hides or brings back a file. */
     setState: (slug: string, id: string, state: "shown" | "hidden") => nothing(file(slug, id), "PATCH", { state }),
     /** For good: the owner any file, an uploader their own. */

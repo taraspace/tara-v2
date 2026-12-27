@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { BuddyNeed, BuddyNow } from "@tara/sdk";
 
 import { buddyOf, DEFAULT_APPEARANCE } from "../lib/appearance";
-import { buddyLine, BUDDY_SOURCES, STARS, starPlaces, withLook } from "../lib/buddy";
+import { buddyLine, sameNeed, BUDDY_SOURCES, STARS, starPlaces, withLook } from "../lib/buddy";
 import { createLive } from "../lib/live";
 import { BUDDIES } from "../lib/one-look";
 import { createBuddyStore } from "../stores/buddy-store";
@@ -105,7 +105,17 @@ describe("the buddy", () => {
     expect(buddyLine({ ...need(1), kind: "request", from: "Rude name" })).toBe("Someone new says hi");
     for (const kind of BUDDIES) expect(starPlaces(kind)).toHaveLength(STARS);
     expect(withLook(DEFAULT_APPEARANCE, { choice: "dragon", name: "", throws: "own", quiet: [] })).toEqual(DEFAULT_APPEARANCE);
-    expect(BUDDY_SOURCES.map((one) => one.id)).toEqual(["messages", "chat"]);
+    expect(BUDDY_SOURCES.map((one) => one.id)).toEqual(["messages", "chat", "fellows"]);
+  });
+
+  test("a Fellow's result and its trouble are told apart, and only results join up", () => {
+    const update = (n: number): BuddyNeed => ({ ...need(n, "f1"), source: "fellows", kind: "update", from: "Bao", words: null, text: ["secret"] });
+    const failed: BuddyNeed = { ...update(3), kind: "trouble" };
+    expect(buddyLine(update(1))).toBe("Bao finished something");
+    expect(buddyLine(failed)).toBe("Bao needs a look");
+    expect(sameNeed(update(1), update(2))).toBe(true);
+    expect(sameNeed(update(1), failed)).toBe(false);
+    expect(sameNeed(failed, { ...failed, item: "f1:failed-4" })).toBe(false);
   });
 });
 

@@ -47,8 +47,12 @@ set uploads and invite. The same actions are the Spaces app's in the CLI (`tara 
 and `space-settings.tsx` (owner: words, door, uploads, buttons, invited people, archive). Signed out it shows Explore.
 Each session remembers the Space being looked at, and Tara's changes show without a reload. Uploaded text is drawn
 without raw HTML and without pictures from elsewhere. **Select** ticks files to delete together; Select all takes the
-older ones not listed yet too. Sound and video play from bytes already fetched (a file starts once all of it has
-arrived); what the browser cannot play, and office files, are offered to download.
+older ones not listed yet too. Sound and video play as they arrive: the core answers a `Range` request with that part
+only (206, at most 2 MB; the player asks again for what follows), so a file starts and jumps without all of it. The door is checked
+on every part. When an address ends, the player asks `/files/{id}/about` for a fresh one and goes on from the same place.
+Music goes on in a small bar inside Orbit when its file is closed. **New video** and **Edit** open the editor
+(docs/areas/video.md), which saves a new file and never changes the old one.
+What the browser cannot play, and office files, are offered to download.
 
 ## Not built
 

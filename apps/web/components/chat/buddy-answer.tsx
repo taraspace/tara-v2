@@ -6,6 +6,7 @@ import { ArrowUp, ChevronDown, Plus, Sparkles } from "lucide-react";
 import type { BuddyNeed, BuddyRun } from "@tara/sdk";
 
 import { friendlyTool } from "@tara/ui/chat/ask-card";
+import { MessageResponse } from "@tara/ui/chat/message";
 import { PromptInput, PromptInputActions, PromptInputSubmit, PromptInputTextarea } from "@tara/ui/chat/prompt-input";
 import { Button } from "@tara/ui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
@@ -21,16 +22,19 @@ export function BuddyAsk({ need, big }: { need: BuddyNeed; big: boolean }) {
   const text = need.kind === "approval" ? `${need.from} wants to use “${friendlyTool(need.text[0] ?? "")}”` : need.text.join("\n\n");
   const about = need.kind === "request" ? `${need.from} has never written to you before. They can’t see that you read this.`
     : need.kind === "approval" ? "Read the whole of it in its chat, then say yes or no there."
+    : need.source === "fellows" ? [need.about ? `Task: ${need.about}` : "", need.more ? "There are earlier updates too. Open it to read them." : ""].filter(Boolean).join(" · ")
     : need.more ? "There is more. Open the conversation to read all of it." : need.about;
   // With no words to write, the keyboard starts at what is asked, not on an answer.
-  const asked = useRef<HTMLHeadingElement>(null);
+  const asked = useRef<HTMLHeadingElement & HTMLDivElement>(null);
   const place = draftKey(need);
   const reads = need.words === null;
   useEffect(() => { if (reads) asked.current?.focus({ preventScroll: true }); }, [place, reads]);
   return <section aria-label={`From ${need.from}`} className={big ? "mb-14 text-center" : "mr-24 mb-3 rounded-xl border border-border bg-card px-4 py-3"}>
     <p className="text-sm text-muted-foreground">{need.from}</p>
     <ScrollArea className={big ? "max-h-[30dvh]" : "max-h-40"}>
-      <h2 ref={asked} tabIndex={-1} className={`mt-1 outline-none break-words whitespace-pre-wrap text-foreground ${big ? `font-sans leading-snug font-normal tracking-normal ${text.length > 160 ? "text-base sm:text-lg" : "text-lg sm:text-2xl"}` : "text-sm font-medium"}`}>{text}</h2>
+      {/* A Fellow writes like Tara, with headings and lists. */}
+      {need.kind === "update" ? <div ref={asked} tabIndex={-1} aria-label={`From ${need.from}`} role="group" className="mt-1 text-sm break-words text-foreground outline-none"><MessageResponse>{text}</MessageResponse></div>
+        : <h2 ref={asked} tabIndex={-1} className={`mt-1 outline-none break-words whitespace-pre-wrap text-foreground ${big ? `font-sans leading-snug font-normal tracking-normal ${text.length > 160 ? "text-base sm:text-lg" : "text-lg sm:text-2xl"}` : "text-sm font-medium"}`}>{text}</h2>}
     </ScrollArea>
     {about ? <p className="mt-2 text-xs text-muted-foreground">{about}</p> : null}
   </section>;
@@ -69,16 +73,18 @@ export function BuddyAnswer({ need, onProblem }: { need: BuddyNeed; onProblem: (
       panel.setThread(need.place);
       panel.launch("messages");
       panel.setOpen(true, isWide());
-    } else router.push(`/chat/${need.place}`);
+    } else router.push(need.source === "fellows" ? `/fellows/${need.place}` : `/chat/${need.place}`);
   };
+  const points = need.kind === "approval" || need.source === "fellows";
+  const opens = need.source === "messages" ? "Open in Messages" : need.source === "fellows" ? `Open ${need.from}` : "Open the chat";
   // A team has its own apps on screen; the person's messages are not among them.
   const canOpen = need.source !== "messages" || !inTeam;
 
   return <div className="min-w-0 flex-1" onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); stop(); } }}>
     <PromptInput data-composer aria-label={`Your answer to ${need.from}`} className="@container/box min-w-0 rounded-3xl border-accent/60 bg-card/85 p-1.5 shadow-none backdrop-blur-xl" onSubmit={(event) => { event.preventDefault(); send(); }}>
-      {need.choices.length || (need.kind === "approval" && canOpen) ? <div className="flex flex-wrap gap-2 px-1.5 pt-1.5 pb-2">
+      {need.choices.length || (points && canOpen) ? <div className="flex flex-wrap gap-2 px-1.5 pt-1.5 pb-2">
         {need.choices.map((choice) => <Button key={choice.label} type="button" variant="outline" className="h-auto min-h-10 max-w-full rounded-pill px-4 py-2 text-left whitespace-normal" onClick={() => press(choice.run, choice.label)}>{choice.label}</Button>)}
-        {need.kind === "approval" ? <Button type="button" variant="outline" className="min-h-10 rounded-pill px-4" onClick={open}>Open the chat</Button> : null}
+        {points ? <Button type="button" variant="outline" className="h-auto min-h-10 max-w-full rounded-pill px-4 py-2 whitespace-normal" onClick={open}>{opens}</Button> : null}
       </div> : null}
       {need.words ? <PromptInputTextarea
         ref={field}
@@ -107,7 +113,7 @@ export function BuddyAnswer({ need, onProblem }: { need: BuddyNeed; onProblem: (
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="end">
               <DropdownMenuItem className="min-h-10" onClick={stop}><Sparkles aria-hidden="true" />{need.source === "messages" ? "Write to Tara instead" : "Back to my own message"}</DropdownMenuItem>
-              {canOpen ? <DropdownMenuItem className="min-h-10" onClick={open}><ArrowUp className="rotate-45" aria-hidden="true" />{need.source === "messages" ? "Open in Messages" : "Open the chat"}</DropdownMenuItem> : null}
+              {canOpen ? <DropdownMenuItem className="min-h-10" onClick={open}><ArrowUp className="rotate-45" aria-hidden="true" />{opens}</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu>}
           {need.words ? <VoiceButton onProblem={onProblem} onRecording={setRecording} onWords={(said) => {

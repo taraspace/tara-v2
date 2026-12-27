@@ -3,9 +3,11 @@
 import type { Space, SpaceFile } from "@tara/sdk";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Check, Download, EyeOff, FileText, Film, Flag, MessageSquare, Music, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
+import { Check, Clapperboard, Download, EyeOff, FileText, Film, Flag, MessageSquare, Music, Scissors, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
+import { ExportLog, MadeIn } from "@/components/media/export-log";
+import { SoundPlayer, VideoPlayer } from "@/components/media/player";
 import { AppBar, type AppAction } from "@/components/panel/app-bar";
 import { FilesLoading, PageLoading, TextLoading } from "@/components/panel/space-loading";
 import { SpaceSettings } from "@/components/panel/space-settings";
@@ -14,6 +16,7 @@ import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
+import { closeDeck, useDeck, type Track } from "@/lib/media/deck";
 import { ACCEPTED, buttonLabel, DOORS, fileSize, sniff, spacesClient } from "@/lib/spaces/client";
 import { usePanelStore } from "@/stores/panel-store";
 
@@ -42,13 +45,16 @@ const iconFor = (type: string) => (type.startsWith("audio/") ? Music : type.star
 const DELETE_AT_ONCE = 100;
 
 /** A file being looked at. A quick action knows only the id and its label. */
-type Looking = { id: string; name: string };
+type Looking = { id: string; name: string; type?: string };
 
 type Props = { slug: string; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
 
 // PDF.js is large and needs the browser: it is fetched when a Space has a PDF, ahead of the click.
 const loadPdfView = () => import("@/components/panel/pdf-view");
 const PdfView = dynamic(loadPdfView, { ssr: false, loading: () => <PageLoading /> });
+
+// Fetched when something is first edited: most visits never do.
+const MediaEditor = dynamic(() => import("@/components/media/editor").then((made) => made.MediaEditor), { ssr: false, loading: () => <div className="p-3"><TextLoading label="Opening the editor" /></div> });
 
 /** One Space: its welcome, buttons and files, and for its owner the settings. */
 export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
@@ -62,6 +68,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [making, setMaking] = useState(false);
   // The files ticked, or null when none are being chosen.
   const [picking, setPicking] = useState<ReadonlySet<string> | null>(null);
   const [sure, setSure] = useState(false);
@@ -147,12 +154,21 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     again();
   };
 
+  // From the editor: it is in the list at once, to be used there.
+  const uploadOne = async (file: File) => {
+    const max = space?.upload?.maxFileBytes ?? 0;
+    if (file.size > max) throw new Error(`${file.name} is larger than ${fileSize(max)}.`);
+    const made = await spacesClient.upload(slug, file.name, file);
+    setFiles((now) => [made, ...(now ?? [])]);
+    return made;
+  };
+
   const owner = space?.role === "owner";
   const mayDelete = (file: SpaceFile) => owner || file.mine;
   const picked = picking ? files?.filter((file) => picking.has(file.id) && mayDelete(file)) ?? [] : [];
   const stopPicking = () => { setPicking(null); setSure(false); };
   const tap = (file: SpaceFile) => {
-    if (!picking) { setLooking({ id: file.id, name: file.name }); return; }
+    if (!picking) { setLooking({ id: file.id, name: file.name, type: file.type }); return; }
     const next = new Set(picking);
     if (!next.delete(file.id)) next.add(file.id);
     setSure(false);
@@ -196,17 +212,21 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     setBusy(null);
     again();
   };
+  const sounds: Track[] = (files ?? []).filter((file) => file.type.startsWith("audio/") && file.state !== "removed").map(({ id, name }) => ({ space: slug, id, name }));
   const shown = looking ? files?.find((file) => file.id === looking.id) : undefined;
   const back = looking ? () => setLooking(null) : settings ? () => setSettings(false) : onBack;
   const images = files?.filter((file) => file.type.startsWith("image/")) ?? [];
   const others = files?.filter((file) => !file.type.startsWith("image/")) ?? [];
 
   const home = { label: space?.name ?? "Space", onSelect: back };
+  if (making && space) return <MediaEditor space={slug} files={files ?? []} bar={bar} onUpload={uploadOne} onSaved={(made) => { setMaking(false); again(); setLooking(made); }} onClose={() => { setMaking(false); again(); }} />;
+
   return <div className="flex min-h-0 flex-1 flex-col">
     {looking && space ? null : <AppBar slot={bar}
       crumbs={settings ? [home, { label: "Settings" }] : [{ label: "Spaces", onSelect: onBack }, { label: space?.name ?? "Space" }]}
       menu={owner && !settings ? [{ label: "Space settings", icon: Settings, onSelect: () => setSettings(true) }] : []}>
       {space && owner && !settings ? <Badge variant={space.door === "private" ? "secondary" : "outline"}>{DOORS[space.door].name}</Badge> : null}
+      {space && owner && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="outline" onClick={() => { useDeck.getState().audio?.pause(); setMaking(true); }}><Clapperboard aria-hidden="true" />New video</Button> : null}
       {space?.upload && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="accent" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" />Add files</Button> : null}
     </AppBar>}
     <input ref={chooser} type="file" multiple accept={ACCEPTED} className="hidden" onChange={add} aria-hidden="true" tabIndex={-1} />
@@ -225,7 +245,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
       </>}
     </div> : null}
     {!space ? (problem ? null : <div className="mx-auto w-full max-w-md space-y-4 p-4"><TextLoading /><FilesLoading /></div>)
-      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} onGone={() => setLooking(null)} onText={onText} />
+      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} sounds={sounds} files={files ?? []} onUpload={uploadOne} onFollow={({ id, name }) => setLooking({ id, name })} onMade={(made) => { again(); setLooking(made); }} onGone={() => setLooking(null)} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
       : <ScrollArea className="flex-1">
         <div className="mx-auto w-full max-w-md space-y-4 p-4">
@@ -284,18 +304,6 @@ function Tick({ on, className = "" }: { on: boolean; className?: string }) {
   </span>;
 }
 
-/** Sound or video, played from the bytes already here, so jumping around in it works on phones too. */
-function Player({ url, video, name, onDownload }: { url: string; video: boolean; name: string; onDownload: () => void }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <NoPreview why="This browser can't play this file." onDownload={onDownload} />;
-  if (video) return <video src={url} controls playsInline preload="metadata" aria-label={name} onError={() => setFailed(true)} className="mx-auto max-h-[70dvh] max-w-full rounded-lg bg-black" />;
-  return <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 rounded-xl border border-border bg-card p-6">
-    <span className="grid size-20 place-items-center rounded-2xl bg-muted"><Music className="size-8 text-muted-foreground" aria-hidden="true" /></span>
-    <p className="w-full text-center text-sm font-medium break-words">{name}</p>
-    <audio src={url} controls preload="metadata" aria-label={name} onError={() => setFailed(true)} className="w-full" />
-  </div>;
-}
-
 function NoPreview({ why, onDownload }: { why: string; onDownload: () => void }) {
   return <div className="flex flex-col items-center gap-3 py-8 text-center">
     <p className="text-sm text-muted-foreground">{why}</p>
@@ -314,17 +322,28 @@ type ViewerProps = {
   onBack: () => void;
   onAct: (change: () => Promise<unknown>) => Promise<void>;
   onGone: () => void;
+  /** The sounds listed in this Space, to go through one after another. */
+  sounds: Track[];
+  files: readonly SpaceFile[];
+  onUpload: (file: File) => Promise<SpaceFile>;
+  /** The editor made a new file. */
+  onMade: (file: Looking) => void;
+  /** The music went on to this one. */
+  onFollow: (file: Looking) => void;
   onText: (text: string) => void;
 };
 
-type Content = { url: string; type: ReturnType<typeof sniff>; text: string };
+type Content = { url: string; type: string; text: string };
+
+const isMedia = (type: string) => type.startsWith("audio/") || type.startsWith("video/");
 
 /** One file, filling the panel: what it is and what can be done with it are in Orbit's bar. */
-function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText }: ViewerProps) {
+function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText, sounds, files, onUpload, onMade, onFollow }: ViewerProps) {
   const [content, setContent] = useState<Content>();
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [at, setAt] = useState<{ page: number; pages: number }>();
   const setScreen = usePanelStore((state) => state.setScreen);
   const onPage = useCallback((page: number, pages: number) => setAt({ page, pages }), []);
@@ -334,9 +353,16 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   useEffect(() => {
     let stale = false;
     let url = "";
-    read(looking.id).then(
+    const open = async () => {
+      // Sound and video are not fetched here: the player does that, part by part.
+      if (looking.type && !isMedia(looking.type)) return read(looking.id);
+      const about = await spacesClient.about(slug, looking.id);
+      return isMedia(about.type) ? { url: about.url, type: about.type, text: "" } : read(looking.id);
+    };
+    open().then(
       (buffer) => {
         if (stale) return;
+        if (!(buffer instanceof ArrayBuffer)) { setContent(buffer); return; }
         const type = sniff(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16)));
         url = URL.createObjectURL(new Blob([buffer], { type }));
         setContent({ url, type, text: type === "text/plain" ? new TextDecoder().decode(buffer) : "" });
@@ -344,7 +370,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
       (failure) => { if (!stale) setProblem(errorText(failure)); },
     );
     return () => { stale = true; if (url) URL.revokeObjectURL(url); };
-  }, [read, looking.id]);
+  }, [read, slug, looking.id, looking.type]);
 
   const name = file?.name ?? looking.name;
   const pdf = content?.type === "application/pdf";
@@ -362,17 +388,25 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   const mayRemove = !!file && (owner || file.mine);
   const remove = () => void onAct(async () => {
     await spacesClient.remove(slug, looking.id);
+    if (useDeck.getState().track?.id === looking.id) closeDeck();
     onGone();
   });
-  const download = () => {
+  const fresh = async () => (await spacesClient.about(slug, looking.id)).url;
+  const download = async () => {
     if (!content) return;
     const link = document.createElement("a");
-    link.href = content.url;
+    try {
+      link.href = isMedia(content.type) ? await fresh() : content.url;
+    } catch (failure) {
+      setProblem(errorText(failure));
+      return;
+    }
     link.download = name;
     link.click();
   };
+  const [log, setLog] = useState(false);
   const menu: AppAction[] = [];
-  if (content) menu.push({ label: "Download", icon: Download, onSelect: download });
+  if (content) menu.push({ label: "Download", icon: Download, onSelect: () => void download() });
   if (owner && file && (file.state === "shown" || file.state === "waiting")) menu.push({ label: "Hide", icon: EyeOff, onSelect: () => void onAct(() => spacesClient.setState(slug, file.id, "hidden")) });
   if (owner && file?.state === "shown" && !isButton && space.actions.length < 6) menu.push({ label: "Add as button", icon: SquarePlus, onSelect: () => void onAct(() => spacesClient.update(slug, { actions: [...space.actions, { kind: "file", label: buttonLabel(file.name), fileId: file.id }] })) });
   if (!guest && !owner && file && !file.mine && !reporting) menu.push({ label: "Report", icon: Flag, onSelect: () => setReporting(true) });
@@ -381,8 +415,13 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   const note = file ? [noteFor(file), file.reports ? `Reported ${file.reports}×` : null].filter(Boolean).join(" · ") : "";
   const shownContent = () => {
     if (!content) return null;
-    if (content.type.startsWith("audio/") || content.type.startsWith("video/")) return <Player url={content.url} video={content.type.startsWith("video/")} name={name} onDownload={download} />;
-    if (content.type === "application/octet-stream") return <NoPreview why="This kind of file has no preview here." onDownload={download} />;
+    if (isMedia(content.type)) {
+      const video = content.type.startsWith("video/");
+      const broken = (why: string) => <NoPreview why={why} onDownload={() => void download()} />;
+      if (video) return <VideoPlayer name={name} url={content.url} fresh={fresh} broken={broken} />;
+      return <SoundPlayer track={{ space: slug, id: looking.id, name }} list={sounds.some((one) => one.id === looking.id) ? sounds : [{ space: slug, id: looking.id, name }]} url={content.url} onFollow={onFollow} broken={broken} />;
+    }
+    if (content.type === "application/octet-stream") return <NoPreview why="This kind of file has no preview here." onDownload={() => void download()} />;
     if (content.type !== "text/plain") {
       // Bytes already in the page, which `next/image` cannot load.
       // eslint-disable-next-line @next/next/no-img-element
@@ -392,11 +431,16 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     return <Markdown text={content.text} />;
   };
 
+  // The editor has the whole panel, and its own Cancel and Save in the header.
+  if (editing && content) return <MediaEditor space={slug} file={file ?? { id: looking.id, name, type: content.type, size: 0, by: "", mine: true, created_at: "", url: content.url }} files={files} bar={bar} onUpload={onUpload} onSaved={onMade} onClose={() => setEditing(false)} />;
+
   return <div className="flex min-h-0 flex-1 flex-col">
     <AppBar slot={bar} crumbs={[{ label: space.name, onSelect: onBack }, { label: name }]} menu={menu}>
       {owner && file && file.state !== "shown" ? <Button type="button" size="xs" variant="outline" onClick={() => void onAct(() => spacesClient.setState(slug, file.id, "shown"))}>{file.state === "waiting" ? "Approve" : file.state === "removed" ? "Restore" : "Show"}</Button> : null}
+      {owner && content && isMedia(content.type) && file?.state !== "waiting" && file?.state !== "removed" ? <Button type="button" size="xs" variant="accent" onClick={() => { useDeck.getState().audio?.pause(); setEditing(true); }}><Scissors aria-hidden="true" />Edit</Button> : null}
       {pdf && owner ? <Button type="button" size="xs" variant="accent" onClick={() => onText(at ? `Explain page ${at.page} of this PDF. ` : "Explain this PDF. ")}><MessageSquare aria-hidden="true" />Ask Tara</Button> : null}
     </AppBar>
+    {log ? <ExportLog space={slug} onClose={() => setLog(false)} /> : null}
     {note ? <p className="px-3 py-1 text-xs text-muted-foreground">{note}</p> : null}
     {asking ? <div className="flex items-center gap-2 px-3 py-2">
       <p className="min-w-0 flex-1 text-sm">Delete this file for good? This can&apos;t be undone.</p>
@@ -411,6 +455,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
           {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
           {!content && !problem ? <TextLoading label="Opening the file" /> : null}
           {shownContent()}
+          {content ? <MadeIn space={slug} file={looking.id} onOpen={() => setLog(true)} /> : null}
         </div>
       </ScrollArea>}
   </div>;

@@ -142,8 +142,8 @@ export function OrbitTabs({ scope = "orbit", tabs, active, unseen, onLaunch, onH
     all[next].focus();
     onLaunch(tabs[next]);
   };
-  return <div className={`@container hidden shrink-0 lg:block ${floating ? "m-1.5" : ""}`}>
-  <nav data-slot="orbit-bar" aria-label="Apps" className={`flex h-10 w-full items-center gap-1 ${GLASS_BAR} px-1.5 ${floating ? "border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
+  return <div className={`@container hidden shrink-0 lg:block ${floating ? "m-1" : ""}`}>
+  <nav data-slot="orbit-bar" aria-label="Apps" className={`flex ${floating ? "h-9.5" : "h-10"} w-full items-center gap-1 ${GLASS_BAR} px-1.5 ${floating ? "border" : position === "bottom" ? "border-t" : "border-b"} border-foreground/15`}>
     {chat ? <ChatButton chat={chat} className={`${quiet} bg-transparent`} icon="size-4" /> : null}
     <button ref={home} type="button" aria-label="Apps home" title="Apps home" aria-current={!active ? "page" : undefined} onClick={onHome} className={`${quiet} ${!active ? "text-foreground" : ""}`}>
       <House className="size-4" aria-hidden="true" />

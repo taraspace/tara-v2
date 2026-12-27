@@ -12,6 +12,7 @@ sqlx.workspace = true
 tara-auth.workspace = true
 tara-chat.workspace = true
 tara-db.workspace = true
+tara-fellows.workspace = true
 tara-messages.workspace = true
 tara-realtime.workspace = true
 tracing.workspace = true

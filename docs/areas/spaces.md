@@ -7,5 +7,11 @@ them on, and Tara asks before opening a door or inviting. Files go to a private 
 only ever served by the core. The client is `createTaraSpaces` in `packages/sdk`; the web screen is an Orbit app
 (`apps/web/components/panel/spaces-app.tsx`). Deleting files is for good
 (`Spaces::erase`: up to 100 a request, all theirs or none). A new file type needs its bytes checked in `media.rs` and
-the same in `sniff` (`apps/web/lib/spaces/client.ts`). Gap: no web address for a Space, nothing in CLI or desktop, and no
-staff takedown.
+the same in `sniff` (`apps/web/lib/spaces/client.ts`). Sound and video stream by parts (`Range` in `content`,
+`routes.rs`), at most 2 MB an answer (`PART`), read from storage at once: a paused player used to leave a half-read download
+open there, and two of them held up every other file. The player is `components/media/player.tsx` (sound shapes, next and
+back, speed); what is playing goes on in a small bar inside Orbit (`mini-player.tsx`, `lib/media/deck.ts`) when the file is
+closed. Any player that is taken away calls `letGo` (`lib/media/keep-playing.ts`), which closes its connection. The owner's
+**New video** and a file's **Edit** open the editor ([video.md](video.md)). Gaps: one quality only (nothing is converted), 20 MB a file, every byte
+passes through the core (no CDN), video stops when its file is closed (sound goes on), the sound shapes stand still on iPhone, no web address for a Space, nothing in CLI or
+desktop, and no staff takedown.

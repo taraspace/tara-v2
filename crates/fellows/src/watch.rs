@@ -12,7 +12,7 @@ use tara_realtime::Realtime;
 use tara_teams::Open;
 use uuid::Uuid;
 
-use crate::{Fellows, Keeper, MAX_FAILURES, schedule::Schedule};
+use crate::{Fellows, Keeper, MAX_FAILURES, STOPPED_BY_FAILURES, schedule::Schedule};
 
 const EVERY: Duration = Duration::from_secs(5);
 const BATCH: i64 = 25;
@@ -129,13 +129,12 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, model: &str, live: Option<&
             }
         }
         if failures >= MAX_FAILURES {
-            sqlx::query(
-                "UPDATE core.fellow SET failures = $2, last_turn = NULL, enabled = false, paused_reason = 'Its last 3 runs failed, which is often no credit left', updated_at = now() WHERE id = $1",
-            )
-            .bind(id)
-            .bind(failures)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("UPDATE core.fellow SET failures = $2, last_turn = NULL, enabled = false, paused_reason = $3, updated_at = now() WHERE id = $1")
+                .bind(id)
+                .bind(failures)
+                .bind(STOPPED_BY_FAILURES)
+                .execute(&mut *tx)
+                .await?;
             if team.is_some() { &mut changed_teams } else { &mut changed }.push(f.get("account_id"));
             continue;
         }

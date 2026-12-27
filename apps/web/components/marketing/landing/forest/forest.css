@@ -3,7 +3,7 @@
 .forest {
   --soil: #0F170A; --glass: #24331A; --soft: #D3D8BE; --sun: rgb(255 247 200 / .17); --stone1: #8C9474; --stone2: #3B4230;
   --accent: #F08A3C; --accent-foreground: #1B140C; --background: var(--soil); --foreground: #F6F2E4; --muted-foreground: var(--soft); --card: var(--glass); --muted: var(--glass); --border: rgb(255 250 225 / .18); --ring: #FFF6D8;
-  zoom: .9; /* Everything a tenth smaller; the pictures still fill the width. The smallest words below are set larger to make up for it. */
+  zoom: .81; /* Everything a tenth smaller, twice; the pictures still fill the width. The smallest words below are set larger to make up for it. */
   position: relative; isolation: isolate; overflow-x: clip; background: var(--soil); color: var(--foreground); color-scheme: dark; font-size: 16px; line-height: 1.55;
 }
 .forest[data-light="autumn"] { --soil: #1C0E06; --glass: #43230F; --soft: #EBD3B6; --accent: #F6C349; --sun: rgb(255 214 140 / .19); --stone1: #A98563; --stone2: #4A301D; }
@@ -105,7 +105,7 @@
 @media (min-width: 1000px) { .forest .demos article:nth-child(3n + 2) { margin-block: 58px -58px; } }
 @media (max-width: 760px) {
   .forest main {
-    .card { padding-inline: 18px; } .week { gap: 5px; } .week [data-kind] { padding-inline: 4px; font-size: .77rem; }
+    .card { padding-inline: 18px; } .week { gap: 5px; } .week [data-kind] { padding-inline: 4px; font-size: .86rem; }
     .vine { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 22px; }
     .demos .pane { backdrop-filter: none; background: color-mix(in srgb, var(--glass) 88%, transparent); }
     .see { padding-bottom: 90px; } .lsi { padding-block: 80px 100px; } .open { padding-block: 90px 70px; }

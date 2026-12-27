@@ -1,6 +1,6 @@
 //! The Fellows app's actions: what Tara does as tools and programs do at `/v1/apps/fellows`.
 //! Making one spends the person's credit on every run, so it asks first; the rest only look or stop.
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode, bad};
@@ -131,6 +131,18 @@ impl Fellows {
                 &["fellowId"],
                 false,
             ),
+            spec(
+                "mark_fellow_seen",
+                "mark_seen",
+                "Note that the person has seen a fellow's new updates, so their buddy stops bringing them. Only when they say so.",
+                json!({
+                    "fellowId": id,
+                    "only": {"type": "string", "enum": ["updates", "trouble"], "description": "Its results, or its failed runs. Leave out for both."},
+                    "upTo": {"type": "string", "format": "date-time", "description": "Only what came up to then. Leave out for now."}
+                }),
+                &["fellowId"],
+                false,
+            ),
         ]
     }
 
@@ -160,6 +172,11 @@ impl Fellows {
             }
             "pause_fellow" => json!(self.pause(account, parse::<Pick>(arguments)?.fellow_id).await?),
             "resume_fellow" => json!(self.resume(account, parse::<Pick>(arguments)?.fellow_id, Utc::now()).await?),
+            "mark_fellow_seen" => {
+                let input: Seen = parse(arguments)?;
+                self.seen(account, input.fellow_id, input.only.as_deref(), input.up_to).await?;
+                json!({"seen": input.fellow_id})
+            }
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
@@ -201,6 +218,14 @@ struct Empty {}
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Pick {
     pub fellow_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Seen {
+    fellow_id: Uuid,
+    only: Option<String>,
+    up_to: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize)]

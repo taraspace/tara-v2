@@ -185,6 +185,12 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
     return () => { stale = true; clearInterval(timer); };
   }, [api, id, pings, again]);
 
+  // Its page is in front of them: what it told them is seen. The core writes and says nothing when nothing was new.
+  const here = fellow?.id;
+  useEffect(() => {
+    if (here && document.visibilityState === "visible") void api.seen(here).catch(() => {});
+  }, [api, here, pings]);
+
   const togglePause = async () => {
     if (!fellow) return;
     setBusy(true);

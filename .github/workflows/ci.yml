@@ -285,6 +285,21 @@ jobs:
             target/
           key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: cargo test --locked
+      # The desktop shell is not built here, but its one-copy rule needs only std on Linux, so it is run on its own.
+      - run: rustc --edition 2021 --test apps/desktop/src-tauri/src/single.rs -o /tmp/single && /tmp/single
+      # Real edits with production's own ffmpeg (Debian bookworm, as in deploy/core.Dockerfile): other versions differ.
+      # The tests are already built, and only these get it.
+      - name: Video tests with production's ffmpeg
+        run: |
+          docker run -d --name ffmpeg -v /tmp:/tmp debian:bookworm-slim sleep infinity
+          docker exec ffmpeg sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core' > /dev/null
+          docker exec ffmpeg cp /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf /tmp/caption.ttf
+          docker exec ffmpeg ffmpeg -version | head -1
+          printf '#!/bin/sh\nHOME=/tmp exec /usr/bin/docker exec -u %s -w "$PWD" ffmpeg ffmpeg "$@"\n' "$(id -u):$(id -g)" > /tmp/ffmpeg.sh
+          chmod +x /tmp/ffmpeg.sh
+          tests=$(cargo test --locked --no-run --message-format=json 2> /dev/null | jq -r 'select(.reason == "compiler-artifact" and .target.name == "tara_video" and .profile.test and .executable != null) | .executable')
+          test -n "$tests"
+          FFMPEG_BIN=/tmp/ffmpeg.sh FFMPEG_FONT=/tmp/caption.ttf "$tests"
 
   # Migrations are hashed by every database that has run them, so they are never edited once merged, and always LF.
   migrations:

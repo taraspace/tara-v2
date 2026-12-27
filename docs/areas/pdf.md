@@ -9,7 +9,7 @@ Opening and reading PDFs. No marking, signing or page editing yet.
   scanned pages can come up blank. Scripts inside a PDF are not run.
 - **What is open:** while the person's own Space is shown, their next chat message starts with a hidden note
   `[On my screen in Spaces: …]` naming the Space, the file and, for a PDF, the page (`space-view.tsx`, `screen` in
-  `panel-store.ts`). A chip above the message box says what Tara sees and can take it off. The note is hidden in the
+  `panel-store.ts`). A small eye in the message box's row says what Tara sees and can take it off. The note is hidden in the
   web thread and left out of chat titles; the CLI and desktop show it as written.
 - **Reading (core):** `crates/pdf` (`tara-pdf`) with PDFium, `pdfium-render` pinned with its `pdfium_8179` feature. Tara's
   tool `read_pdf` (`services/core/src/chat_tools.rs`) reads a PDF from the person's **own** Space (20 MB): text of up to

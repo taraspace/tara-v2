@@ -319,3 +319,184 @@ async fn a_full_drawing_starts_a_new_one() {
     let now = world.now(&me).await;
     assert_eq!((now["drawings"].as_i64(), &now["stars"]), (Some(1), &json!(["messages", "chat"])));
 }
+
+/// A Fellow with one task, its channel, and what its runs left behind.
+struct Bao {
+    fellow: Uuid,
+    task: Uuid,
+}
+
+impl World {
+    async fn sql(&self, sql: &str, ids: &[Uuid]) {
+        let mut query = sqlx::query(sql);
+        for id in ids {
+            query = query.bind(id);
+        }
+        query.execute(&self.db).await.unwrap();
+    }
+
+    async fn fellow(&self, account: Uuid) -> Bao {
+        let (fellow, task) = (Uuid::new_v4(), Uuid::new_v4());
+        self.sql("INSERT INTO core.fellow (id, account_id, name, brief, model, schedule, runs, updates_seen_at, trouble_seen_at) VALUES ($1, $2, 'Bao', 'b', 'm', 'null', 3, now() - interval '1 day', now() - interval '1 day')", &[fellow, account]).await;
+        self.sql(
+            "INSERT INTO core.chat (id, account_id, title, kind) VALUES ($1, $2, 'Bao', 'fellow')",
+            &[fellow, account],
+        )
+        .await;
+        self.sql(
+            "INSERT INTO core.fellow_task (id, fellow_id, account_id, brief, schedule) VALUES ($1, $2, $3, 'Check the news', '{\"rule\": {\"kind\": \"every\", \"seconds\": 300}}')",
+            &[task, fellow, account],
+        )
+        .await;
+        Bao { fellow, task }
+    }
+
+    /// One run that ended `minutes` ago. A good one posts its update in the channel, as the worker does.
+    async fn ran(&self, account: Uuid, bao: &Bao, status: &str, minutes: i32) -> Uuid {
+        let (chat, run) = (Uuid::new_v4(), Uuid::new_v4());
+        self.sql(
+            "INSERT INTO core.chat (id, account_id, title, kind, fellow_task_id) VALUES ($1, $2, 't', 'fellow_task', $3)",
+            &[chat, account, bao.task],
+        )
+        .await;
+        self.sql(&format!("INSERT INTO core.turn (id, chat_id, account_id, model, status, finished_at, fellow_task_id) VALUES ($1, $2, $3, 'm', '{status}', now() - interval '{minutes} minutes', $4)"), &[run, chat, account, bao.task]).await;
+        self.sql("UPDATE core.fellow SET last_turn = $2 WHERE id = $1", &[bao.fellow, run]).await;
+        if status == "done" {
+            let update = Uuid::new_v4();
+            self.sql(&format!("INSERT INTO core.turn (id, chat_id, account_id, model, status, finished_at, fellow_update_for) VALUES ($1, $2, $3, 'm', 'done', now() - interval '{minutes} minutes', $4)"), &[update, bao.fellow, account, run]).await;
+            self.sql("INSERT INTO core.message (turn_id, body) VALUES ($1, '{\"role\": \"assistant\", \"content\": \"Three stories.\", \"tara_fellow_update\": {\"task\": \"Check the news\"}}')", &[update]).await;
+        }
+        run
+    }
+
+    /// Presses one of the answers, as the web does.
+    async fn press(&self, who: &Who, need: &Value, label: &str) {
+        let choice = need["choices"].as_array().unwrap().iter().find(|choice| choice["label"] == label).unwrap();
+        let run = &choice["run"];
+        assert_eq!((run["kind"].as_str(), run["app"].as_str()), (Some("action"), Some("fellows")));
+        let fellows = tara_fellows::Fellows::new(self.db.clone(), "m");
+        let tool = fellows.specs().into_iter().find(|spec| spec.action == run["action"]).unwrap();
+        assert!(!tool.ask_first);
+        fellows.run(who.id, tool.name, run["arguments"].clone()).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_fellows_result_is_brought_once_to_its_person_only() {
+    let Some(world) = world(Open::Everyone).await else { return };
+    let (me, other) = (world.member().await, world.member().await);
+    let bao = world.fellow(me.id).await;
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+
+    world.ran(me.id, &bao, "done", 30).await;
+    let need = world.now(&me).await["next"].clone();
+    assert_eq!(
+        (need["source"].as_str(), need["kind"].as_str(), need["from"].as_str()),
+        (Some("fellows"), Some("update"), Some("Bao"))
+    );
+    assert_eq!(
+        (&need["text"], &need["about"], &need["more"]),
+        (&json!(["Three stories."]), &json!("Check the news"), &json!(false))
+    );
+    assert_eq!((&need["words"], &need["place"]), (&Value::Null, &json!(bao.fellow)));
+    // Nobody else sees it, puts it off, gets its star or marks it.
+    assert_eq!(world.now(&other).await["next"], Value::Null);
+    for what in ["later", "done"] {
+        assert_eq!(world.post(&other, what, &need).await, StatusCode::NOT_FOUND);
+    }
+    let fellows = tara_fellows::Fellows::new(world.db.clone(), "m");
+    let marked = fellows.run(other.id, "mark_fellow_seen", json!({"fellowId": bao.fellow})).await;
+    assert_eq!(marked.unwrap_err().0, StatusCode::NOT_FOUND);
+    // Its channel is in front of them.
+    let (_, here) = request(&world.app, Some(&me.token), "GET", &format!("/v1/buddy?chat={}", bao.fellow), None).await;
+    assert_eq!(here["now"]["next"], Value::Null);
+
+    // Later is for the Fellow, not for this one result: the next run does not bring it right back.
+    assert_eq!(world.post(&me, "later", &need).await, StatusCode::NO_CONTENT);
+    world.ran(me.id, &bao, "done", 20).await;
+    let now = world.now(&me).await;
+    assert_eq!((&now["next"], &now["later"]["more"]), (&Value::Null, &json!(true)));
+    world.sql("DELETE FROM core.buddy_item WHERE account_id = $1", &[me.id]).await;
+
+    // The first is held while a newer one arrives: they see the newest.
+    let newest = world.now(&me).await["next"].clone();
+    let holding = format!("/v1/buddy?source=fellows&item={}", need["item"].as_str().unwrap());
+    let held = request(&world.app, Some(&me.token), "GET", &holding, None).await.1["now"]["held"].clone();
+    assert_eq!(held["item"], newest["item"]);
+
+    // Saying "Got it" to the older one leaves the newer one.
+    assert_eq!(world.post(&me, "done", &newest).await, StatusCode::CONFLICT);
+    world.press(&me, &need, "Got it").await;
+    assert_eq!(world.now(&me).await["next"]["item"], newest["item"]);
+    world.press(&me, &newest, "Got it").await;
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+    assert_eq!(world.post(&me, "done", &newest).await, StatusCode::NO_CONTENT);
+    assert_eq!(world.now(&me).await["stars"], json!(["fellows"]));
+
+    // Quieted, nothing of theirs is brought.
+    world.ran(me.id, &bao, "done", 1).await;
+    let look = json!({"choice": "whale", "name": "", "throws": "own", "quiet": ["fellows"]});
+    assert_eq!(
+        request(&world.app, Some(&me.token), "PUT", "/v1/buddy/look", Some(look)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_fellow_that_fails_or_stops_is_brought_before_good_news() {
+    let Some(world) = world(Open::Everyone).await else { return };
+    let me = world.member().await;
+    let bao = world.fellow(me.id).await;
+    world.ran(me.id, &bao, "done", 30).await;
+    let failed = world.ran(me.id, &bao, "failed", 20).await;
+
+    let need = world.now(&me).await["next"].clone();
+    assert_eq!(
+        (need["kind"].as_str(), &need["item"]),
+        (Some("trouble"), &json!(format!("{}:failed-{failed}", bao.fellow)))
+    );
+    world.press(&me, &need, "Got it").await;
+    assert_eq!(world.post(&me, "done", &need).await, StatusCode::NO_CONTENT);
+    // The result from before it was not read, so it still waits.
+    let result = world.now(&me).await["next"].clone();
+    assert_eq!(result["kind"], "update");
+    world.press(&me, &result, "Got it").await;
+
+    // Stopped by its failures, as the clock does it; one the person paused says nothing.
+    let stop = async |why: &str| {
+        sqlx::query("UPDATE core.fellow SET enabled = false, last_turn = NULL, paused_reason = $2, updated_at = now() WHERE id = $1")
+            .bind(bao.fellow)
+            .bind(why)
+            .execute(&world.db)
+            .await
+            .unwrap();
+    };
+    stop("Paused by you").await;
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+    stop(tara_fellows::STOPPED_BY_FAILURES).await;
+    let need = world.now(&me).await["next"].clone();
+    assert_eq!(need["item"], json!(format!("{}:stopped-3", bao.fellow)));
+    world.press(&me, &need, "Leave it off").await;
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+    stop(tara_fellows::STOPPED_BY_FAILURES).await;
+    world.press(&me, &need, "Turn it back on").await;
+    let on: bool = sqlx::query_scalar("SELECT enabled FROM core.fellow WHERE id = $1")
+        .bind(bao.fellow)
+        .fetch_one(&world.db)
+        .await
+        .unwrap();
+    assert!(on);
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+}
+
+/// A team's Fellows speak in the team, not to one person's buddy.
+#[tokio::test]
+async fn a_teams_fellow_is_not_brought() {
+    let Some(world) = world(Open::Everyone).await else { return };
+    let me = world.member().await;
+    let bao = world.fellow(me.id).await;
+    world.ran(me.id, &bao, "done", 5).await;
+    world.sql("UPDATE core.fellow SET member_id = $2 WHERE id = $1", &[bao.fellow, me.id]).await;
+    assert_eq!(world.now(&me).await["next"], Value::Null);
+}

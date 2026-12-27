@@ -4051,6 +4051,7 @@ dependencies = [
  "tara-auth",
  "tara-chat",
  "tara-db",
+ "tara-fellows",
  "tara-messages",
  "tara-people",
  "tara-realtime",
@@ -4748,6 +4749,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bytes",
+ "futures-util",
  "hmac 0.12.1",
  "reqwest",
  "serde",

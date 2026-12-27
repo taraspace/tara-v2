@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 mod local;
+mod single;
 
 const SERVICE: &str = "space.taraspace.desktop";
 const ACCOUNT: &str = "session";
@@ -40,6 +41,38 @@ fn token_clear() -> Result<(), String> {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(problem) => Err(problem.to_string()),
     }
+}
+
+/// The address as the browser gets it: web pages only, so nothing in a reply can start a program or open a file.
+fn web_address(url: &str) -> Result<String, String> {
+    let url = tauri::Url::parse(url).map_err(|problem| problem.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Only web addresses can be opened.".into());
+    }
+    Ok(url.into())
+}
+
+/// Opens a web page in the person's own browser.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    open::that_detached(web_address(&url)?).map_err(|problem| problem.to_string())
+}
+
+/// A notice from the system. On its own thread: the system may take its time, and no notice is not an error.
+#[tauri::command]
+fn notify(title: String, body: String) {
+    std::thread::spawn(move || {
+        let mut notice = notify_rust::Notification::new();
+        notice.summary(&title).body(&body).auto_icon();
+        // Windows and macOS show a notice only for an app they know, which a build run from `target/` is not.
+        #[cfg(windows)]
+        if !std::env::current_exe().is_ok_and(|exe| exe.components().any(|part| part.as_os_str() == "target")) {
+            notice.app_id(SERVICE);
+        }
+        #[cfg(target_os = "macos")]
+        let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { SERVICE });
+        let _ = notice.show();
+    });
 }
 
 /// The most one `lab_run` may take: ticks, script size, time, and what is sent back.
@@ -115,10 +148,10 @@ fn toggle(app: &AppHandle) {
 }
 
 fn main() {
+    // A second launch brings the first to the front instead of opening another.
+    let Some(only) = single::claim(SERVICE) else { return };
     let summon = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
     tauri::Builder::default()
-        // A second launch brings the first to the front instead of opening another.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -129,9 +162,7 @@ fn main() {
                 })
                 .build(),
         )
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         // The page artifacts run in is served by the app itself, so it opens at once, offline, and without the
         // app's own page rules (which forbid the inline scripts artifacts need). The frame is sandboxed with
@@ -148,6 +179,8 @@ fn main() {
             token_get,
             token_set,
             token_clear,
+            open_link,
+            notify,
             lab_describe,
             lab_run,
             local::local_perform
@@ -179,6 +212,11 @@ fn main() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+            let handle = app.handle().clone();
+            only.listen(move || {
+                let app = handle.clone();
+                let _ = handle.run_on_main_thread(move || show(&app));
+            });
             // Another program may hold the key; Tara still works from the tray.
             let _ = app.global_shortcut().register(summon);
             Ok(())
@@ -192,4 +230,27 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running Tara");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_address;
+
+    #[test]
+    fn only_web_pages_open() {
+        assert_eq!(
+            web_address("https://taraspace.space/device?code=A-1").unwrap(),
+            "https://taraspace.space/device?code=A-1"
+        );
+        for bad in [
+            "file:///C:/Windows/System32/calc.exe",
+            "C:\\Windows\\System32\\calc.exe",
+            "javascript:alert(1)",
+            "ms-settings:",
+            "calc.exe",
+            "",
+        ] {
+            assert!(web_address(bad).is_err(), "{bad}");
+        }
+    }
 }
