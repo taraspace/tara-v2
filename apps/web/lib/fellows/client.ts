@@ -107,6 +107,8 @@ function client(fetchList: () => Promise<Fellows>, run: Run, team?: string) {
       (await run("update", { fellowId, ...changes })) as Fellow,
     pause: async (fellowId: string) => { await run("pause", { fellowId }); },
     resume: async (fellowId: string) => { await run("resume", { fellowId }); },
+    /** What it told them is on their screen, so the buddy need not bring it. Personal Fellows only. */
+    seen: async (fellowId: string) => { if (!team) await run("mark_seen", { fellowId }); },
     /** The fellow leaves the active list; its channel and Brain record stay. */
     remove: async (fellowId: string) => { await run("delete", { fellowId }, true); },
     addTask: async (fellowId: string, brief: string, rule: Rule, tz: string, sessionMode: TaskSessionMode = "fresh", mayAct = false) =>

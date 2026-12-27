@@ -10,7 +10,7 @@ export type BuddyRun =
 export type BuddyNeed = {
   source: string;
   item: string;
-  kind: "message" | "request" | "question" | "approval";
+  kind: "message" | "request" | "question" | "approval" | "update" | "trouble";
   from: string;
   image: string | null;
   text: string[];

@@ -10,6 +10,7 @@ import { MoreMenu, OrbitMenu, type AppAction } from "@/components/panel/app-bar"
 
 import { FULL } from "@/components/panel/add-pictures";
 import { useEditorStore } from "@/stores/editor-store";
+import { MiniPlayer } from "@/components/media/mini-player";
 import { OrbitRail, OrbitTabs, PhoneBar } from "@/components/panel/orbit-dock";
 import { OrbitAppView, preloadApp, TeamAppView } from "@/components/panel/orbit-app-view";
 import { OrbitHome } from "@/components/panel/orbit-home";
@@ -274,6 +275,7 @@ export function RightPanel({ onText, focus = false, onFocus, team = false }: { t
             {team ? <TeamAppView app={app} /> : <OrbitAppView app={app} bar={active === app ? bar : null} onText={sayAndShow} onAdd={add} />}
           </div>)}
         </div>
+        <MiniPlayer />
       </div>
     </div>
     {prefs.railLayout === "tabs" && prefs.tabPosition === "bottom" ? <OrbitTabs {...dock} chat={chatToggle} position="bottom" side={layout.side} onClose={close} onSwap={() => setLayout({ ...layout, side: layout.side === "right" ? "left" : "right" })} onHide={() => setOpen(false, true)} onNewTab={toHome} setTopSlot={setTopSlot} /> : null}

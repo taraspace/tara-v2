@@ -59,7 +59,7 @@ struct Manifest {
 /// Apps with something that may need the person. It reaches them through their buddy and in no other way: no badge,
 /// pop-up or sound of its own. Each has its place in `tara_buddy::SOURCES`. Every app in `APPS` is in one of these two
 /// lists; `scripts/app-lint.ts` checks it.
-pub const NEEDS_THE_PERSON: &[&str] = &["messages"];
+pub const NEEDS_THE_PERSON: &[&str] = &["messages", "fellows"];
 /// Apps where nothing waits for the person, or not yet through the buddy.
 pub const NEEDS_NOBODY: &[&str] = &[
     "spaces",
@@ -76,7 +76,6 @@ pub const NEEDS_NOBODY: &[&str] = &[
     "projects",
     "brain",
     "notes",
-    "fellows",
     "skills",
     "audit",
     "nexteditor",
@@ -365,9 +364,24 @@ const APPS: &[Manifest] = &[
     Manifest {
         app: "video",
         name: "Video",
-        description: "Trim, join, caption and add music to videos kept in your Spaces",
+        description: "Make videos and Shorts from your clips, pictures, words and music, and edit them",
         keywords: &[
-            "video", "movie", "clip", "trim", "cut", "join", "subtitle", "caption", "music", "ffmpeg", "gif", "mp4",
+            "video",
+            "movie",
+            "clip",
+            "short",
+            "reel",
+            "tiktok",
+            "slideshow",
+            "trim",
+            "cut",
+            "join",
+            "subtitle",
+            "caption",
+            "music",
+            "ffmpeg",
+            "gif",
+            "mp4",
         ],
     },
     Manifest {

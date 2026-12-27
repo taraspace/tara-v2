@@ -261,7 +261,7 @@ impl Spaces {
         Ok(json!({"saved": file.name, "fileId": file.id, "size": file.size, "space": space.name, "spaceSlug": space.slug}))
     }
 
-    /// The newest file of that name in one of the person's own Spaces (default: their "Sandbox files" Space), read from
+    /// A file, by its id or its name (the newest of that name), in one of the person's own Spaces (default: their "Sandbox files" Space), read from
     /// the bucket. Only the owner's own Space; anything else is a 404.
     pub async fn read_own_file(&self, account: Uuid, space: Option<&str>, name: &str, most: usize) -> tara_db::Result<Vec<u8>> {
         if !self.storing() {
@@ -278,7 +278,7 @@ impl Spaces {
             None => self.named(account, SANDBOX_SPACE).await?.ok_or_else(|| tara_db::bad("No such file"))?,
         };
         let found: Option<(Uuid, i64)> = sqlx::query_as(
-            "SELECT id, size FROM core.space_file WHERE space_id = $1 AND name = $2 AND state IN ('shown', 'hidden') ORDER BY created_at DESC LIMIT 1",
+            "SELECT id, size FROM core.space_file WHERE space_id = $1 AND (name = $2 OR id::text = $2) AND state IN ('shown', 'hidden') ORDER BY id::text = $2 DESC, created_at DESC LIMIT 1",
         )
         .bind(space.id)
         .bind(name)

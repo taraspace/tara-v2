@@ -196,7 +196,24 @@ impl R2 {
         if response.status().as_u16() != expected {
             return Err(failed(response.status().as_str()));
         }
-        Ok(Body::from_stream(response.bytes_stream()))
+        if part.is_none() {
+            return Ok(Body::from_stream(response.bytes_stream()));
+        }
+        // A part is small, so it is read at once and waits here for a slow viewer, not at the storage.
+        let (put, take) = tokio::sync::mpsc::unbounded_channel();
+        let mut rest = response;
+        tokio::spawn(async move {
+            loop {
+                let next = rest.chunk().await.transpose();
+                let last = !matches!(next, Some(Ok(_)));
+                if next.is_some_and(|chunk| put.send(chunk).is_err()) || last {
+                    break;
+                }
+            }
+        });
+        Ok(Body::from_stream(futures_util::stream::unfold(take, |mut take| async {
+            Some((take.recv().await?, take))
+        })))
     }
 
     fn presign(&self, method: &str, key: &str, seconds: u64) -> String {

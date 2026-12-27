@@ -2,6 +2,7 @@
 use serde_json::json;
 use sqlx::PgPool;
 use tara_db::Result;
+use tara_fellows::What;
 use tara_messages::Messages;
 use uuid::Uuid;
 
@@ -97,6 +98,83 @@ pub(crate) async fn chat(db: &PgPool, account: Uuid, open: Option<Uuid>, soon_mi
             }
         })
         .collect())
+}
+
+const FAILED: &str = "failed-";
+const STOPPED: &str = "stopped-";
+
+/// What this person's own Fellows did since they last looked: each one's newest result, and a run or a Fellow that
+/// stopped. `open` is the chat in front of them; a Fellow's channel has the Fellow's id.
+pub(crate) async fn fellows(db: &PgPool, account: Uuid, open: Option<Uuid>) -> Result<Vec<Need>> {
+    Ok(tara_fellows::unseen(db, account, None)
+        .await?
+        .into_iter()
+        .filter(|news| Some(news.fellow) != open)
+        .map(|news| {
+            let run = |action, arguments| Run::Action {
+                app: "fellows",
+                action,
+                arguments,
+                field: None,
+            };
+            let seen = |only: &str| run("mark_seen", json!({"fellowId": news.fellow, "only": only, "upTo": news.at}));
+            let choice = |label: &str, run| Choice { label: label.into(), run };
+            let (kind, mark, text, choices) = match news.what {
+                What::Update => ("update", "", news.text, vec![choice("Got it", seen("updates"))]),
+                What::Failed => (
+                    "trouble",
+                    FAILED,
+                    "Its last run did not finish. It tries again at its next time.".into(),
+                    vec![choice("Got it", seen("trouble"))],
+                ),
+                What::Stopped => (
+                    "trouble",
+                    STOPPED,
+                    "It stopped, because its last 3 runs failed. Often that means there is no credit left.".into(),
+                    vec![
+                        choice("Turn it back on", run("resume", json!({"fellowId": news.fellow}))),
+                        choice("Leave it off", seen("trouble")),
+                    ],
+                ),
+            };
+            Need {
+                source: "fellows",
+                item: format!("{}:{mark}{}", news.fellow, news.mark),
+                kind,
+                from: news.name,
+                image: None,
+                text: vec![text],
+                more: news.more,
+                about: news.task,
+                choices,
+                words: None,
+                place: news.fellow,
+                until: None,
+                soon: false,
+                since: news.at.timestamp(),
+            }
+        })
+        .collect())
+}
+
+/// A finished run's update, not a failed run or a Fellow that stopped.
+pub(crate) fn is_update(item: &str) -> bool {
+    item.split_once(':').is_some_and(|(_, mark)| Uuid::parse_str(mark).is_ok())
+}
+
+/// Whether `fellow:mark` is something one of this person's Fellows told them.
+pub(crate) async fn own_news(db: &PgPool, account: Uuid, item: &str) -> Result<bool> {
+    let Some((fellow, mark)) = item.split_once(':').and_then(|(fellow, mark)| Some((Uuid::parse_str(fellow).ok()?, mark))) else {
+        return Ok(false);
+    };
+    let (what, mark) = if let Some(turn) = mark.strip_prefix(FAILED) {
+        (What::Failed, turn)
+    } else if let Some(runs) = mark.strip_prefix(STOPPED) {
+        (What::Stopped, runs)
+    } else {
+        (What::Update, mark)
+    };
+    tara_fellows::was_told(db, account, fellow, what, mark).await
 }
 
 /// Whether `thread:message` is in a conversation this person is, or was, in.

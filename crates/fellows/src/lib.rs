@@ -5,6 +5,7 @@
 //! In a team the team owns and pays: `team.rs` says who may do what there.
 #![forbid(unsafe_code)]
 
+mod news;
 pub mod schedule;
 mod tasks;
 mod team;
@@ -22,6 +23,7 @@ use tara_realtime::Realtime;
 use tara_teams::Open;
 use uuid::Uuid;
 
+pub use news::{News, What, unseen, was_told};
 pub use tasks::{MAX_TASKS, NewTask, SessionMode, Task, TaskSession};
 pub use team::router as team_router;
 pub use tools::Spec;
@@ -37,6 +39,8 @@ pub const DEFAULT_PER_DAY: i32 = 24;
 pub const MAX_PER_DAY: i32 = 500;
 /// Runs in a row that fail before the fellow pauses itself.
 pub const MAX_FAILURES: i32 = 3;
+/// Why it is paused then: how `news.rs` tells it from one the person paused.
+pub const STOPPED_BY_FAILURES: &str = "Its last 3 runs failed, which is often no credit left";
 
 /// Whose fellows these are: one person's own, or in a team one member's (`member`) or the shared one (none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUp, FileText, Lock, Orbit, Square, Users, X, Eye } from "lucide-react";
+import { ArrowUp, Eye, EyeOff, FileText, Lock, Orbit, Square, Users, X } from "lucide-react";
 import { isOpen } from "@tara/sdk";
 
 import { GoogleButton } from "@/components/account/google-button";
@@ -50,7 +50,7 @@ const SPOKEN_NOTE = "[Spoken: we are talking out loud, and your reply will be re
 const COMPOSER_WIDTH = { normal: "max-w-2xl", wide: "max-w-4xl" } as const;
 
 function MessageSkeleton() {
-  return <div className="mx-auto mt-14 w-full max-w-3xl space-y-6 px-4 py-8 sm:px-8" aria-busy="true">
+  return <div className="mx-auto mt-14 w-full max-w-3xl space-y-6 px-[clamp(1rem,4%,2rem)] py-8" aria-busy="true">
     <div className="ml-auto h-12 w-2/5 animate-pulse rounded-xl bg-muted" />
     <div className="h-24 w-4/5 animate-pulse rounded-xl bg-muted" />
   </div>;
@@ -323,6 +323,9 @@ ${said.text}` : said.text));
   const next = input.trim() ? `/chat?prompt=${encodeURIComponent(input.trim())}` : "/chat";
   // Members find this, and what replies cost, in Settings > Usage; a guest has no Settings.
   const disclaimer = guest ? <p className="mt-1 truncate text-center text-xs leading-4 text-muted-foreground"><Link href="/usage-policy" className="underline underline-offset-2 hover:text-foreground">Usage policy</Link></p> : null;
+  // What is open beside the chat and goes with the message: only an eye in the box's row says so.
+  const sight = editorLive ? "the open picture" : screen?.label;
+  const sees = (editorLive && !skipEditor) || (!!screen && skippedScreen !== screen.label);
   const composerInput = <>
     <div className="flex items-end gap-2">
     <div className="min-w-0 flex-1">
@@ -339,20 +342,6 @@ ${said.text}` : said.text));
         addFiles([...event.dataTransfer.files]);
       }}
     >
-      {screen && skippedScreen !== screen.label && (!editorLive || skipEditor) ? <div className="flex px-2 pt-1 pb-2">
-        <span className="flex max-w-64 items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs">
-          <Eye className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate">Tara sees {screen.label}</span>
-          <Button type="button" variant="ghost" size="icon-xs" aria-label="Don't send what is open" onClick={() => setSkippedScreen(screen.label)}><X aria-hidden="true" /></Button>
-        </span>
-      </div> : null}
-      {editorLive && !skipEditor ? <div className="flex px-2 pt-1 pb-2">
-        <span className="flex max-w-56 animate-in items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs duration-150 fade-in zoom-in-95">
-          <Orbit className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 truncate">Editor view</span>
-          <button type="button" aria-label="Do not send the editor view" onClick={() => setSkipEditor(true)} className="grid size-5 shrink-0 place-items-center rounded-pill text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
-        </span>
-      </div> : null}
       {attached.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Pictures to send">
         {attached.map((picture) => <li key={picture.id} className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- a data URL held in the browser */}
@@ -414,6 +403,8 @@ ${said.text}` : said.text));
         className={`max-h-[40dvh] min-h-9 w-auto min-w-0 overflow-y-auto px-2 py-2 text-base leading-normal placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap sm:max-h-64 sm:text-sm ${slim ? "-my-1 flex-1 basis-0" : "order-first basis-full"} ${recording ? "cursor-default text-muted-foreground" : ""}`}
       />
       <PromptInputActions className={`ml-auto min-w-0 items-center justify-end gap-1 px-0 ${slim ? "max-w-[60%] shrink-0" : "flex-1"}`}>
+        {!recording && sight ? <Button type="button" variant="ghost" size="icon-xs" className={`shrink-0 rounded-pill ${sees ? "text-accent" : "text-muted-foreground"}`} aria-pressed={sees} aria-label={`Tara sees ${sight}`} title={sees ? `Tara sees ${sight}. Press to leave it out.` : `Tara does not see ${sight}. Press to show it.`}
+          onClick={() => { setSkipEditor(sees); setSkippedScreen(sees ? screen?.label ?? null : null); }}>{sees ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</Button> : null}
         {recording ? null : <ModelPicker />}
         {viewer.status === "user" ? <VoiceButton onProblem={setPictureProblem} onRecording={setRecording} onSend={() => {
           // Speaking again cuts off: a reply still being written stops, so this one is answered now.
@@ -456,13 +447,13 @@ ${said.text}` : said.text));
   let main;
   if (guest && held !== null) {
     main = <ScrollArea className="flex-1">
-      <div className="mx-auto flex w-full max-w-3xl animate-in flex-col gap-4 px-4 py-6 duration-500 fade-in slide-in-from-bottom-3 sm:px-8">
+      <div className="mx-auto flex w-full max-w-3xl animate-in flex-col gap-4 px-[clamp(1rem,4%,2rem)] py-6 duration-500 fade-in slide-in-from-bottom-3">
         <Bubble role="user" text={held} images={attached.map((picture) => picture.url)} look={look} />
         <SignInCard next={next} />
       </div>
     </ScrollArea>;
   } else if (centered) {
-    main = <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-8">
+    main = <div className="flex min-h-0 flex-1 flex-col px-[clamp(1rem,4%,2rem)]">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
           {answering ? <BuddyAsk need={answering} big /> : <><BuddySky /><h1 className={`${speaks ? "mb-16" : "mb-6"} text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl`}>Where should we start?</h1></>}
@@ -484,7 +475,7 @@ ${said.text}` : said.text));
   } else {
     main = <>
         <Thread chat={chat} look={look} working={working} notice={notice} onOpenSession={onOpenSession} />
-        <div className="w-full shrink-0 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8">
+        <div className="w-full shrink-0 px-[clamp(1rem,4%,2rem)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}>{composerBox}</div>
         </div>
     </>;

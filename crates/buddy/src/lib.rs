@@ -19,7 +19,7 @@ pub use routes::router;
 
 /// Where things that need the person come from, by app id: the only way for an Orbit app to reach them. A new one is a
 /// file's worth of code in `sources.rs`. `scripts/app-lint.ts` makes every app say whether it has any.
-pub const SOURCES: &[&str] = &["messages", "chat"];
+pub const SOURCES: &[&str] = &["messages", "chat", "fellows"];
 
 /// How long "Later" puts something off.
 const LATER_HOURS: i32 = 2;
@@ -60,7 +60,7 @@ pub struct Need {
     pub source: &'static str,
     /// Its id where it came from.
     pub item: String,
-    /// `message`, `request`, `question` or `approval`.
+    /// `message`, `request`, `question`, `approval`, or from a Fellow `update` (a run finished) or `trouble`.
     pub kind: &'static str,
     pub from: String,
     pub image: Option<String>,
@@ -86,15 +86,27 @@ pub struct Need {
 }
 
 impl Need {
-    /// What is about to stop mattering, then people, then Tara, then strangers.
+    /// What is about to stop mattering, then people, then Tara and a Fellow in trouble, then strangers, then good news.
     fn rank(&self) -> (u8, i64) {
         let rank = match self.kind {
             _ if self.soon => 0,
             "message" => 1,
-            "question" | "approval" => 2,
+            "question" | "approval" | "trouble" => 2,
+            "update" => 4,
             _ => 3,
         };
         (rank, self.since)
+    }
+
+    /// A newer message or update makes a new item of the same conversation, or of the same Fellow.
+    fn is_or_follows(&self, source: &str, item: &str) -> bool {
+        let part = |text: &str| text.split(':').next().unwrap_or_default().to_owned();
+        let joins = match source {
+            "messages" => true,
+            "fellows" => self.kind == "update" && sources::is_update(item),
+            _ => false,
+        };
+        self.source == source && (self.item == item || (joins && part(&self.item) == part(item)))
     }
 }
 
@@ -177,6 +189,7 @@ impl Buddy {
     async fn waiting(&self, account: Uuid, chat: Option<Uuid>) -> Result<Vec<Need>> {
         let mut all = sources::messages(&self.messages, account).await?;
         all.extend(sources::chat(&self.db, account, chat, SOON_MINUTES).await?);
+        all.extend(sources::fellows(&self.db, account, chat).await?);
         all.sort_by_key(Need::rank);
         Ok(all)
     }
@@ -185,14 +198,10 @@ impl Buddy {
         let look = self.look(account).await?;
         let mut waiting = self.waiting(account, chat).await?;
         waiting.retain(|need| !look.as_ref().is_some_and(|look| look.quiet.iter().any(|source| source == need.source)));
-        // A newer message makes a new item of the same conversation.
-        let same = |need: &&Need| {
-            holding.is_some_and(|(source, item)| {
-                let part = |text: &str| text.split(':').next().unwrap_or_default().to_owned();
-                need.source == source && (need.item == item || (source == "messages" && part(&need.item) == part(item)))
-            })
-        };
-        let held = waiting.iter().find(same).cloned();
+        let held = waiting
+            .iter()
+            .find(|need| holding.is_some_and(|(source, item)| need.is_or_follows(source, item)))
+            .cloned();
         let put_off: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT source, item, greatest(1, ceil(extract(epoch FROM later_until - now())))::bigint FROM core.buddy_item
              WHERE account_id = $1 AND done_at IS NULL AND later_until > now()",
@@ -200,7 +209,12 @@ impl Buddy {
         .bind(account)
         .fetch_all(&self.db)
         .await?;
-        let off = |need: &Need| put_off.iter().find(|(source, item, _)| source == need.source && *item == need.item);
+        // Later is for this message, but for all of a Fellow's updates: one that runs every minute would come right back.
+        let off = |need: &Need| {
+            put_off
+                .iter()
+                .find(|(source, item, _)| source == need.source && (*item == need.item || (source == "fellows" && need.is_or_follows(source, item))))
+        };
         let (later, ready): (Vec<_>, Vec<_>) = waiting.into_iter().partition(|need| off(need).is_some());
         let again_in = later.iter().filter_map(|need| off(need).map(|(_, _, seconds)| *seconds)).min();
 
@@ -290,6 +304,7 @@ impl Buddy {
         let theirs = match source {
             "messages" => sources::own_message(&self.db, account, item).await?,
             "chat" => sources::own_answer(&self.db, account, item).await?,
+            "fellows" => sources::own_news(&self.db, account, item).await?,
             _ => false,
         };
         if !theirs {

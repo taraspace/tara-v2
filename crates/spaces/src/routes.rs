@@ -307,7 +307,18 @@ enum Part {
     Outside,
 }
 
+/// The most a player is given in one answer, however much it asks for; it asks again for what follows. A video that is
+/// paused, or watched on a slow line, then never leaves a half-read download open at the storage behind us.
+const PART: u64 = 2 * 1024 * 1024;
+
 fn part(range: Option<&str>, size: u64) -> Part {
+    match asked(range, size) {
+        Part::Bytes(first, last) => Part::Bytes(first, last.min(first + PART - 1)),
+        other => other,
+    }
+}
+
+fn asked(range: Option<&str>, size: u64) -> Part {
     let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit()).then(|| text.parse::<u64>().unwrap_or(u64::MAX));
     let Some((first, last)) = range.and_then(|range| range.strip_prefix("bytes=")).and_then(|range| range.split_once('-')) else {
         return Part::Whole;
@@ -481,7 +492,7 @@ async fn report(
 
 #[cfg(test)]
 mod tests {
-    use super::{Part::*, part};
+    use super::{PART, Part::*, part};
 
     #[test]
     fn a_range_is_read_or_the_whole_file_is_sent() {
@@ -508,6 +519,11 @@ mod tests {
         ] {
             assert_eq!(part(range, 100), expected, "{range:?}");
         }
+        // Never more than one part at a time, wherever it starts; the last is what is left.
+        assert_eq!(part(Some("bytes=0-"), 5 * PART), Bytes(0, PART - 1));
+        assert_eq!(part(Some("bytes=100-99999999"), 5 * PART), Bytes(100, PART + 99));
+        assert_eq!(part(Some("bytes=10485700-"), 5 * PART), Bytes(10_485_700, 5 * PART - 1));
+        assert_eq!(part(None, 5 * PART), Whole);
         assert_eq!(part(Some("bytes=0-"), 0), Outside);
         assert_eq!(part(Some("bytes=-5"), 0), Outside);
     }

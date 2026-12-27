@@ -21,7 +21,12 @@ pub const MAX_EDGE: u32 = 1920;
 /// Seconds one call may take, and calls at once on one core copy.
 pub const SECONDS: u64 = 120;
 /// Clips that may be joined into one, and the picture size they are all brought to.
-pub const MAX_CLIPS: usize = 5;
+pub const MAX_CLIPS: usize = 20;
+/// Pictures laid over a video at once, and seconds a still picture may be shown for.
+pub const MAX_LAYERS: usize = 12;
+/// Sounds placed under a video at once.
+pub const MAX_SOUNDS: usize = 8;
+pub const STILL: std::ops::RangeInclusive<f64> = 0.5..=30.0;
 const JOIN_SIZE: (u32, u32) = (1280, 720);
 pub const AT_ONCE: usize = 1;
 
@@ -44,6 +49,13 @@ pub enum Step {
     /// New width in pixels; the height follows. 2 to 1920.
     Resize {
         width: u32,
+    },
+    /// The exact size of the result, 64 to 1920 each way: 1920x1080 is wide, 1080x1920 a short, 1080x1080 a square.
+    Frame {
+        width: u32,
+        height: u32,
+        #[serde(default)]
+        fit: Fit,
     },
     /// 0.25 (slow) to 4 (fast); sound follows.
     Speed {
@@ -90,6 +102,145 @@ pub enum Direction {
     Out,
 }
 
+/// How a picture of another shape goes into a frame.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// All of it, over a blurred copy of itself.
+    #[default]
+    Blur,
+    /// It fills the frame and what sticks out is cut off.
+    Crop,
+    /// All of it, on black.
+    Black,
+}
+
+/// One clip: a video, or a still picture shown for `seconds`.
+pub struct Clip<'a> {
+    pub bytes: &'a [u8],
+    /// Only this piece of a video, in its own seconds.
+    pub start: f64,
+    pub end: Option<f64>,
+    /// How long a still picture is shown.
+    pub seconds: f64,
+    /// A still picture slowly comes nearer.
+    pub zoom: bool,
+    /// 0.25 to 4; the sound follows.
+    pub speed: f64,
+    /// Its own sound, 0 to 2 times.
+    pub volume: f64,
+    /// 0, 90, 180 or 270 degrees clockwise.
+    pub turn: u32,
+    pub look: Look,
+    /// How it comes in over the clip before it, and for how many seconds (0.1 to 3). The two overlap for that long, and
+    /// never for more than half of either. The first clip has nothing before it.
+    pub transition: Option<(Transition, f64)>,
+}
+
+/// How one clip gives way to the next. Without one it is a plain cut.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Transition {
+    Dissolve,
+    Black,
+    White,
+    /// The next pushes in from the right.
+    Slide,
+    /// The next pushes in from below.
+    Rise,
+    /// The next is uncovered from the right.
+    Wipe,
+    /// The next opens as a circle from the middle.
+    Circle,
+}
+
+impl Transition {
+    fn filter(self) -> &'static str {
+        match self {
+            Transition::Dissolve => "fade",
+            Transition::Black => "fadeblack",
+            Transition::White => "fadewhite",
+            Transition::Slide => "slideleft",
+            Transition::Rise => "slideup",
+            Transition::Wipe => "wipeleft",
+            Transition::Circle => "circleopen",
+        }
+    }
+}
+
+/// The colours of a clip. Each is nine numbers, the same ones the web editor shows it with (`lib/media/project.ts`).
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    None,
+    Mono,
+    Warm,
+    Cool,
+    Vivid,
+    Vintage,
+}
+
+impl Look {
+    fn filter(self) -> Option<&'static str> {
+        Some(match self {
+            Look::None => return None,
+            Look::Mono => "colorchannelmixer=.299:.587:.114:0:.299:.587:.114:0:.299:.587:.114",
+            Look::Warm => "colorchannelmixer=1.08:.04:0:0:.02:1:0:0:0:.02:.84",
+            Look::Cool => "colorchannelmixer=.86:.02:0:0:0:1:.02:0:0:.05:1.08",
+            Look::Vivid => "colorchannelmixer=1.28:-.235:-.045:0:-.12:1.165:-.045:0:-.12:-.235:1.355",
+            Look::Vintage => "colorchannelmixer=.63:.3:.09:0:.2:.72:.08:0:.16:.3:.44",
+        })
+    }
+}
+
+/// A sound placed at a moment of the finished video.
+pub struct Sound<'a> {
+    pub bytes: &'a [u8],
+    /// When it starts to play, in seconds of the result.
+    pub at: f64,
+    /// The piece of the file that is played.
+    pub start: f64,
+    pub end: Option<f64>,
+    pub volume: f64,
+    pub fade_in: f64,
+    pub fade_out: f64,
+}
+
+/// All that is laid over the clips: pictures on the picture, sounds under the sound.
+#[derive(Default)]
+pub struct Over<'a> {
+    pub layers: &'a [Layer<'a>],
+    pub sounds: &'a [Sound<'a>],
+}
+
+impl<'a> Clip<'a> {
+    pub fn whole(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            start: 0.0,
+            end: None,
+            seconds: 4.0,
+            zoom: false,
+            speed: 1.0,
+            volume: 1.0,
+            turn: 0,
+            look: Look::None,
+            transition: None,
+        }
+    }
+}
+
+/// A picture laid over the finished video. Its left, top and width are fractions of the frame; the height follows.
+pub struct Layer<'a> {
+    pub bytes: &'a [u8],
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+}
+
 /// What comes out.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -99,7 +250,7 @@ pub enum Output {
     Mp4,
     /// A looping picture, at most 480 pixels wide and 15 frames a second.
     Gif,
-    /// Only the sound, as MP3.
+    /// Only the sound, as MP3; the source may be a sound file itself. 20 minutes at most, which is about 19 MB.
     Mp3,
     /// One still picture, the first frame after the steps.
     Jpg,
@@ -159,6 +310,10 @@ pub fn check(steps: &[Step]) -> Result<()> {
                 }
             }
             Step::Resize { width } => within(f64::from(*width), 2.0, f64::from(MAX_EDGE), "width")?,
+            Step::Frame { width, height, .. } => {
+                within(f64::from(*width), 64.0, f64::from(MAX_EDGE), "frame width")?;
+                within(f64::from(*height), 64.0, f64::from(MAX_EDGE), "frame height")?;
+            }
             Step::Speed { factor } => within(*factor, 0.25, 4.0, "speed")?,
             Step::Rotate { degrees } => {
                 if ![0, 90, 180, 270].contains(degrees) {
@@ -218,6 +373,58 @@ pub fn kind(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// A still picture's demuxer, from its first bytes: JPEG, PNG or WebP.
+fn still_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpeg_pipe")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png_pipe")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp_pipe")
+    } else {
+        None
+    }
+}
+
+const fn even(edge: u32) -> u32 {
+    edge / 2 * 2
+}
+
+/// The filter that brings any picture to one size. `n` keeps the names of two of them apart in one chain.
+fn frame(width: u32, height: u32, fit: Fit, n: usize) -> String {
+    let (w, h) = (even(width), even(height));
+    match fit {
+        Fit::Crop => format!("scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"),
+        Fit::Black => format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"),
+        // Blurred at an eighth of the size: the same look for a small part of the work.
+        Fit::Blur => {
+            let (sw, sh) = (even(w / 8).max(8), even(h / 8).max(8));
+            format!(
+                "split[fa{n}][fb{n}];[fa{n}]scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},boxblur=4:2,eq=brightness=-0.08,scale={w}:{h}[fc{n}];\
+                 [fb{n}]scale={w}:{h}:force_original_aspect_ratio=decrease[fd{n}];[fc{n}][fd{n}]overlay=(W-w)/2:(H-h)/2,setsar=1"
+            )
+        }
+    }
+}
+
+/// The frame the steps end in. Nothing after it may change the size, so what is laid on top lands where it was put.
+fn framed(steps: &[Step]) -> Option<(u32, u32, Fit)> {
+    steps.iter().rev().find_map(|step| match step {
+        Step::Frame { width, height, fit } => Some(Some((even(*width), even(*height), *fit))),
+        Step::Crop { .. } | Step::Resize { .. } | Step::Rotate { .. } => Some(None),
+        _ => None,
+    })?
+}
+
+/// About how long the result plays, from the length of what goes in.
+fn lasts(steps: &[Step], seconds: f64) -> f64 {
+    steps.iter().fold(seconds, |now, step| match step {
+        Step::Trim { start, end } => (end.unwrap_or(now).min(now) - start).max(0.0),
+        Step::Speed { factor } => now / factor,
+        _ => now,
+    })
+}
+
 fn num(value: f64) -> String {
     let text = format!("{value:.3}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
@@ -272,6 +479,7 @@ pub fn filters(steps: &[Step], font: Option<&str>) -> Plan {
                 plan.video.push(format!("crop=trunc(iw*{width}/2)*2:trunc(ih*{height}/2)*2:iw*{x}:ih*{y}"));
             }
             Step::Resize { width } => plan.video.push(format!("scale={}:-2", width / 2 * 2)),
+            Step::Frame { width, height, fit } => plan.video.push(frame(*width, *height, *fit, plan.video.len())),
             Step::Speed { factor } => {
                 plan.video.push(format!("setpts=PTS/{}", num(*factor)));
                 plan.audio.push(tempo(*factor));
@@ -322,10 +530,65 @@ pub fn filters(steps: &[Step], font: Option<&str>) -> Plan {
     plan
 }
 
+/// Placed sounds as the program takes them: each one's demuxer and filter, and how long the result is.
+#[derive(Default)]
+pub struct Placed {
+    pub sounds: Vec<(&'static str, String)>,
+    pub seconds: f64,
+}
+
+impl Placed {
+    fn of(sounds: &[Sound<'_>], seconds: f64) -> Self {
+        let sounds = sounds
+            .iter()
+            .filter_map(|one| {
+                // Never past the end of the video, so a fade out is heard there.
+                let room = (seconds - one.at).max(0.1);
+                let long = one.end.map_or(room, |end| (end - one.start).min(room));
+                let mut filter = format!(
+                    "atrim=start={}:duration={},asetpts=PTS-STARTPTS,volume={}",
+                    num(one.start),
+                    num(long),
+                    num(one.volume)
+                );
+                if one.fade_in > 0.0 {
+                    filter.push_str(&format!(",afade=t=in:st=0:d={}", num(one.fade_in.min(long))));
+                }
+                if one.fade_out > 0.0 && one.end.is_some() {
+                    let fade = one.fade_out.min(long);
+                    filter.push_str(&format!(",afade=t=out:st={}:d={}", num(long - fade), num(fade)));
+                }
+                let wait = (one.at * 1000.0).round();
+                filter.push_str(&format!(",aresample=44100,aformat=channel_layouts=stereo,adelay={wait}:all=1"));
+                Some((sound_kind(one.bytes)?, filter))
+            })
+            .collect();
+        Self { sounds, seconds }
+    }
+
+    /// The graph that mixes them with the video's own sound, if that is kept, into `[a]`.
+    fn graph(&self, own: Option<&str>) -> String {
+        // The silence (the last input) comes first and says how long the mix is.
+        let mut graph = String::new();
+        let mut names = format!("[{}:a]", self.sounds.len() + 1);
+        if let Some(filter) = own {
+            graph.push_str(&format!("[0:a:0]{filter},aresample=44100,aformat=channel_layouts=stereo[own];"));
+            names.push_str("[own]");
+        }
+        for (i, (_, filter)) in self.sounds.iter().enumerate() {
+            graph.push_str(&format!("[{}:a:0]{filter}[s{i}];", i + 1));
+            names.push_str(&format!("[s{i}]"));
+        }
+        let count = self.sounds.len() + 1 + usize::from(own.is_some());
+        // The limiter keeps several loud sounds together from crackling.
+        format!("{graph}{names}amix=inputs={count}:duration=first:normalize=0,alimiter=limit=0.97:level=0[a]")
+    }
+}
+
 /// The whole argument list for one run (input `input`, result `output.<ext>`). With `music` (demuxer name and
 /// loudness) a sound file `music` is played under an MP4, looped to the video's length; `sound` says the video has
-/// its own sound.
-pub fn arguments(plan: &mut Plan, container: &str, output: Output, music: Option<(&str, f64)>, sound: bool) -> Vec<String> {
+/// its own sound. `placed` sounds are the inputs after it, `sound0` and on. `rate` is the most kilobits a second the picture may take.
+pub fn arguments(plan: &mut Plan, container: &str, output: Output, music: Option<(&str, f64)>, sound: bool, rate: u32, placed: &Placed) -> Vec<String> {
     let mut args: Vec<String> = [
         "-nostdin",
         "-threads",
@@ -346,7 +609,17 @@ pub fn arguments(plan: &mut Plan, container: &str, output: Output, music: Option
     if let (Some((kind, _)), Output::Mp4) = (music, output) {
         args.extend(["-stream_loop", "-1", "-f", kind, "-i", "music"].map(String::from));
     }
+    if matches!(output, Output::Mp4 | Output::Mp3) {
+        for (i, (kind, _)) in placed.sounds.iter().enumerate() {
+            args.extend(["-f", kind, "-i", &format!("sound{i}")].map(String::from));
+        }
+        if !placed.sounds.is_empty() {
+            args.extend(silence(placed.seconds));
+        }
+    }
     let (video, audio, mute) = (&mut plan.video, &plan.audio, plan.mute);
+    let own = if audio.is_empty() { "anull".to_owned() } else { audio.join(",") };
+    let mixed = (!placed.sounds.is_empty()).then(|| placed.graph((sound && !mute).then_some(own.as_str())));
     let mut put = |list: &[&str]| args.extend(list.iter().map(|s| (*s).to_owned()));
     match output {
         Output::Mp4 => {
@@ -375,6 +648,18 @@ pub fn arguments(plan: &mut Plan, container: &str, output: Output, music: Option
                         "-shortest",
                     ]);
                 }
+                None if mixed.is_some() => put(&[
+                    "-filter_complex",
+                    mixed.as_deref().unwrap_or_default(),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "[a]",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "160k",
+                ]),
                 None if mute => put(&["-an"]),
                 None => {
                     if !audio.is_empty() {
@@ -389,7 +674,11 @@ pub fn arguments(plan: &mut Plan, container: &str, output: Output, music: Option
                 "-preset",
                 "veryfast",
                 "-crf",
-                "26",
+                "23",
+                "-maxrate",
+                &format!("{rate}k"),
+                "-bufsize",
+                &format!("{}k", rate * 2),
                 "-movflags",
                 "+faststart",
                 "-t",
@@ -406,10 +695,12 @@ pub fn arguments(plan: &mut Plan, container: &str, output: Output, music: Option
             put(&["-vf", &video.join(","), "-an", "-t", "30", "output.gif"]);
         }
         Output::Mp3 => {
-            if !audio.is_empty() {
+            if let Some(graph) = &mixed {
+                put(&["-filter_complex", graph, "-map", "[a]"]);
+            } else if !audio.is_empty() {
                 put(&["-af", &audio.join(",")]);
             }
-            put(&["-vn", "-c:a", "libmp3lame", "-b:a", "128k", "-t", "600", "output.mp3"]);
+            put(&["-vn", "-c:a", "libmp3lame", "-b:a", "128k", "-t", "1200", "output.mp3"]);
         }
         Output::Jpg => {
             if !video.is_empty() {
@@ -442,6 +733,11 @@ pub fn music_kind(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// The demuxer for a sound file that is edited by itself: what music may be, and FLAC.
+fn sound_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"fLaC") { Some("flac") } else { music_kind(bytes) }
+}
+
 /// A font path made safe for a filter: forward slashes, colons and quotes escaped.
 fn font_path(path: &str) -> String {
     path.replace('\\', "/").replace(':', "\\:").replace('\'', "\\'")
@@ -454,14 +750,90 @@ fn slots() -> &'static Semaphore {
 
 /// Runs the steps on a video and returns the result's bytes.
 pub async fn edit(binary: &Path, source: &[u8], steps: &[Step], output: Output) -> std::result::Result<Vec<u8>, Failure> {
-    edit_joined(binary, &[source], steps, output, None).await
+    edit_joined(binary, &[Clip::whole(source)], steps, output, None, &Over::default()).await
 }
 
 /// Like `edit`, but with several clips played one after the other first (the first clip's sound and picture, then the
-/// next, up to `MAX_CLIPS`). Every clip is brought to 1280x720 at 30 frames with stereo sound (silence where a clip has
-/// none) so they fit together; then the steps run on the whole.
-pub async fn edit_joined(binary: &Path, sources: &[&[u8]], steps: &[Step], output: Output, music: Option<Music<'_>>) -> std::result::Result<Vec<u8>, Failure> {
+/// next, up to `MAX_CLIPS`). A clip may be a still picture. Every clip is brought to the size of the `frame` step, or
+/// 1280x720 without one, at 30 frames with stereo sound (silence where a clip has none) so they fit together; then the
+/// steps run on the whole, the layers go on top and the placed sounds under it. With no clips at all, the placed sounds
+/// alone make an MP3.
+pub async fn edit_joined(
+    binary: &Path,
+    clips: &[Clip<'_>],
+    steps: &[Step],
+    output: Output,
+    music: Option<Music<'_>>,
+    over: &Over<'_>,
+) -> std::result::Result<Vec<u8>, Failure> {
+    edit_timed(binary, clips, steps, output, music, over).await.map(|(bytes, _)| bytes)
+}
+
+/// `edit_joined`, and how long it waited for other edits before its own began.
+pub async fn edit_timed(
+    binary: &Path,
+    clips: &[Clip<'_>],
+    steps: &[Step],
+    output: Output,
+    music: Option<Music<'_>>,
+    over: &Over<'_>,
+) -> std::result::Result<(Vec<u8>, Duration), Failure> {
     check(steps).map_err(|error| Failure::Theirs(error.1))?;
+    let layers = over.layers;
+    if over.sounds.len() > MAX_SOUNDS || (music.is_some() && !over.sounds.is_empty()) {
+        return Err(Failure::Theirs(format!("Give `music` or up to {MAX_SOUNDS} placed sounds, not both")));
+    }
+    for one in over.sounds {
+        let end = one.end.unwrap_or(36_000.0);
+        let numbers = [
+            (one.at, 0.0, 36_000.0),
+            (one.start, 0.0, 36_000.0),
+            (end, 0.0, 36_000.0),
+            (one.volume, 0.0, 2.0),
+            (one.fade_in, 0.0, 30.0),
+            (one.fade_out, 0.0, 30.0),
+        ];
+        if end <= one.start || numbers.into_iter().any(|(value, low, high)| within(value, low, high, "").is_err()) {
+            return Err(Failure::Theirs("a placed sound's times or volume are out of range".into()));
+        }
+        if one.bytes.len() > MAX_BYTES || sound_kind(one.bytes).is_none() {
+            return Err(Failure::Theirs("a placed sound must be an MP3, WAV, Ogg, FLAC or M4A file".into()));
+        }
+    }
+    if layers.len() > MAX_LAYERS {
+        return Err(Failure::Theirs(format!("At most {MAX_LAYERS} pictures can be laid on top")));
+    }
+    if !layers.is_empty() && framed(steps).is_none() {
+        return Err(Failure::Theirs(
+            "to lay pictures on top, give the size with a `frame` step, after any crop, resize or rotate".into(),
+        ));
+    }
+    for layer in layers {
+        let placed = [(layer.x, -1.0, 1.0), (layer.y, -1.0, 1.0), (layer.width, 0.01, 2.0)];
+        let timed = [layer.start, layer.end].into_iter().flatten().map(|at| (at, 0.0, 36_000.0));
+        if placed.into_iter().chain(timed).any(|(value, low, high)| within(value, low, high, "").is_err()) {
+            return Err(Failure::Theirs("a picture on top is placed outside the video or its times".into()));
+        }
+        if layer.bytes.len() > MAX_BYTES || still_kind(layer.bytes).is_none() {
+            return Err(Failure::Theirs("a picture on top must be a JPEG, PNG or WebP".into()));
+        }
+    }
+    let sources: Vec<&[u8]> = clips.iter().map(|clip| clip.bytes).collect();
+    for clip in clips {
+        let ends = clip.end.unwrap_or(36_000.0);
+        if within(clip.start, 0.0, 36_000.0, "").is_err() || !ends.is_finite() || ends <= clip.start || !STILL.contains(&clip.seconds) {
+            return Err(Failure::Theirs(
+                "a clip must end after it starts, and a picture is shown for 0.5 to 30 seconds".into(),
+            ));
+        }
+        let over = clip.transition.map_or(0.5, |(_, seconds)| seconds);
+        let numbers = [(clip.speed, 0.25, 4.0), (clip.volume, 0.0, 2.0), (over, 0.1, 3.0)];
+        if numbers.into_iter().any(|(value, low, high)| within(value, low, high, "").is_err()) || ![0, 90, 180, 270].contains(&clip.turn) {
+            return Err(Failure::Theirs(
+                "a clip's speed is 0.25 to 4, its volume 0 to 2, its transition 0.1 to 3 seconds and its turn 0, 90, 180 or 270".into(),
+            ));
+        }
+    }
     let font = std::env::var("FFMPEG_FONT")
         .ok()
         .filter(|path| !path.trim().is_empty() && Path::new(path).is_file());
@@ -481,26 +853,43 @@ pub async fn edit_joined(binary: &Path, sources: &[&[u8]], steps: &[Step], outpu
         }
         None => None,
     };
-    if sources.is_empty() || sources.len() > MAX_CLIPS {
+    let only_sounds = sources.is_empty() && output == Output::Mp3 && !over.sounds.is_empty();
+    if only_sounds && over.sounds.iter().any(|one| one.end.is_none()) {
+        return Err(Failure::Theirs("sounds without a video each need an `end`".into()));
+    }
+    if (sources.is_empty() && !only_sounds) || sources.len() > MAX_CLIPS {
         return Err(Failure::Theirs(format!("Send 1 to {MAX_CLIPS} videos")));
     }
     let mut kinds = Vec::new();
-    for source in sources {
+    for source in &sources {
         if source.is_empty() || source.len() > MAX_BYTES {
             return Err(Failure::Theirs("That video is too big".into()));
         }
-        kinds.push(kind(source).ok_or_else(|| Failure::Theirs("That file is not an MP4, MOV, WebM, MKV or GIF video".into()))?);
+        // One sound file can be cut and changed too, as long as sound is what comes out.
+        let sound = if output == Output::Mp3 && sources.len() == 1 {
+            sound_kind(source)
+        } else {
+            None
+        };
+        kinds.push(
+            kind(source)
+                .or(sound)
+                .or(still_kind(source).filter(|_| output != Output::Mp3 || sources.len() > 1 || !over.sounds.is_empty()))
+                .ok_or_else(|| Failure::Theirs("That file is not an MP4, MOV, WebM, MKV or GIF video, or a JPEG, PNG or WebP picture".into()))?,
+        );
     }
+    let asked = std::time::Instant::now();
     let _slot = slots().acquire().await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let waited = asked.elapsed();
     let folder = std::env::temp_dir().join(format!("ffmpeg-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&folder).await.map_err(|error| Failure::Ours(error.to_string()))?;
     let result = tokio::time::timeout(
         Duration::from_secs(SECONDS),
-        inside(binary, &folder, sources, &kinds, steps, output, font.as_deref(), music),
+        inside(binary, &folder, clips, &kinds, steps, output, font.as_deref(), music, over),
     )
     .await;
     let _ = tokio::fs::remove_dir_all(&folder).await;
-    result.unwrap_or(Err(Failure::Late))
+    result.unwrap_or(Err(Failure::Late)).map(|bytes| (bytes, waited))
 }
 
 /// One call of the program in the scratch folder: nothing handed to it but the arguments. What it printed on its
@@ -545,13 +934,27 @@ async fn run(binary: &Path, folder: &Path, args: Vec<String>) -> std::result::Re
     Err((Failure::Theirs(last), said))
 }
 
+/// Silence of a known length, as an input of its own. Made inside a filter graph (`anullsrc`, `apad`) beside a file that
+/// is read for its picture too, it can stop ffmpeg 7 for ever.
+fn silence(seconds: f64) -> Vec<String> {
+    list(&["-f", "lavfi", "-t", &format!("{seconds:.3}"), "-i", "anullsrc=r=44100:cl=stereo"])
+}
+
 fn list(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// Brings one clip to the common size, rate and sound and writes it as `n{i}.mp4`.
-async fn normalise(binary: &Path, folder: &Path, i: usize, container: &str) -> std::result::Result<(), Failure> {
-    let (w, h) = JOIN_SIZE;
+/// Brings one clip to the common size, rate and sound, writes it as `n{i}.mov` and says how long it plays: a whole number
+/// of frames, for picture and sound alike.
+async fn normalise(
+    binary: &Path,
+    folder: &Path,
+    i: usize,
+    container: &str,
+    clip: &Clip<'_>,
+    (w, h, fit): (u32, u32, Fit),
+) -> std::result::Result<f64, Failure> {
+    let still = still_kind(clip.bytes).is_some();
     let name = format!("src{i}");
     // With no output, the program lists what the file holds and stops with an error: only the listing is wanted.
     let listing = match run(
@@ -563,9 +966,68 @@ async fn normalise(binary: &Path, folder: &Path, i: usize, container: &str) -> s
     {
         Ok(said) | Err((_, said)) => said,
     };
-    let sound = listing.contains("Audio:");
-    let video = format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p");
-    let out = format!("n{i}.mp4");
+    let sound = listing.contains("Audio:") && !still;
+    let mut whole = seconds_of(&listing);
+    if whole == 0.0 && !still && clip.end.is_none() {
+        // What a browser records does not say how long it is; written again without being made again, it does.
+        let copy = format!("copy{i}.mkv");
+        let again = [
+            "-nostdin",
+            "-y",
+            "-hide_banner",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            container,
+            "-i",
+            &name,
+            "-c",
+            "copy",
+            &copy,
+        ];
+        run(binary, folder, list(&again)).await.map_err(|(failure, _)| failure)?;
+        let listed = run(binary, folder, list(&["-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-i", &copy])).await;
+        whole = seconds_of(&match listed {
+            Ok(said) | Err((_, said)) => said,
+        });
+    }
+    // How long the clip plays. A piece that goes on past the end of its file plays to there.
+    let piece = if still {
+        clip.seconds
+    } else {
+        let end = clip.end.map_or(whole, |end| if whole > 0.0 { end.min(whole) } else { end });
+        if end <= clip.start {
+            return Err(Failure::Theirs("a clip starts after its video ends".into()));
+        }
+        (end - clip.start) / clip.speed
+    };
+    let piece = (piece.min(600.0) * 30.0).round().max(1.0) / 30.0;
+    let mut video = match clip.turn {
+        90 => "transpose=1,",
+        180 => "hflip,vflip,",
+        270 => "transpose=2,",
+        _ => "",
+    }
+    .to_owned();
+    video.push_str(&frame(w, h, fit, 0));
+    if still && clip.zoom {
+        // Drawn half as big again first, or the slow move shakes from pixel to pixel.
+        let (bw, bh) = (even(w * 3 / 2), even(h * 3 / 2));
+        let frames = (clip.seconds * 30.0).round().max(1.0);
+        video = format!("{video},scale={bw}:{bh},zoompan=z='1+0.1*on/{frames}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={w}x{h}:fps=30,setsar=1");
+    }
+    if let Some(look) = clip.look.filter() {
+        video.push_str(&format!(",format=gbrp,{look}"));
+    }
+    let mut heard = format!("aresample=44100,aformat=channel_layouts=stereo,volume={}", num(clip.volume));
+    if clip.speed != 1.0 && !still {
+        video.push_str(&format!(",setpts=PTS/{}", num(clip.speed)));
+        heard.push_str(&format!(",{}", tempo(clip.speed)));
+    }
+    // A picture or sound that ends a little before the other is held to the end, or the next clip would come early.
+    video.push_str(&format!(",fps=30,tpad=stop_mode=clone:stop_duration={piece:.3},format=yuv420p"));
+    let heard = format!("[0:a:0]{heard}[own];[own][1:a]concat=n=2:v=0:a=1[a]");
+    let out = format!("n{i}.mov");
     let mut args = list(&[
         "-nostdin",
         "-threads",
@@ -576,92 +1038,194 @@ async fn normalise(binary: &Path, folder: &Path, i: usize, container: &str) -> s
         "error",
         "-protocol_whitelist",
         "file",
-        "-f",
-        container,
-        "-i",
-        &name,
     ]);
-    if sound {
-        args.extend(list(&[
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0",
-            "-af",
-            "aresample=44100,aformat=channel_layouts=stereo",
-        ]));
+    let (from, long) = (
+        num(clip.start),
+        num(if still {
+            clip.seconds
+        } else {
+            clip.end.map_or(600.0, |end| end - clip.start)
+        }),
+    );
+    if still {
+        args.extend(list(&["-loop", "1", "-framerate", "30"]));
     } else {
-        args.extend(list(&[
-            "-f",
-            "lavfi",
-            "-i",
-            "anullsrc=r=44100:cl=stereo",
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a:0",
-            "-shortest",
-        ]));
+        args.extend(list(&["-ss", &from]));
+    }
+    args.extend(list(&["-t", &long, "-f", container, "-i", &name]));
+    // The silence goes on after its own sound, or stands in for it.
+    args.extend(silence(piece));
+    if sound {
+        args.extend(list(&["-map", "0:v:0", "-filter_complex", &heard, "-map", "[a]"]));
+    } else {
+        args.extend(list(&["-map", "0:v:0", "-map", "1:a:0"]));
     }
     args.extend(list(&[
-        "-vf", &video, "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-c:a", "aac", "-b:a", "128k", "-t", "600", &out,
+        // Made again after this, so quick and close to the original rather than small.
+        "-vf",
+        &video,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "18",
+        "-c:a",
+        "pcm_s16le",
+        "-t",
+        &format!("{piece:.6}"),
+        &out,
     ]));
-    run(binary, folder, args).await.map(|_| ()).map_err(|(failure, _)| failure)
+    run(binary, folder, args).await.map_err(|(failure, _)| failure)?;
+    Ok(piece)
+}
+
+/// The graph that plays the clips one after the other, each coming in the way it asks to, into `[v]` and `[a]`.
+fn joining(clips: &[Clip<'_>], long: &[f64]) -> String {
+    let mut graph = String::new();
+    for i in 0..clips.len() {
+        graph.push_str(&format!("[{i}:v]fps=30,settb=AVTB[v{i}];[{i}:a]asetpts=PTS-STARTPTS[a{i}];"));
+    }
+    let (mut video, mut audio, mut so_far) = ("v0".to_owned(), "a0".to_owned(), long[0]);
+    for i in 1..clips.len() {
+        match clips[i].transition {
+            Some((way, seconds)) => {
+                let over = overlap(seconds, long[i - 1], long[i]);
+                graph.push_str(&format!(
+                    "[{video}][v{i}]xfade=transition={}:duration={over:.6}:offset={:.6},fps=30,settb=AVTB[x{i}];[{audio}][a{i}]acrossfade=d={over:.6}[y{i}];",
+                    way.filter(),
+                    so_far - over
+                ));
+                so_far += long[i] - over;
+            }
+            None => {
+                graph.push_str(&format!(
+                    "[{video}][v{i}]concat=n=2:v=1:a=0,fps=30,settb=AVTB[x{i}];[{audio}][a{i}]concat=n=2:v=0:a=1[y{i}];"
+                ));
+                so_far += long[i];
+            }
+        }
+        (video, audio) = (format!("x{i}"), format!("y{i}"));
+    }
+    format!("{graph}[{video}]null[v];[{audio}]anull[a]")
+}
+
+/// How long two clips overlap: never more than half of either, in whole frames. The web editor counts the same way.
+fn overlap(seconds: f64, before: f64, after: f64) -> f64 {
+    (seconds.min(before / 2.0).min(after / 2.0) * 30.0).floor().max(1.0) / 30.0
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn inside(
     binary: &Path,
     folder: &Path,
-    sources: &[&[u8]],
+    clips: &[Clip<'_>],
     kinds: &[&str],
     steps: &[Step],
     output: Output,
     font: Option<&str>,
     music: Option<(Music<'_>, &str)>,
+    over: &Over<'_>,
 ) -> std::result::Result<Vec<u8>, Failure> {
+    let layers = over.layers;
     let ours = |error: std::io::Error| Failure::Ours(error.to_string());
-    let mut container = kinds[0];
-    if sources.len() == 1 {
-        tokio::fs::write(folder.join("input"), sources[0]).await.map_err(ours)?;
+    let mut container = kinds.first().copied().unwrap_or("wav");
+    let alone = clips.first().filter(|only| {
+        clips.len() == 1
+            && still_kind(only.bytes).is_none()
+            && (only.start, only.end, only.speed, only.volume, only.turn, only.look) == (0.0, None, 1.0, 1.0, 0, Look::None)
+    });
+    let mut kept = steps.to_vec();
+    if clips.is_empty() {
+        // Silence as long as the sounds, which are then mixed over it.
+        let ends = over.sounds.iter().map(|one| one.at + one.end.unwrap_or(one.start) - one.start);
+        let seconds = format!("{:.3}", ends.fold(0.1, f64::max).min(1200.0));
+        let quiet = [
+            "-nostdin",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=8000:cl=mono",
+            "-t",
+            &seconds,
+            "-f",
+            "wav",
+            "input",
+        ];
+        run(binary, folder, list(&quiet)).await.map_err(|(failure, _)| failure)?;
+    } else if let Some(only) = alone {
+        tokio::fs::write(folder.join("input"), only.bytes).await.map_err(ours)?;
     } else {
-        let mut listing = String::new();
-        for (i, source) in sources.iter().enumerate() {
-            tokio::fs::write(folder.join(format!("src{i}")), source).await.map_err(ours)?;
-            normalise(binary, folder, i, kinds[i]).await?;
-            listing.push_str(&format!("file 'n{i}.mp4'\n"));
+        let size = framed(steps).unwrap_or((JOIN_SIZE.0, JOIN_SIZE.1, Fit::Black));
+        // The clips are made in the frame's size already.
+        if !steps
+            .iter()
+            .any(|step| matches!(step, Step::Crop { .. } | Step::Resize { .. } | Step::Rotate { .. }))
+        {
+            kept.retain(|step| !matches!(step, Step::Frame { .. }));
         }
-        tokio::fs::write(folder.join("list.txt"), listing).await.map_err(ours)?;
-        // The pieces were all made the same way, so they are joined without being made again.
-        run(
-            binary,
-            folder,
-            list(&[
-                "-nostdin",
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-protocol_whitelist",
-                "file",
-                "-f",
-                "concat",
-                "-safe",
-                "1",
-                "-i",
-                "list.txt",
-                "-c",
-                "copy",
-                "-f",
-                "mp4",
-                "input",
-            ]),
-        )
-        .await
-        .map_err(|(failure, _)| failure)?;
+        let mut listing = String::new();
+        let mut long = Vec::new();
+        for (i, clip) in clips.iter().enumerate() {
+            tokio::fs::write(folder.join(format!("src{i}")), clip.bytes).await.map_err(ours)?;
+            long.push(normalise(binary, folder, i, kinds[i], clip, size).await?);
+            listing.push_str(&format!("file 'n{i}.mov'\n"));
+        }
+        let mut args = list(&["-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file"]);
+        if clips.iter().skip(1).any(|clip| clip.transition.is_some()) {
+            for i in 0..clips.len() {
+                args.extend(list(&["-i", &format!("n{i}.mov")]));
+            }
+            args.extend(list(&["-filter_complex", &joining(clips, &long), "-map", "[v]", "-map", "[a]"]));
+            args.extend(list(&[
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "18",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "pcm_s16le",
+            ]));
+        } else {
+            // The pieces were all made the same way, so they are joined without being made again.
+            tokio::fs::write(folder.join("list.txt"), listing).await.map_err(ours)?;
+            args.extend(list(&["-f", "concat", "-safe", "1", "-i", "list.txt", "-c", "copy"]));
+        }
+        args.extend(list(&["-f", "mov", "input"]));
+        run(binary, folder, args).await.map_err(|(failure, _)| failure)?;
         container = "mov,mp4,m4a,3gp,3g2,mj2";
     }
-    let mut plan = filters(steps, font);
+    let mut plan = filters(&kept, font);
+    // On top of everything but the last fades, so a fade takes the words and pictures along.
+    let mut top = plan.video.len();
+    while top > 0 && plan.video[top - 1].starts_with("fade=") {
+        top -= 1;
+    }
+    let across = framed(steps).map_or(JOIN_SIZE.0, |(width, ..)| width);
+    for (i, layer) in layers.iter().enumerate() {
+        let kind = still_kind(layer.bytes).unwrap_or("png_pipe");
+        tokio::fs::write(folder.join(format!("layer{i}")), layer.bytes).await.map_err(ours)?;
+        let when = match (layer.start, layer.end) {
+            (None, None) => String::new(),
+            (start, Some(end)) => format!(":enable='between(t,{},{})'", num(start.unwrap_or(0.0)), num(end)),
+            (Some(start), None) => format!(":enable='gte(t,{})'", num(start)),
+        };
+        let wide = ((f64::from(across) * layer.width).round() as u32).max(2);
+        plan.video.insert(
+            top + i,
+            format!(
+                "null[lb{i}];movie=layer{i}:f={kind},scale={wide}:-1,format=rgba[lp{i}];[lb{i}][lp{i}]overlay=W*{}:H*{}:eof_action=repeat{when}",
+                num(layer.x),
+                num(layer.y)
+            ),
+        );
+    }
     for (file, words) in &plan.words {
         tokio::fs::write(folder.join(file), words).await.map_err(ours)?;
     }
@@ -682,7 +1246,16 @@ async fn inside(
         }
         None => None,
     };
-    run(binary, folder, arguments(&mut plan, container, output, music_args, sound))
+    // Held to what fits in the largest file, less the sound and some room.
+    let seconds = lasts(&kept, seconds_of(&listing)).clamp(1.0, 600.0);
+    let rate = ((MAX_BYTES as f64 * 8.0 * 0.92 / seconds / 1000.0) - 140.0).clamp(300.0, 10_000.0) as u32;
+    for (i, one) in over.sounds.iter().enumerate() {
+        tokio::fs::write(folder.join(format!("sound{i}")), one.bytes).await.map_err(ours)?;
+    }
+    // Sounds alone may be longer than a video.
+    let whole = if clips.is_empty() { seconds_of(&listing) } else { seconds };
+    let placed = Placed::of(over.sounds, whole);
+    run(binary, folder, arguments(&mut plan, container, output, music_args, sound, rate, &placed))
         .await
         .map_err(|(failure, _)| failure)?;
     let made = tokio::fs::read(folder.join(format!("output.{}", output.extension()))).await.map_err(ours)?;
@@ -910,6 +1483,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overlaps_take_half_a_clip_at_most() {
+        assert_eq!(overlap(0.5, 4.0, 4.0), 0.5);
+        assert_eq!(overlap(3.0, 4.0, 1.0), 0.5);
+        assert_eq!(overlap(0.5, 0.05, 4.0), 1.0 / 30.0);
+    }
+
+    #[test]
     fn reads_the_duration_line() {
         assert_eq!(seconds_of("  Duration: 00:01:02.50, start: 0.0, bitrate: 1 kb/s"), 62.5);
         assert_eq!(seconds_of("nothing here"), 0.0);
@@ -1098,15 +1678,27 @@ mod tests {
         let quiet = std::fs::read(folder.join("q.mp4")).unwrap();
         let joined = edit_joined(
             Path::new(&binary),
-            &[&source, &quiet],
+            &[Clip::whole(&source), Clip::whole(&quiet)],
             &[Step::Trim { start: 1.0, end: None }],
             Output::Mp4,
             None,
+            &Over::default(),
         )
         .await
         .unwrap();
         assert_eq!(&joined[4..8], b"ftyp");
-        assert!(edit_joined(Path::new(&binary), &[&source, b"#EXTM3U\n"], &[], Output::Mp4, None).await.is_err());
+        assert!(
+            edit_joined(
+                Path::new(&binary),
+                &[Clip::whole(&source), Clip::whole(b"#EXTM3U\n")],
+                &[],
+                Output::Mp4,
+                None,
+                &Over::default()
+            )
+            .await
+            .is_err()
+        );
         // Words on the picture when a font is named, and music under a video with and without its own sound.
         if std::env::var_os("FFMPEG_FONT").is_some_and(|f| std::path::Path::new(&f).is_file()) {
             let words = Step::Text {
@@ -1128,13 +1720,210 @@ mod tests {
             .unwrap();
         assert!(tune.success());
         let tune = std::fs::read(folder.join("tune.mp3")).unwrap();
+        // A song by itself: cut into sound, never into a picture.
+        let cut = [Step::Trim { start: 0.2, end: Some(0.8) }];
+        assert!(!edit(Path::new(&binary), &tune, &cut, Output::Mp3).await.unwrap().is_empty());
+        assert!(edit(Path::new(&binary), &tune, &cut, Output::Mp4).await.is_err());
         for video in [&source, &quiet] {
             let music = Music { bytes: &tune, volume: 0.5 };
-            let out = edit_joined(Path::new(&binary), &[video], &[], Output::Mp4, Some(music)).await.unwrap();
+            let out = edit_joined(Path::new(&binary), &[Clip::whole(video)], &[], Output::Mp4, Some(music), &Over::default())
+                .await
+                .unwrap();
             assert_eq!(&out[4..8], b"ftyp");
         }
         let music = Music { bytes: &tune, volume: 0.5 };
-        assert!(edit_joined(Path::new(&binary), &[&source], &[], Output::Gif, Some(music)).await.is_err());
+        assert!(
+            edit_joined(Path::new(&binary), &[Clip::whole(&source)], &[], Output::Gif, Some(music), &Over::default())
+                .await
+                .is_err()
+        );
+        // A short from a video, a picture and words laid on top; its real size is read back from the file.
+        let still = edit(Path::new(&binary), &source, &[], Output::Jpg).await.unwrap();
+        let sizes = |bytes: &[u8]| {
+            std::fs::write(folder.join("check.mp4"), bytes).unwrap();
+            let said = std::process::Command::new(&binary)
+                .current_dir(&folder)
+                .args(["-hide_banner", "-i", "check.mp4"])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&said.stderr).into_owned()
+        };
+        for (width, height, fit) in [(1080, 1920, Fit::Blur), (1920, 1080, Fit::Black), (1080, 1080, Fit::Crop)] {
+            let clips = [
+                Clip {
+                    start: 0.5,
+                    end: Some(1.5),
+                    ..Clip::whole(&source)
+                },
+                Clip {
+                    seconds: 1.0,
+                    zoom: true,
+                    ..Clip::whole(&still)
+                },
+            ];
+            let layers = [Layer {
+                bytes: &still,
+                x: 0.1,
+                y: 0.1,
+                width: 0.3,
+                start: Some(0.2),
+                end: Some(1.0),
+            }];
+            let steps = [
+                Step::Frame { width, height, fit },
+                Step::Fade {
+                    direction: Direction::Out,
+                    start: 1.5,
+                    duration: 0.5,
+                },
+            ];
+            let made = edit_joined(Path::new(&binary), &clips, &steps, Output::Mp4, None, &Over { layers: &layers, sounds: &[] })
+                .await
+                .unwrap();
+            let said = sizes(&made);
+            assert!(said.contains(&format!("{width}x{height}")), "{said}");
+            assert!((1.9..2.2).contains(&seconds_of(&said)), "{said}");
+            let one = edit_joined(
+                Path::new(&binary),
+                &[Clip::whole(&source)],
+                &steps,
+                Output::Mp4,
+                None,
+                &Over { layers: &layers, sounds: &[] },
+            )
+            .await
+            .unwrap();
+            assert!(sizes(&one).contains(&format!("{width}x{height}")));
+        }
+        // Without a size there is nothing to place a picture by.
+        let lost = Layer {
+            bytes: &still,
+            x: 0.0,
+            y: 0.0,
+            width: 0.5,
+            start: None,
+            end: None,
+        };
+        assert!(
+            edit_joined(
+                Path::new(&binary),
+                &[Clip::whole(&source)],
+                &[],
+                Output::Mp4,
+                None,
+                &Over { layers: &[lost], sounds: &[] }
+            )
+            .await
+            .is_err()
+        );
+        // Three scenes with every transition between them: each its own speed, turn, loudness and look. The first is
+        // 1.5 s, the second 2 and the third 1, and each transition of 0.5 s takes that much off.
+        let small = [Step::Frame {
+            width: 320,
+            height: 180,
+            fit: Fit::Black,
+        }];
+        let late = Sound {
+            bytes: &tune,
+            at: 2.0,
+            start: 0.1,
+            end: Some(0.9),
+            volume: 0.8,
+            fade_in: 0.2,
+            fade_out: 0.2,
+        };
+        let ways = [
+            Transition::Dissolve,
+            Transition::Black,
+            Transition::White,
+            Transition::Slide,
+            Transition::Rise,
+            Transition::Wipe,
+            Transition::Circle,
+        ];
+        let looks = [Look::None, Look::Mono, Look::Warm, Look::Cool, Look::Vivid, Look::Vintage, Look::None];
+        for (way, look) in ways.into_iter().zip(looks) {
+            let scenes = [
+                Clip {
+                    speed: 2.0,
+                    turn: 90,
+                    volume: 0.5,
+                    look,
+                    ..Clip::whole(&source)
+                },
+                Clip {
+                    start: 1.0,
+                    end: Some(2.0),
+                    speed: 0.5,
+                    transition: Some((way, 0.5)),
+                    ..Clip::whole(&source)
+                },
+                Clip {
+                    seconds: 1.0,
+                    transition: Some((way, 3.0)),
+                    look,
+                    ..Clip::whole(&still)
+                },
+            ];
+            let over = Over {
+                layers: &[],
+                sounds: std::slice::from_ref(&late),
+            };
+            for output in [Output::Mp4, Output::Mp3] {
+                let made = edit_joined(Path::new(&binary), &scenes, &small, output, None, &over).await.unwrap();
+                let said = sizes(&made);
+                assert!(
+                    (3.4..3.65).contains(&seconds_of(&said)) && said.contains("Audio:"),
+                    "{way:?} {output:?}: {said}"
+                );
+            }
+        }
+        // Longer and bigger, with everything at once: a short clip does not fill the queues that a real one does.
+        let scenes = [
+            Clip {
+                speed: 0.5,
+                ..Clip::whole(&source)
+            },
+            Clip {
+                speed: 0.25,
+                transition: Some((Transition::Circle, 0.5)),
+                ..Clip::whole(&source)
+            },
+        ];
+        let big = [Step::Frame {
+            width: 720,
+            height: 1280,
+            fit: Fit::Blur,
+        }];
+        let layers = [Layer {
+            bytes: &still,
+            x: 0.1,
+            y: 0.1,
+            width: 0.3,
+            start: None,
+            end: None,
+        }];
+        let over = Over {
+            layers: &layers,
+            sounds: std::slice::from_ref(&late),
+        };
+        let made = edit_joined(Path::new(&binary), &scenes, &big, Output::Mp4, None, &over).await.unwrap();
+        assert!((17.3..17.7).contains(&seconds_of(&sizes(&made))));
+        // Sounds with no video at all.
+        let over = Over {
+            layers: &[],
+            sounds: std::slice::from_ref(&late),
+        };
+        let heard = edit_joined(Path::new(&binary), &[], &[], Output::Mp3, None, &over).await.unwrap();
+        assert!((2.7..3.0).contains(&seconds_of(&sizes(&heard))));
+        assert!(edit_joined(Path::new(&binary), &[], &[], Output::Mp4, None, &over).await.is_err());
+        let list = Sound { bytes: b"#EXTM3U", ..late };
+        let over = Over { layers: &[], sounds: &[list] };
+        assert!(
+            edit_joined(Path::new(&binary), &[Clip::whole(&source)], &[], Output::Mp4, None, &over)
+                .await
+                .is_err()
+        );
         let _ = std::fs::remove_dir_all(&folder);
     }
 }
