@@ -633,6 +633,8 @@ pub struct Claimed {
     pub teams: bool,
     /// What the person said or sent calls for the on-demand tools (`Tools::on_demand`). Set by the worker.
     pub wants_group: bool,
+    /// Tools of the kits the person's words surely call for (`Kit::ready`). Set by the worker.
+    pub ready: Vec<String>,
 }
 
 /// How much Tara asks before acting: `standard` asks for destructive or external tools only,
@@ -776,6 +778,7 @@ pub async fn claim(db: &PgPool, per_account: i64, lease: Duration) -> Result<Opt
         shared: row.get::<Option<Uuid>, _>("team").is_some() && row.get("open_chat"),
         teams: false,
         wants_group: false,
+        ready: Vec::new(),
     }))
 }
 
@@ -1770,41 +1773,31 @@ fn shown_call(call: &Value, result: Option<&str>, run: Option<&sqlx::postgres::P
     shown
 }
 
-/// One chat as a screen shows it: what was said and reasoned, what each tool was given and gave back, how each
-/// model call ended, and which replies are still coming.
-/// `show` says what a screen opens for a call that went well (`Tools::show`).
-pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &Value, &Value) -> Option<Value>) -> Result<Value> {
-    // One snapshot, so a reply never reads as done while its last message is still missing.
-    let mut tx = db.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        .execute(&mut *tx)
-        .await?;
-    let found = sqlx::query(
-        "SELECT c.title, t.id AS team, t.name, t.colour FROM core.chat c
-         LEFT JOIN core.team t ON t.id = c.account_id
-         WHERE c.id = $1 AND core.opens_chat(c.account_id, c.member_id, $2) AND c.archived_at IS NULL",
-    )
-    .bind(chat)
-    .bind(account)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(missing)?;
+/// The messages of a chat's replies, or of one subagent, as a screen shows them.
+async fn shown_messages(
+    tx: &mut sqlx::PgConnection,
+    chat: Uuid,
+    agent: Option<Uuid>,
+    show: &impl Fn(&str, &Value, &Value) -> Option<Value>,
+) -> Result<Vec<Value>> {
     let rows = sqlx::query(
         "SELECT m.id, m.turn_id, m.body, t.model, to_char(m.created_at AT TIME ZONE 'UTC', $2) AS at
          FROM core.turn t JOIN core.message m ON m.turn_id = t.id
-         WHERE t.chat_id = $1 AND t.parent_id IS NULL ORDER BY t.seq, m.id",
+         WHERE t.chat_id = $1 AND CASE WHEN $3::uuid IS NULL THEN t.parent_id IS NULL ELSE t.id = $3 END ORDER BY t.seq, m.id",
     )
     .bind(chat)
     .bind(ISO)
+    .bind(agent)
     .fetch_all(&mut *tx)
     .await?;
     let runs = sqlx::query(
         "SELECT r.turn_id, r.call_id, r.ok, to_char(r.started_at AT TIME ZONE 'UTC', $2) AS started_at,
                 to_char(r.finished_at AT TIME ZONE 'UTC', $2) AS finished_at
-         FROM core.turn t JOIN core.tool_run r ON r.turn_id = t.id WHERE t.chat_id = $1 AND t.parent_id IS NULL",
+         FROM core.turn t JOIN core.tool_run r ON r.turn_id = t.id WHERE t.chat_id = $1 AND CASE WHEN $3::uuid IS NULL THEN t.parent_id IS NULL ELSE t.id = $3 END",
     )
     .bind(chat)
     .bind(ISO)
+    .bind(agent)
     .fetch_all(&mut *tx)
     .await?;
     let runs: HashMap<(Uuid, String), &sqlx::postgres::PgRow> = runs.iter().map(|run| ((run.get("turn_id"), run.get("call_id")), run)).collect();
@@ -1814,7 +1807,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
         .iter()
         .filter_map(|(turn, body)| Some(((*turn, body["tool_call_id"].as_str()?), body["content"].as_str()?)))
         .collect();
-    let messages: Vec<Value> = rows
+    let messages = rows
         .iter()
         .filter_map(|row| {
             let body: Value = row.get("body");
@@ -1873,7 +1866,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
                     runs.get(&(turn, id.to_owned()))
                         .is_some_and(|run| run.get::<Option<bool>, _>("ok") == Some(true))
                 };
-                let opens = opened(&calls, |id| results.get(&(turn, id)).copied().filter(|_| went_well(id)), &show);
+                let opens = opened(&calls, |id| results.get(&(turn, id)).copied().filter(|_| went_well(id)), show);
                 if !opens.is_empty() {
                     message["opens"] = Value::Array(opens);
                 }
@@ -1885,6 +1878,56 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
             Some(message)
         })
         .collect();
+    Ok(messages)
+}
+
+/// One subagent as a screen shows it: its task, and each step it took. Whoever may open the chat may look; a reply that is
+/// not a subagent is not found here.
+pub async fn read_agent(db: &PgPool, account: Uuid, turn: Uuid, show: impl Fn(&str, &Value, &Value) -> Option<Value>) -> Result<Value> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let row = sqlx::query(
+        "SELECT t.chat_id, t.status, t.error, t.model, to_char(t.created_at AT TIME ZONE 'UTC', $3) AS created_at,
+                to_char(t.finished_at AT TIME ZONE 'UTC', $3) AS finished_at
+         FROM core.turn t JOIN core.chat c ON c.id = t.chat_id
+         WHERE t.id = $1 AND t.parent_id IS NOT NULL AND c.archived_at IS NULL AND core.opens_chat(c.account_id, c.member_id, $2)",
+    )
+    .bind(turn)
+    .bind(account)
+    .bind(ISO)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(missing)?;
+    let messages = shown_messages(&mut tx, row.get("chat_id"), Some(turn), &show).await?;
+    Ok(
+        json!({"id": turn, "chat": row.get::<Uuid, _>("chat_id"), "status": row.get::<String, _>("status"), "error": row.get::<Option<String>, _>("error"),
+        "model": row.get::<String, _>("model"), "created_at": row.get::<String, _>("created_at"),
+        "finished_at": row.get::<Option<String>, _>("finished_at"), "messages": messages}),
+    )
+}
+
+/// One chat as a screen shows it: what was said and reasoned, what each tool was given and gave back, how each
+/// model call ended, and which replies are still coming.
+/// `show` says what a screen opens for a call that went well (`Tools::show`).
+pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &Value, &Value) -> Option<Value>) -> Result<Value> {
+    // One snapshot, so a reply never reads as done while its last message is still missing.
+    let mut tx = db.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    let found = sqlx::query(
+        "SELECT c.title, t.id AS team, t.name, t.colour FROM core.chat c
+         LEFT JOIN core.team t ON t.id = c.account_id
+         WHERE c.id = $1 AND core.opens_chat(c.account_id, c.member_id, $2) AND c.archived_at IS NULL",
+    )
+    .bind(chat)
+    .bind(account)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(missing)?;
+    let messages = shown_messages(&mut tx, chat, None, &show).await?;
     let turns = sqlx::query(
         "SELECT id, account_id, status, error, model, effort, pinned, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                 to_char(finished_at AT TIME ZONE 'UTC', $2) AS finished_at

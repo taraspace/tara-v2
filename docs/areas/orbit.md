@@ -8,7 +8,7 @@ account. Open apps stay mounted. Home is a Dock of the apps a person keeps (righ
 going is in `docs/orbit.md`.
 
 Orbit is mounted by `app/(workspace)/chat/layout.tsx` (`ChatFrame`), not by a chat, so switching sessions keeps its apps
-alive; an app puts words in the message box with `say`. Each session keeps its own view (tabs, the one shown, what it shows) in `core.chat.orbit`, saved by
+alive; an app puts words in the message box with `say`. A new session starts on a clean home screen: only an app with unsaved work or a live call stays open behind it (a saved design is not unsaved work, and Tara sees an app only while it is the one shown), and pictures waiting in the message box stay with their session. Each session keeps its own view (tabs, the one shown, what it shows) in `core.chat.orbit`, saved by
 `lib/orbit/sync.ts`. A view points at data and never holds it, and `parseView` drops what it does not know.
 
 An **artifact** is a small React project (`App.jsx` plus files) with a version per change. The core decides what may

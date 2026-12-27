@@ -1,5 +1,5 @@
-//! The Video app: one action, `edit_video`, the same editing Tara's `edit_video_file` does, for screens, the CLI and
-//! programs. Files come from and go to the person's own Space; nothing is logged or kept but the result.
+//! The Video app: `edit_video`, the same editing Tara's `edit_video_file` does, and `narrate` and `write_words`
+//! (`narrate.rs`), for screens, the CLI and programs. Files come from and go to the person's own Space; nothing is logged or kept but the result.
 use std::{collections::HashMap, sync::Arc};
 
 use serde_json::{Value, json};
@@ -19,27 +19,61 @@ pub fn specs() -> Vec<Spec> {
     vec![Spec {
         name: "edit_video",
         action: "edit_video",
-        description: "Edit a video or, with output mp3, a sound file (its name or id) from the person's own Space and save the result as a new file in the same Space: trim, crop, resize, speed, rotate, flip, fade, grayscale, volume, mute, text, an exact frame (1920x1080, a 1080x1920 short, a square), joining clips and still pictures with transitions, pictures laid on top, music under it, and sounds placed at any second. Same input as Tara's edit_video_file; a layer may also be a small picture sent as base64 in `image`.".into(),
+        description: "Edit a video or, with output mp3, a sound file (its name or id) from the person's own Space and save the result as a new file in the same Space: trim, crop, resize, speed, rotate, flip, fade, grayscale, volume, mute, text, an exact frame (1920x1080, a 1080x1920 short, a square), joining clips and still pictures with transitions, pictures laid on top, music under it, sounds placed at any second (with `voice` true the others go quieter under it), and captions. Same input as Tara's edit_video_file; a layer may also be a small picture sent as base64 in `image`.".into(),
         input_schema: json!({"type": "object", "properties": {
             "file": {"type": "string"}, "space": {"type": "string"},
             "clips": {"type": "array", "maxItems": 20, "items": {"type": "object"}},
             "sounds": {"type": "array", "maxItems": 8, "items": {"type": "object"}},
             "layers": {"type": "array", "maxItems": 12, "items": {"type": "object"}},
+            "captions": {"type": "array", "maxItems": 200, "items": {"type": "object"}},
             "join": {"type": "array", "maxItems": 4, "items": {"type": "string"}},
             "music": {"type": "object", "properties": {"file": {"type": "string"}, "volume": {"type": "number"}}, "required": ["file"], "additionalProperties": false},
             "output": {"type": "string", "enum": ["mp4", "gif", "mp3", "jpg"]},
             "saveAs": {"type": "string"},
+            "saveIn": {"type": "string", "description": "Another Space (its slug) to save the result in."},
             "steps": {"type": "array", "maxItems": 12, "items": {"type": "object"}}
         }, "required": ["steps"], "additionalProperties": false}),
         ask_first: false,
+    },
+    Spec {
+        name: "narrate",
+        action: "narrate",
+        description: "Speak words with a natural AI voice and save them as an MP3 in the person's own Space, for a video. Spends their credit by the letter. Answers with the file, how many `seconds` it is, and `captions`: the same words in short lines with when each is said, ready for edit_video. `model` and `voice` as listed at /v1/models (kind speech); without them, a voice that speaks most languages.".into(),
+        input_schema: json!({"type": "object", "properties": {
+            "text": {"type": "string", "minLength": 1, "maxLength": crate::narrate::MAX_WORDS},
+            "model": {"type": "string"}, "voice": {"type": "string"},
+            "space": {"type": "string"}, "saveAs": {"type": "string"}
+        }, "required": ["text"], "additionalProperties": false}),
+        ask_first: true,
+    },
+    Spec {
+        name: "write_words",
+        action: "write_words",
+        description: "Write what a narrator says in a short video `about` a subject, in a `language` if one is named; or put words there are (`text`) into another `language`. Spends a little of the person's credit; nothing is saved.".into(),
+        input_schema: json!({"type": "object", "properties": {
+            "about": {"type": "string", "minLength": 1, "maxLength": 1000},
+            "text": {"type": "string", "minLength": 1, "maxLength": crate::narrate::MAX_WORDS},
+            "language": {"type": "string", "maxLength": 40, "description": "Its English name, such as Burmese."},
+            "seconds": {"type": "integer", "minimum": 5, "maximum": 90}
+        }, "additionalProperties": false}),
+        ask_first: true,
     }]
 }
 
-pub async fn run(spaces: &tara_spaces::Spaces, account: Uuid, tool: &str, arguments: Value, once: &str) -> Result<Value, Error> {
+pub async fn run(
+    gateway: &Arc<tara_gateway::Gateway>,
+    spaces: &tara_spaces::Spaces,
+    account: Uuid,
+    tool: &str,
+    arguments: Value,
+    once: &str,
+) -> Result<Value, Error> {
     match tool {
         "edit_video" => edit(spaces, account, arguments, once)
             .await
             .map_err(|said| Error(StatusCode::BAD_REQUEST, said)),
+        "narrate" => crate::narrate::narrate(gateway, spaces, account, arguments, once).await,
+        "write_words" => crate::narrate::write_words(gateway, account, arguments).await,
         _ => Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
     }
 }
@@ -74,6 +108,11 @@ impl Files<'_> {
 }
 
 pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value, once: &str) -> Result<Value, String> {
+    make(spaces, account, arguments, once).await.map(|(saved, _)| saved)
+}
+
+/// `edit`, with the finished file as well, so looking at it does not fetch it from storage again.
+pub async fn make(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value, once: &str) -> Result<(Value, Vec<u8>), String> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Soundtrack {
@@ -110,6 +149,20 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
         volume: Option<f64>,
         fade_in: Option<f64>,
         fade_out: Option<f64>,
+        /// Someone speaking: the other sounds go quieter under it.
+        voice: Option<bool>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Line {
+        text: String,
+        start: f64,
+        end: f64,
+        x: Option<f64>,
+        y: Option<f64>,
+        size: Option<f64>,
+        colour: Option<String>,
+        boxed: Option<bool>,
     }
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -130,7 +183,10 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
         clips: Option<Vec<Piece>>,
         layers: Option<Vec<Over>>,
         sounds: Option<Vec<Placed>>,
+        captions: Option<Vec<Line>>,
         space: Option<String>,
+        /// Another Space of theirs for the result; the one the files are in if left out.
+        save_in: Option<String>,
         save_as: Option<String>,
         join: Option<Vec<String>>,
         music: Option<Soundtrack>,
@@ -141,6 +197,9 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
     let input: Input = serde_json::from_value(arguments).map_err(|error| format!("Invalid arguments: {error}"))?;
     tara_video::check(&input.steps).map_err(|error| error.1)?;
     let output = input.output.unwrap_or_default();
+    let keep_in = input.save_in.as_deref().or(input.space.as_deref());
+    // Known before the work is done, not after.
+    spaces.already_saved(account, keep_in, once).await.map_err(|error| error.1)?;
     // One file, that file and more to join, or clips with a piece or a time each.
     let pieces: Vec<Piece> = match (input.file, input.clips) {
         (Some(file), None) => std::iter::once(file)
@@ -213,6 +272,7 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
             volume: one.volume.unwrap_or(1.0),
             fade_in: one.fade_in.unwrap_or(0.0),
             fade_out: one.fade_out.unwrap_or(0.0),
+            voice: one.voice.unwrap_or(false),
         })
         .collect();
     let clips: Vec<tara_video::Clip> = pieces
@@ -254,9 +314,30 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
         bytes: bytes.as_slice(),
         volume: input.music.as_ref().and_then(|m| m.volume).unwrap_or(0.5),
     });
+    // A tall picture is read on a phone, so its letters are larger against its width.
+    let tall = input
+        .steps
+        .iter()
+        .any(|step| matches!(step, tara_video::Step::Frame { width, height, .. } if height > width));
+    let captions: Vec<tara_video::Caption> = input
+        .captions
+        .unwrap_or_default()
+        .into_iter()
+        .map(|line| tara_video::Caption {
+            text: line.text,
+            start: line.start,
+            end: line.end,
+            x: line.x.unwrap_or(0.5),
+            y: line.y.unwrap_or(if tall { 0.72 } else { 0.86 }),
+            size: line.size.unwrap_or(if tall { 0.07 } else { 0.045 }),
+            colour: line.colour.unwrap_or_else(|| "#ffffff".into()),
+            boxed: line.boxed.unwrap_or(false),
+        })
+        .collect();
     let over = tara_video::Over {
         layers: &layers,
         sounds: &sounds,
+        captions: &captions,
     };
     let binary = std::env::var("FFMPEG_BIN")
         .ok()
@@ -276,10 +357,7 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
         .unwrap_or_else(|| format!("{stem}-edited.{}", output.extension()))
         .replace(['/', '\\'], "-");
     let made = started.elapsed();
-    let mut saved = spaces
-        .save_file(account, input.space.as_deref(), &name, &done, once)
-        .await
-        .map_err(|error| error.1)?;
+    let mut saved = spaces.save_file(account, keep_in, &name, &done, once).await.map_err(|error| error.1)?;
     // Where the time went, in milliseconds: opening the files, waiting for other edits, making it, keeping it.
     let ms = |time: std::time::Duration| u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
     saved["took"] = json!({
@@ -288,5 +366,5 @@ pub async fn edit(spaces: &tara_spaces::Spaces, account: Uuid, arguments: Value,
         "make": ms(made.saturating_sub(read + waited)),
         "save": ms(started.elapsed().saturating_sub(made)),
     });
-    Ok(saved)
+    Ok((saved, done))
 }

@@ -42,6 +42,7 @@ fn app_on(db: PgPool) -> Router {
     // No keys, so no server can be bought here.
     let servers = Servers::new(db.clone(), client.clone(), Config::read(|_| None));
     let services = apps::Services {
+        gateway: gateway.clone(),
         spaces: Spaces::new(db.clone(), auth.clone(), Storage::Off, b"file addresses"),
         deployments: tara_deployments::Deployments::new(db.clone(), servers.clone(), secrets.clone()),
         servers,

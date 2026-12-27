@@ -140,8 +140,9 @@ pub async fn chat_context(chat: &Chat, account: Uuid, chat_id: Uuid, model_overr
         shared,
         teams,
         wants_group: false,
+        ready: Vec::new(),
     };
-    claimed.wants_group = worker::wants_group(chat, &claimed).await;
+    (claimed.wants_group, claimed.ready) = worker::called_for(chat, &claimed).await;
     let saved_digest = store::chat_digest(&chat.db, chat_id).await?;
     let manual_upto = saved_digest
         .as_ref()

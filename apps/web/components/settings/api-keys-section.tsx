@@ -79,6 +79,7 @@ const PAID_SCOPES = [
   "orbits.apps.databases",
   "orbits.apps.runners",
   "orbits.apps.email",
+  "orbits.apps.video",
 ] as const;
 
 type Kind = "taraspace" | "gateway";

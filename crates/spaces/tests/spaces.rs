@@ -244,6 +244,23 @@ async fn uploads_are_the_owners_choice() {
         assert_eq!(world.upload(Some(who), &slug, "a.txt", b"hi").await.0, StatusCode::FORBIDDEN);
     }
     assert_eq!(world.upload(Some(&helper), &slug, "a.html", b"<script>").await.0, StatusCode::BAD_REQUEST);
+    // The owner keeps a file of any kind there, and nobody else can see it, reach it or have it shown to them.
+    let (status, any) = world.upload(Some(&owner), &slug, "work.zip", b"PK\x03\x04\0\0anything").await;
+    assert_eq!((status, &any["state"]), (StatusCode::CREATED, &json!("hidden")), "{any}");
+    let any = format!("{path}/files/{}", any["id"].as_str().unwrap());
+    for who in [None, Some(&reader), Some(&helper), Some(&stranger)] {
+        assert!(world.files(who, &slug).await.is_empty());
+        assert_eq!(world.get(who, &any).await, StatusCode::NOT_FOUND);
+    }
+    let (status, headers, _) = world.send(Some(&owner), "GET", &any, "application/json", Vec::new()).await;
+    assert_eq!(
+        (status, headers["content-type"].to_str().unwrap()),
+        (StatusCode::OK, "application/octet-stream")
+    );
+    assert!(headers["content-disposition"].to_str().unwrap().starts_with("attachment"));
+    let shown = world.call(Some(&owner), "PATCH", &any, Some(json!({"state": "shown"}))).await;
+    assert_eq!(shown.0, StatusCode::BAD_REQUEST);
+    assert_eq!(world.call(Some(&owner), "DELETE", &any, None).await.0, StatusCode::NO_CONTENT);
 
     // By default only the owner sees a visitor's upload, and only after approving does it count as shown.
     let (status, file) = world.upload(Some(&helper), &slug, "a.txt", b"hello").await;
@@ -503,6 +520,7 @@ async fn taras_tools_work_on_the_persons_own_spaces_only() {
         ("update_space", json!({"space": slug, "name": "Mine now"})),
         ("set_space_access", json!({"space": slug, "door": "public"})),
         ("write_space_page", json!({"space": slug, "title": "Menu", "markdown": "x"})),
+        ("copy_space_file", json!({"space": slug, "file": "Menu.md", "name": "Mine.md"})),
     ] {
         assert!(spaces.call(other.id, tool, arguments, &Uuid::new_v4().to_string()).await.is_err(), "{tool}");
     }
@@ -524,4 +542,57 @@ async fn taras_tools_work_on_the_persons_own_spaces_only() {
     assert_eq!(read["actions"][0]["fileId"], second["fileId"], "the button follows the new page");
     assert!(read["settings"].get("linkKey").is_none());
     assert!(spaces.specs().iter().any(|tool| tool.name == "set_space_access" && tool.ask_first));
+}
+
+#[tokio::test]
+async fn a_file_is_copied_moved_and_renamed_between_the_persons_own_spaces_only() {
+    let Some(world) = world().await else { return };
+    let owner = sign_in(&world.db, true).await;
+    let other = sign_in(&world.db, true).await;
+    let (from, to, theirs) = (world.space(&owner).await, world.space(&owner).await, world.space(&other).await);
+    let spaces = &world.spaces;
+    let page = json!({"space": from, "title": "Menu", "markdown": "tea"});
+    spaces.call(owner.id, "write_space_page", page, "page").await.unwrap();
+    let copy = |who: Uuid, arguments: Value, once: &'static str| async move { spaces.call(who, "copy_space_file", arguments, once).await };
+    let names = async |slug: &str| -> Vec<String> {
+        let files = world.files(Some(&owner), slug).await;
+        let shown = files.iter().filter(|file| file["state"] == "shown");
+        shown.map(|file| file["name"].as_str().unwrap().to_owned()).collect()
+    };
+
+    // Not out of someone's Space, and not into it.
+    assert!(copy(other.id, json!({"space": from, "file": "Menu.md", "to": theirs}), "a").await.is_err());
+    assert!(copy(owner.id, json!({"space": from, "file": "Menu.md", "to": theirs}), "b").await.is_err());
+    assert!(world.files(Some(&other), &theirs).await.is_empty());
+
+    let first = copy(owner.id, json!({"space": from, "file": "Menu.md", "to": to}), "c").await.unwrap();
+    let again = copy(owner.id, json!({"space": from, "file": "Menu.md", "to": to}), "c").await.unwrap();
+    assert_eq!(first["fileId"], again["fileId"], "a repeated call makes one copy");
+    assert_eq!((names(&from).await, names(&to).await), (vec!["Menu.md".to_owned()], vec!["Menu.md".to_owned()]));
+
+    let rename = json!({"space": to, "file": "Menu.md", "name": "Drinks.md", "move": true});
+    copy(owner.id, rename, "d").await.unwrap();
+    assert_eq!(names(&to).await, ["Drinks.md"]);
+    let ending = copy(owner.id, json!({"space": to, "file": "Drinks.md", "name": "Drinks.exe", "move": true}), "e").await;
+    assert!(ending.unwrap_err().contains("ending"));
+
+    let moving = json!({"space": from, "file": "Menu.md", "to": to, "move": true});
+    let moved = copy(owner.id, moving.clone(), "f").await.unwrap();
+    assert_eq!(
+        copy(owner.id, moving, "f").await.unwrap()["fileId"],
+        moved["fileId"],
+        "a second try of a finished move is the same move"
+    );
+    assert!(names(&from).await.is_empty());
+    assert_eq!(names(&to).await.len(), 2);
+
+    // Where others may look, only after the person said so.
+    let open = world.space(&owner).await;
+    world.patch(&owner, &open, json!({"door": "public"})).await;
+    let public = json!({"space": to, "file": "Drinks.md", "to": open});
+    assert!(copy(owner.id, public.clone(), "g").await.unwrap_err().contains("not private"));
+    let mut said = public;
+    said["shared"] = json!(true);
+    copy(owner.id, said, "h").await.unwrap();
+    assert_eq!(names(&open).await, ["Drinks.md"]);
 }

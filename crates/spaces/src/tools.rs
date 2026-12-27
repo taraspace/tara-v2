@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{
     Spaces,
     data::{self, Space},
-    rules::{Action, Door, Standing},
+    rules::{self, Action, Door, Standing},
 };
 
 const MAX_PAGE_CHARS: usize = 60_000;
@@ -116,6 +116,22 @@ impl Spaces {
                     &["space", "title", "markdown"],
                 ),
             ));
+            specs.push(spec(
+                "copy_space_file",
+                "copy-file",
+                "Copy, move or rename a file in the person's own Spaces. `to` is the Space it goes to (leave it out to stay in the same one), `move` true takes it out of the first Space, `name` gives it a new name (renaming in place is `move` true with only a `name`). For several files call this once for each, all in one step. If the Space it goes to is not private, others may see the file there: ask the person first unless they asked for exactly that, then give `shared` true.",
+                object(
+                    json!({
+                        "file": {"type": "string", "description": "The file's name or id."},
+                        "space": {"type": "string", "description": "The Space it is in (slug); the private 'Sandbox files' Space if left out."},
+                        "to": {"type": "string", "description": "The Space it goes to (slug)."},
+                        "name": {"type": "string", "maxLength": 120, "description": "A new name, with the same ending (.mp4, .png)."},
+                        "move": {"type": "boolean"},
+                        "shared": {"type": "boolean"},
+                    }),
+                    &["file"],
+                ),
+            ));
         }
         specs
     }
@@ -172,6 +188,10 @@ impl Spaces {
                 let input: Page = parse(arguments)?;
                 self.write_page(account, input, once).await
             }
+            "copy_space_file" => {
+                let input: CopyFile = parse(arguments)?;
+                self.copy_file(account, input, once).await
+            }
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such tool.".into())),
         }
     }
@@ -208,6 +228,31 @@ impl Spaces {
                     .await
             }
         }
+    }
+
+    /// Before something is paid for and then saved with `save_file`: refuses a Space that is not the person's own, and
+    /// gives the file if this very call has saved it already, so a second try is not paid for again.
+    pub async fn already_saved(&self, account: Uuid, space: Option<&str>, once: &str) -> tara_db::Result<Option<Value>> {
+        if !self.storing() {
+            return Err(tara_db::bad("Saving files is not set up on this server"));
+        }
+        let space = match space {
+            Some(slug) => data::owned(&self.db, slug, account).await?,
+            None => match self.named(account, SANDBOX_SPACE).await? {
+                Some(found) => found,
+                None => return Ok(None),
+            },
+        };
+        let id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM core.space_file WHERE once = $1 AND space_id = $2 AND state IN ('shown', 'hidden')")
+            .bind(once)
+            .bind(space.id)
+            .fetch_optional(&self.db)
+            .await?;
+        let Some(id) = id else { return Ok(None) };
+        let file = data::file(&self.db, &space, id).await?;
+        Ok(Some(
+            json!({"saved": file.name, "fileId": file.id, "size": file.size, "space": space.name, "spaceSlug": space.slug}),
+        ))
     }
 
     /// Keeps a file in the person's own Space of that name, a private one made on first use.
@@ -292,6 +337,76 @@ impl Spaces {
         Ok(body.to_vec())
     }
 
+    /// Both Spaces must be the person's own; anything else is not found.
+    async fn copy_file(&self, account: Uuid, input: CopyFile, once: &str) -> tara_db::Result<Value> {
+        if !self.storing() {
+            return Err(tara_db::bad("Files are not set up on this server"));
+        }
+        let from = match &input.space {
+            Some(slug) => data::owned(&self.db, slug, account).await?,
+            None => self.named(account, SANDBOX_SPACE).await?.ok_or_else(|| tara_db::bad("No such file"))?,
+        };
+        let to = match &input.to {
+            Some(slug) => data::owned(&self.db, slug, account).await?,
+            None => data::owned(&self.db, &from.slug, account).await?,
+        };
+        if to.id != from.id && to.door != Door::Private && !input.shared {
+            return Err(tara_db::bad(
+                "That Space is not private, so other people may see the file there. Ask the person first, then call again with `shared` true.",
+            ));
+        }
+        let found: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, name FROM core.space_file WHERE space_id = $1 AND (name = $2 OR id::text = $2) AND state IN ('shown', 'hidden')
+             ORDER BY id::text = $2 DESC, created_at DESC LIMIT 1",
+        )
+        .bind(from.id)
+        .bind(&input.file)
+        .fetch_optional(&self.db)
+        .await?;
+        let done = self.already_saved(account, Some(&to.slug), once).await?;
+        let Some((id, old)) = found else {
+            // A second try of a move that went through.
+            return done.ok_or_else(|| tara_db::bad("No such file"));
+        };
+        let name = match &input.name {
+            Some(name) => rules::file_name(name)?,
+            None => old.clone(),
+        };
+        let ending = |name: &str| name.rsplit_once('.').map(|(_, ending)| ending.to_lowercase());
+        if ending(&name) != ending(&old) {
+            return Err(tara_db::bad("Keep the file's ending (such as .mp4 or .png) in its new name"));
+        }
+        if to.id == from.id {
+            if name == old {
+                return Err(tara_db::bad("Say where it goes with `to`, or its new `name`"));
+            }
+            if input.r#move {
+                sqlx::query("UPDATE core.space_file SET name = $2 WHERE id = $1")
+                    .bind(id)
+                    .bind(&name)
+                    .execute(&self.db)
+                    .await?;
+                return Ok(json!({"renamed": old, "saved": name, "fileId": id, "space": from.name, "spaceSlug": from.slug}));
+            }
+        }
+        let mut result = match done {
+            Some(done) => done,
+            None => {
+                let body = self.storage.get(&format!("spaces/{}/{id}", from.id)).await?;
+                self.keep_in(&to, account, &name, &body, once).await?
+            }
+        };
+        // The copy is safe before the first one goes.
+        if input.r#move {
+            let left = self.erase(&from, &[id], account).await?;
+            result["movedFrom"] = json!(from.name);
+            if !left.is_empty() {
+                result["note"] = json!("The copy is saved, but the first file could not be deleted yet.");
+            }
+        }
+        Ok(result)
+    }
+
     async fn write_page(&self, account: Uuid, input: Page, once: &str) -> tara_db::Result<Value> {
         let space = data::owned(&self.db, &input.space, account).await?;
         if input.markdown.chars().count() > MAX_PAGE_CHARS {
@@ -344,6 +459,19 @@ fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> tara_db::Result<T>
 #[serde(deny_unknown_fields)]
 struct One {
     space: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopyFile {
+    file: String,
+    space: Option<String>,
+    to: Option<String>,
+    name: Option<String>,
+    #[serde(default)]
+    r#move: bool,
+    #[serde(default)]
+    shared: bool,
 }
 
 #[derive(Deserialize)]

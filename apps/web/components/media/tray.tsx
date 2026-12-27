@@ -2,7 +2,7 @@
 
 import type { SpaceFile } from "@tara/sdk";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Film, ImageIcon, Pause, Play, Plus, Upload, X } from "lucide-react";
+import { AudioLines, Film, ImageIcon, Pause, Play, Plus, Upload, X } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -27,11 +27,13 @@ type Props = {
   onUpload: (files: File[]) => Promise<void>;
   /** Something here starts to sound: the video stops. */
   onListen: () => void;
+  /** Opens Tara's voice, from the sounds. */
+  onVoice: () => void;
   onClose: () => void;
 };
 
 /** What the Space holds, to press or to drag onto the timeline. A sound can be heard first. */
-export function Tray({ kind, files, onAdd, onDrag, onUpload, onListen, onClose }: Props) {
+export function Tray({ kind, files, onAdd, onDrag, onUpload, onListen, onVoice, onClose }: Props) {
   const { title, none, accept } = WORDS[kind];
   const chooser = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -64,6 +66,7 @@ export function Tray({ kind, files, onAdd, onDrag, onUpload, onListen, onClose }
     </div>
     {problem ? <p role="alert" className="px-3 pb-2 text-xs text-destructive">{problem}</p> : null}
     <ScrollArea className="min-h-0 flex-1">
+      {kind === "audio" ? <button type="button" onClick={onVoice} className="mx-3 mb-2 flex h-12 w-[calc(100%-1.5rem)] items-center gap-3 rounded-xl bg-accent/15 px-3 text-left text-sm font-medium outline-none hover:bg-accent/25 focus-visible:ring-2 focus-visible:ring-ring"><AudioLines className="size-5 shrink-0 text-accent" aria-hidden="true" />Tara&apos;s voice</button> : null}
       {shown.length === 0 ? <p className="px-3 py-2 text-sm text-muted-foreground">{none}</p>
         : kind === "audio" ? <SoundList sounds={shown} onAdd={onAdd} onListen={onListen} drag={drag} />
         : <ul className="grid grid-cols-3 gap-2 p-3 pt-1 @3xl:grid-cols-2">{shown.map((file) => <li key={file.id}>

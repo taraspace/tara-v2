@@ -258,7 +258,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
         Fellows{folded || count > FEW ? <span className="font-normal tabular-nums">{count}</span> : null}
         <ChevronDown className={`size-3.5 motion-safe:transition-transform ${folded ? "-rotate-90" : ""}`} aria-hidden="true" />
       </button> : "Fellows"}</h2>
-      {off || !(mayOwn || mayShare) ? null : <Button type="button" variant="ghost" size="icon-sm" className="size-9 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground sm:size-7" aria-label="New fellow" title="New fellow" onClick={() => { setError(""); setOpen(true); }}><Plus className="size-4" aria-hidden="true" /></Button>}
+      {off || !(mayOwn || mayShare) ? null : <Button type="button" variant="ghost" size="xs" className="h-9 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground sm:h-7" title="Create a fellow: a helper with its own work and times" onClick={() => { setError(""); setOpen(true); }}><Plus aria-hidden="true" />New fellow</Button>}
     </div>
     {loadProblem ? <p role="alert" className="px-2 pb-1 text-xs text-destructive">{loadProblem}</p> : null}
     <SidebarMenu id="fellow-rows">{listed.map((fellow) => <SidebarMenuItem key={fellow.id} data-active={activeId === fellow.id} className="group/row flex items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">

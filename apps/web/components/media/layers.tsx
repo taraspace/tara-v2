@@ -3,7 +3,7 @@
 import { useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { drawWords } from "@/lib/media/letters";
-import type { Layer } from "@/lib/media/project";
+import { isCaption, type Layer } from "@/lib/media/project";
 
 /** The font the app is set in; other scripts fall back to the computer's own, as everywhere on the page. */
 export const fontOf = () => getComputedStyle(document.body).fontFamily;
@@ -24,7 +24,7 @@ type Props = { layer: Layer; /** A picture's address, once it is open. */ url?: 
 export function LayerBox({ layer, url, chosen, onChoose, onChange, onRemove, onMoving }: Props) {
   const drawn = useMemo(() => {
     if (layer.kind !== "words") return undefined;
-    const canvas = drawWords(layer, DRAWN, fontOf());
+    const canvas = drawWords(layer, DRAWN, fontOf(), isCaption(layer) ? (0.9 * DRAWN) / layer.size : undefined);
     return { url: canvas.toDataURL(), width: canvas.width };
   }, [layer]);
   const [grab, setGrab] = useState<{ x: number; y: number; from: { x: number; y: number; size: number }; resize: boolean } | null>(null);
@@ -61,7 +61,7 @@ export function LayerBox({ layer, url, chosen, onChoose, onChange, onRemove, onM
   };
 
   return <div style={{ left: `${layer.x * 100}%`, top: `${layer.y * 100}%`, width: `${widthOf(layer, drawn, DRAWN) * 100}%` }} className="absolute -translate-x-1/2 -translate-y-1/2">
-    <button type="button" aria-pressed={chosen} aria-label={`${layer.kind === "words" ? `Words: ${layer.text}` : `Picture: ${layer.name}`}. Arrow keys move it, plus and minus resize it, Delete removes it.`}
+    <button type="button" aria-pressed={chosen} aria-label={`${layer.kind === "words" ? `${isCaption(layer) ? "Caption" : "Words"}: ${layer.text}` : `Picture: ${layer.name}`}. Arrow keys move it, plus and minus resize it, Delete removes it.`}
       onClick={onChoose} onKeyDown={onKeyDown} onPointerDown={(event) => start(event, false)} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}
       className={`block w-full cursor-move touch-none rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-white ${chosen ? "ring-1 ring-white" : "hover:ring-1 hover:ring-white/60"}`}>
       {/* Drawn in this page, or a file with a short-lived address: nothing for `next/image` to do. */}

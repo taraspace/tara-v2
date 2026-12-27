@@ -135,7 +135,7 @@ ${said.text}` : said.text));
   const appsButton = <AppsButton onOpen={openApps} title={team ? `Apps in ${team.name}` : undefined} />;
   const attached = usePanelStore((state) => state.attached);
   const detach = usePanelStore((state) => state.detach);
-  const editorLive = usePanelStore((state) => !!state.designLive);
+  const editorLive = usePanelStore((state) => !!state.designLive && state.active === "images");
   // The person may leave the editor's view out of the next messages; it comes back when a design is opened again.
   const [skipEditor, setSkipEditor] = useState(false);
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -153,14 +153,15 @@ ${said.text}` : said.text));
   const [files, setFiles] = useState<TextFile[]>([]);
   // Big files (a PDF book) go straight to storage and the message only names them.
   const [uploads, setUploads] = useState<Upload[]>([]);
-  const addFiles = (chosen: File[]) => {
+  const addFiles = async (chosen: File[]) => {
     const pictures = chosen.filter(isPicture);
     const rest = chosen.filter((file) => !isPicture(file));
-    const big = rest.filter(wantsUpload);
-    const others = rest.filter((file) => !wantsUpload(file));
-    if (big.length && viewer.status !== "user") setPictureProblem("Sign in to attach big files.");
-    // Big files are read by a personal tool, which a team session does not have.
-    else if (big.length && inTeam) setPictureProblem("Big files cannot be used in a team yet.");
+    const uploading = await Promise.all(rest.map(wantsUpload));
+    const big = rest.filter((_, at) => uploading[at]);
+    const others = rest.filter((_, at) => !uploading[at]);
+    if (big.length && viewer.status !== "user") setPictureProblem("Sign in to attach this kind of file.");
+    // Uploaded files are opened by a personal tool, which a team session does not have.
+    else if (big.length && inTeam) setPictureProblem("Only pictures and short text files can be used in a team yet.");
     else for (const file of big) {
       const id = crypto.randomUUID();
       setUploads((now) => [...now, { id, name: file.name, size: file.size, progress: 0, state: "sending" }]);
@@ -266,8 +267,9 @@ ${said.text}` : said.text));
       }
       composer.current?.focus({ preventScroll: true });
     };
-    // A design open in the Images editor goes with the message: Tara sees the picture as it is now, with no extra step.
-    const live = usePanelStore.getState().designLive;
+    // A design shown in the Images editor goes with the message (not one left open behind another app or a new chat): Tara sees the picture as it is now, with no extra step.
+    const panel = usePanelStore.getState();
+    const live = panel.active === "images" ? panel.designLive : null;
     const said = spoken && text ? `${SPOKEN_NOTE}${text}` : text;
     if (text && screen && skippedScreen !== screen.label && (!live || skipEditor)) { dispatch(`${screen.note}\n\n${said}`, attached); return; }
     if (!live || !text || skipEditor) { dispatch(said, attached); return; }
@@ -339,7 +341,7 @@ ${said.text}` : said.text));
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
         event.preventDefault();
-        addFiles([...event.dataTransfer.files]);
+        void addFiles([...event.dataTransfer.files]);
       }}
     >
       {attached.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Pictures to send">
@@ -349,11 +351,11 @@ ${said.text}` : said.text));
           <button type="button" aria-label={`Remove ${picture.name}`} onClick={() => detach(picture.id)} className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-pill border border-border bg-background text-foreground shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
         </li>)}
       </ul> : null}
-      {uploads.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Big files to send">
-        {uploads.map((file) => <li key={file.id} className="flex max-w-64 items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs">
+      {uploads.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Files to send">
+        {uploads.map((file) => <li key={file.id} className="flex max-w-full flex-wrap items-center gap-x-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs">
           <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 truncate" title={file.error ?? file.name}>{file.name}</span>
-          <span className={file.state === "failed" ? "shrink-0 text-destructive" : "shrink-0 text-muted-foreground"}>{file.state === "sending" ? `${Math.round(file.progress * 100)}%` : file.state === "ready" ? "Ready" : file.error ?? "Failed"}</span>
+          <span className="max-w-44 min-w-0 truncate" title={file.name}>{file.name}</span>
+          <span className={file.state === "failed" ? "order-last w-full pr-1 text-destructive" : "shrink-0 text-muted-foreground"}>{file.state === "sending" ? `${Math.round(file.progress * 100)}%` : file.state === "ready" ? "Ready" : file.error ?? "Failed"}</span>
           <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setUploads((now) => now.filter((other) => other.id !== file.id))} className="grid size-5 shrink-0 place-items-center rounded-pill text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
         </li>)}
       </ul> : null}
@@ -366,7 +368,7 @@ ${said.text}` : said.text));
       </ul> : null}
       {/* What to add on the left, who answers, speak and send on the right, the words between them (or above, see `slim`). */}
       <div data-composer-row data-slim={slim || undefined} className="group/box flex flex-wrap items-center gap-x-1">
-      {recording ? null : <AttachMenu onFiles={addFiles} signedIn={viewer.status === "user" && !inTeam} />}
+      {recording ? null : <AttachMenu onFiles={(chosen) => void addFiles(chosen)} signedIn={viewer.status === "user" && !inTeam} />}
       <PromptInputTextarea
         ref={composer}
         value={input}
@@ -375,7 +377,7 @@ ${said.text}` : said.text));
         onPaste={(event) => {
           if (!event.clipboardData.files.length) return;
           event.preventDefault();
-          addFiles([...event.clipboardData.files]);
+          void addFiles([...event.clipboardData.files]);
         }}
         onKeyDown={(event) => {
           if (query !== undefined) {

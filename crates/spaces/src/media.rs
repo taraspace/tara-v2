@@ -7,6 +7,9 @@ fn unreadable() -> Error {
     bad("This file could not be read. It may be damaged")
 }
 
+/// What a file of any other kind is served as: always saved, never opened. Only its owner sees one (`Spaces::add_file`).
+pub const OTHER: &str = "application/octet-stream";
+
 /// The type to serve it as. Nothing that a browser would run is accepted.
 pub fn kind(name: &str, bytes: &[u8]) -> Result<&'static str> {
     let ending = name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();

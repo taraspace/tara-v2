@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, LoaderCircle, Shapes, Sparkles, Square } from "lucide-react";
+import { Check, ImagePlus, LoaderCircle, Shapes, Sparkles, Square } from "lucide-react";
 
 import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
@@ -12,6 +12,7 @@ import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { Textarea } from "@tara/ui/ui/textarea";
 import { errorText } from "@/lib/api";
 import { canvasFromBase64, canvasFromBlob, canvasOf, context } from "@/lib/images/editor";
+import { inBrand, type Kit } from "@/lib/images/assets";
 import { designClient, type DesignFile } from "@/lib/images/design";
 import { imagesClient, SHAPES, TOOLS, type PenStep, type Shape, type Tool } from "@/lib/images/client";
 import type { AiAsk } from "@/lib/images/target";
@@ -41,6 +42,10 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
   const ask = usePanelStore((state) => state.imageAsk);
   const clear = usePanelStore((state) => state.setImageAsk);
   const [prompt, setPrompt] = useState("");
+  const [kits, setKits] = useState<Kit[]>([]);
+  /** The brand's colours are left out of the next picture made here. */
+  const [plain, setPlain] = useState(false);
+  const brand = kits.find((kit) => kit.everyTime && kit.colors.length);
   const [shape, setShape] = useState<Shape>("1:1");
   /** The picture being edited, if any. Replacing it starts a fresh editor. */
   const [picture, setPicture] = useState<{ canvas: HTMLCanvasElement; id: number } | null>(null);
@@ -141,7 +146,7 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
     setBusy(true);
     setProblem(null);
     try {
-      const made = await imagesClient.make(prompt, shape);
+      const made = await imagesClient.make(brand && !plain ? inBrand(prompt, brand) : prompt, shape);
       replace(await canvasFromBase64(made.picture, made.format));
     } catch (failure) {
       setProblem(errorText(failure));
@@ -207,12 +212,17 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
         <div className="flex flex-wrap gap-1" role="group" aria-label="Shape">
           {SHAPES.map((value) => <Button key={value} type="button" variant={value === shape ? "secondary" : "ghost"} aria-pressed={value === shape} className="h-10 px-3 tabular-nums" onClick={() => setShape(value)}>{value}</Button>)}
         </div>
+        {brand ? <Button type="button" variant={plain ? "outline" : "secondary"} aria-pressed={!plain} className="h-10 w-fit" onClick={() => setPlain(!plain)}>
+          {plain ? null : <Check aria-hidden="true" />}{brand.kit} colours
+          {brand.colors.slice(0, 5).map((colour) => <span key={colour} aria-hidden="true" className="size-3.5 rounded-full border" style={{ backgroundColor: colour }} />)}
+        </Button> : null}
         <Button type="button" variant="accent" className="h-11" disabled={busy || prompt.trim().length < 3} onClick={() => void make()}>
           <Sparkles aria-hidden="true" />{busy ? "Making…" : "Make with AI"}
         </Button>
         <span className="text-xs text-muted-foreground">Uses your credit.</span>
         {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
       </div>
+      <div className="border-t pt-6"><AssetsPanel onKits={setKits} /></div>
       <div className="flex flex-col gap-3 border-t pt-6">
         <h2 className="text-sm font-medium">Or start free</h2>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -221,7 +231,6 @@ export function ImagesApp({ bar }: { bar: HTMLElement | null }) {
         </div>
         <span className="text-xs text-muted-foreground">Painting, text, shapes, cropping and colour run in your browser and cost nothing.</span>
       </div>
-      <div className="border-t pt-6"><AssetsPanel /></div>
       {recent.length ? <div className="flex flex-col gap-3 border-t pt-6">
         <h2 className="text-sm font-medium">Recent designs</h2>
         <ul className="grid gap-1 sm:grid-cols-2">

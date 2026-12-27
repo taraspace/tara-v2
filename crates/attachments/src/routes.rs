@@ -20,7 +20,8 @@ pub fn router(attachments: Attachments) -> Router {
         .route("/v1/attachments", get(list).post(begin))
         .route("/v1/attachments/{id}/done", post(done))
         .layer(DefaultBodyLimit::max(16 * 1024));
-    // Development without a bucket: the file comes through here, written to disk as it arrives.
+    // When the browser cannot reach the bucket (its CORS rule is missing, a strict network), or in development without one:
+    // the file comes through here, passed on as it arrives.
     let data = Router::new().route("/v1/attachments/{id}/data", put(data)).layer(DefaultBodyLimit::disable());
     small.merge(data).with_state(attachments)
 }
@@ -61,10 +62,15 @@ async fn list(State(this): State<Attachments>, headers: HeaderMap) -> Result<Jso
 async fn data(State(this): State<Attachments>, headers: HeaderMap, Path(id): Path<Uuid>, body: Body) -> Result<StatusCode> {
     let user = this.auth.session(&headers).await?;
     let found = this.find(user.id, id, false).await?;
-    let path = this
-        .storage
-        .folder_path(&key(user.id, id))
-        .ok_or_else(|| bad("This server takes files straight to its bucket"))?;
+    let Some(path) = this.storage.folder_path(&key(user.id, id)) else {
+        if found.size > rules::THROUGH_BYTES {
+            return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, "A file over 100 MB cannot be sent this way".into()));
+        }
+        // The bucket is told the size first, and refuses more or fewer bytes; `finish` checks it again.
+        let body = reqwest::Body::wrap_stream(body.into_data_stream());
+        this.storage.put_stream(&key(user.id, id), found.size as u64, body).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    };
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent)
             .await

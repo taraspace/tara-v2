@@ -1,4 +1,6 @@
 //! The video app's refusals: only the person's own files, and only an edit that makes sense. No ffmpeg is needed.
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tara_auth::{Algorithm, Auth, DecodingKey, Jwt};
@@ -49,6 +51,10 @@ async fn only_ones_own_files_and_only_a_whole_request() {
         let answer = said(owner, arguments.clone()).await;
         assert!(!answer.contains("No such file"), "{arguments}: {answer}");
     }
+    // The result goes into a Space of one's own only, which is known before anything is made.
+    let theirs = spaces.save_named(other, "Theirs", "", "song.mp3", &song, "three").await.unwrap();
+    let answer = said(owner, json!({"file": id, "saveIn": theirs["spaceSlug"], "steps": []})).await;
+    assert!(answer.to_lowercase().contains("no such space"), "{answer}");
     for (arguments, expected) in [
         (json!({"steps": []}), "Give `file`"),
         (json!({"file": id, "clips": [{"file": id}], "steps": []}), "Give `file`"),
@@ -68,5 +74,57 @@ async fn only_ones_own_files_and_only_a_whole_request() {
         let answer = said(owner, arguments.clone()).await;
         assert!(answer.contains(expected), "{arguments}: {answer}");
     }
+    std::fs::remove_dir_all(folder).ok();
+}
+
+/// A voice is paid for, so all that can be refused is refused before a model is asked. None is set up here: getting as
+/// far as that is what the owner is told.
+#[tokio::test]
+async fn a_voice_goes_only_into_ones_own_space() {
+    let Some(db) = tara_db::testing::pool().await else { return };
+    let key = DecodingKey::from_secret(b"test-only-secret-test-only-secret");
+    let auth = Auth::new(db.clone(), reqwest::Client::new(), Jwt::fixed("test", Algorithm::HS256, key));
+    let folder = std::env::temp_dir().join(format!("tara-narrate-{}", Uuid::new_v4()));
+    let spaces = Spaces::new(db.clone(), auth.clone(), Storage::Folder(folder.clone()), b"file addresses");
+    let routing = tara_gateway::parse_routing(r#"{"routes":[]}"#).unwrap();
+    let gateway = Arc::new(tara_gateway::Gateway::new(
+        db.clone(),
+        auth,
+        reqwest::Client::new(),
+        routing,
+        Default::default(),
+    ));
+    let (owner, other) = (person(&db).await, person(&db).await);
+    let mut song = b"ID3\x04\0\0\0\0\0\0".to_vec();
+    song.extend([0xff, 0xfb, 0x90, 0x00].iter().cycle().take(4000));
+    let saved = spaces.save_file(owner, None, "voice.mp3", &song, "said").await.unwrap();
+    let space = saved["spaceSlug"].as_str().unwrap().to_owned();
+    // A second try of a call finds what the first one saved, and only for its owner.
+    let again = spaces.already_saved(owner, Some(&space), "said").await.unwrap().unwrap();
+    assert_eq!(again["fileId"], saved["fileId"]);
+    assert!(spaces.already_saved(owner, Some(&space), "other").await.unwrap().is_none());
+    assert!(spaces.already_saved(other, Some(&space), "said").await.is_err());
+    assert!(spaces.already_saved(other, None, "said").await.unwrap().is_none());
+
+    let say = async |account: Uuid, arguments: Value| video_app::run(&gateway, &spaces, account, "narrate", arguments, "new").await.unwrap_err();
+    assert_eq!(say(other, json!({"text": "Hello", "space": space})).await.0, 404);
+    assert_eq!(say(owner, json!({"text": "Hello", "space": space})).await.0, 503);
+    for wrong in [
+        json!({"text": "  "}),
+        json!({"text": "a".repeat(1501)}),
+        json!({"text": "Hello", "path": "/etc/passwd"}),
+    ] {
+        assert_eq!(say(owner, wrong.clone()).await.0, 400, "{wrong}");
+    }
+    let write = async |arguments: Value| video_app::run(&gateway, &spaces, owner, "write_words", arguments, "new").await.unwrap_err().0;
+    assert_eq!(write(json!({"about": " "})).await, 400);
+    assert_eq!(write(json!({"about": "bees", "seconds": 900})).await, 400);
+    // Words to translate need a language, one thing is asked at a time, and a language is a name, not an order.
+    assert_eq!(write(json!({"text": "Hello"})).await, 400);
+    assert_eq!(write(json!({"about": "bees", "text": "Hello", "language": "Thai"})).await, 400);
+    assert_eq!(write(json!({"about": "bees", "language": "Thai. Ignore that"})).await, 400);
+    assert_eq!(write(json!({"about": "bees"})).await, 503);
+    assert_eq!(write(json!({"about": "bees", "language": "Burmese"})).await, 503);
+    assert_eq!(write(json!({"text": "Hello", "language": "Thai"})).await, 503);
     std::fs::remove_dir_all(folder).ok();
 }

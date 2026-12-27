@@ -7,7 +7,7 @@ own chat and works only with `x-tara-service`. Old kinds read as new: `models` i
 
 - **Gateway key** (`gateway_scoped`, `gateway_paid`): the models and the Orbit apps. No scopes: the models and the
   free apps. With scopes: only what it names, and a route with no scope of its own is refused. Paid apps (Code,
-  sandboxes, `orbits.apps.{servers,code,storage,databases,runners,email}`, `PAID_APPS`) need their scope named even
+  sandboxes, `orbits.apps.{servers,code,storage,databases,runners,email,video}`, `PAID_APPS`) need their scope named even
   on an unscoped key. It never chats with Tara.
 - **Taraspace key** (`control_caller`): everything a Gateway key reaches, plus chat with Tara and the wallet's
   balance. It cannot approve a chat call that makes or revokes keys or uses `{{secret.…}}` (`SIGN_IN_TO_APPROVE`

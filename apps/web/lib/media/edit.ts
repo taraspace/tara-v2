@@ -19,8 +19,15 @@ export function clock(seconds: number, fine = false) {
   return fine ? `${text}.${Math.floor((seconds - whole) * 10 + 1e-6)}` : text;
 }
 
-/** "Song.mp3" → "Song (edited).mp3". */
-export const editedName = (name: string, output: Output) => `${name.replace(/\.[^.]+$/, "").replace(/ \(edited\)$/, "") || "File"} (edited).${output}`;
+/** "Song.mp3" → "Song (edited).mp3", then "Song (edited 2).mp3": the first name not `taken`. */
+export function editedName(name: string, output: Output, taken: readonly string[] = []) {
+  const stem = name.replace(/\.[^.]+$/, "").replace(/ \(edited(?: \d+)?\)$/, "") || "File";
+  const used = new Set(taken.map((one) => one.toLowerCase()));
+  for (let at = 1; ; at++) {
+    const next = `${stem} (edited${at > 1 ? ` ${at}` : ""}).${output}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
 
 /** The loudest sample in each of `count` equal parts, 0 to 1 against the loudest of all. */
 export function peaks(samples: Float32Array, count: number): number[] {

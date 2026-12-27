@@ -70,6 +70,7 @@ fn app_on(db: PgPool) -> Router {
         app,
         auth.clone(),
         apps::Services {
+            gateway: gateway.clone(),
             spaces,
             deployments: tara_deployments::Deployments::new(db.clone(), servers.clone(), secrets.clone()),
             servers,
@@ -192,6 +193,9 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/audit/list"),
         ("GET", "/v1/audits/00000000-0000-0000-0000-000000000000/pictures/0"),
         ("POST", "/v1/apps/audit/read"),
+        ("POST", "/v1/apps/video/edit_video"),
+        ("POST", "/v1/apps/video/narrate"),
+        ("POST", "/v1/apps/video/write_words"),
         ("POST", "/v1/apps/interpreter/projects"),
         ("POST", "/v1/apps/interpreter/create"),
         ("POST", "/v1/apps/ads/campaigns"),
@@ -334,6 +338,14 @@ async fn nothing_is_sent_without_the_persons_yes() {
     let Some(db) = tara_db::testing::pool().await else { return };
     let app = app_on(db.clone());
     let owner = sign_in(&db).await;
+    // Nor is anything spoken or written on their credit.
+    for (action, words) in [("narrate", json!({"text": "hi"})), ("write_words", json!({"about": "bees"}))] {
+        let path = format!("/v1/apps/video/{action}");
+        assert_eq!(
+            call(&app, Some(&owner), "POST", &path, &[], Some(words)).await.0,
+            StatusCode::PRECONDITION_REQUIRED
+        );
+    }
     let message = json!({"to": ["someone"], "body": "hi"});
     let path = "/v1/apps/messages/send";
     assert_eq!(
@@ -464,6 +476,10 @@ async fn each_key_reaches_only_its_part() {
     // A paid app needs its scope named on a Gateway key; a Taraspace key reaches it.
     assert_eq!(call(&app, Some(&gateway), "POST", plans, &[], body()).await.0, StatusCode::FORBIDDEN);
     assert_eq!(call(&app, Some(&paid), "POST", plans, &[], body()).await.0, StatusCode::OK);
+    let narrate = "/v1/apps/video/narrate";
+    for key in [&gateway, &paid] {
+        assert_eq!(call(&app, Some(key), "POST", narrate, &[], body()).await.0, StatusCode::FORBIDDEN);
+    }
     assert_eq!(call(&app, Some(&taraspace), "POST", plans, &[], body()).await.0, StatusCode::OK);
     // A free app: any unscoped Gateway key; a scoped one only with its scope.
     assert_eq!(call(&app, Some(&gateway), "GET", "/v1/apps", &[], None).await.0, StatusCode::OK);

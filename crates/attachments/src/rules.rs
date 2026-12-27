@@ -3,6 +3,8 @@ use tara_db::{Result, bad};
 
 /// One file: 2 GiB, which one signed PUT can carry (R2 allows 5 GiB).
 pub const MAX_BYTES: i64 = 2 << 30;
+/// The most that may pass through the core, when the browser cannot reach the bucket itself.
+pub const THROUGH_BYTES: i64 = 100 << 20;
 /// Files a person starts in a day.
 pub const PER_DAY: i64 = 20;
 /// Bytes held at once (files not yet expired).

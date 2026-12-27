@@ -40,6 +40,16 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   (`Claimed::tool_messages` in `store.rs`; a subagent sees only its own turn). `search_tools` marks loaded cards,
   the session cap is 32, and unloading frees a slot. Earlier replies' meta-tool calls are hidden from model history
   (`forget_tool_loading`). Pinned tools are always offered (`ChatTools::pinned`), so each is paid for on every step.
+- **Tools come by kit, in one step:** a kit (`services/core/src/kits.rs`) is every tool one kind of work needs. `load_tools` takes
+  `kits`, `names`, or `need` (plain words, which it searches itself); a full session drops its oldest tools to make room.
+  Words in a message that name a kit's work (`Kit::ready`, English, Burmese, Thai) put it in place before the first step, two
+  at most, and the brief says so. `search_tools` answers "nothing does this" honestly, and stops after two in a row. Every tool
+  must be in exactly one kit: `services/core/tests/tool_use.rs` checks that and measures finding over the real catalog
+  (`--nocapture` for the table). Calls of one step run side by side, approved ones too. Measured live on 2026-12-28, one run
+  each: a sandbox question went from 6 steps to 2 (30 s to 15 s), a translation from 6 to 2 (26 s to 13 s).
+- **A subagent can be opened:** `GET /v1/turns/{id}/agent` (the chat's owner only) gives its thinking, tools and answer as saved,
+  and the web shows them live over the open app in Orbit (`agent-view.tsx`, `lib/chat/agent.ts`). Gap: not in the desktop app
+  (it has no Orbit) or the CLI.
 - **Drawing tools come only when a chat needs them** (`Tools::on_demand`, `DRAWING` in `services/core/src/chat_tools.rs`):
   they and their long guide are pinned once the person sent a picture, used one of `DRAWING_WORDS` (English, Burmese, Thai)
   or Tara loaded one of them, and then stay for the whole chat. Until then a one-line hint says how to load them. A word

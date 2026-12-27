@@ -45,6 +45,15 @@ export function loudness(sound: Sound, at: number, long: number) {
   return clamp(sound.volume * Math.min(1, sound.fadeIn ? now / sound.fadeIn : 1, sound.fadeOut ? (plays - now) / sound.fadeOut : 1));
 }
 
+/** What is left of a sound while voices speak over it, the same as the core (`UNDER` and `EASE` in `crates/video`). */
+const UNDER = 0.3;
+const EASE = 0.3;
+export function under(sound: Sound, sounds: readonly Sound[], at: number) {
+  if (sound.voice) return 1;
+  const deep = Math.max(0, ...sounds.filter((one) => one.voice).map((one) => clamp(Math.min((at - one.at + EASE) / EASE, (one.at + one.end - one.start + EASE - at) / EASE))));
+  return 1 - (1 - UNDER) * deep;
+}
+
 export class Stage {
   private project: Project = EMPTY;
   private assets: Record<string, Asset> = {};
@@ -182,7 +191,7 @@ export class Stage {
     for (const sound of this.project.sounds) {
       const audio = this.sounds.get(sound.id);
       if (!audio) continue;
-      const loud = loudness(sound, this.time, this.long);
+      const loud = loudness(sound, this.time, this.long) * under(sound, this.project.sounds, this.time);
       const inside = this.time >= sound.at && this.time < Math.min(this.long, sound.at + sound.end - sound.start);
       audio.volume = loud;
       if (!inside || !this.running || waiting) { if (!audio.paused) audio.pause(); continue; }

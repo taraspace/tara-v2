@@ -77,6 +77,8 @@ export type ChatAgent = {
   created_at: string;
   finished_at: string | null;
 };
+/** One subagent opened: its task is the first message, then each step it took. */
+export type ChatAgentView = { id: string; chat: string; status: TurnStatus; error: string | null; model: string; created_at: string; finished_at: string | null; messages: ChatMessage[] };
 /** Something the reply needs from the person: an answer, or a yes before it does something. */
 export type ChatAsk = { call: string; state: "open" | "answered" | "allowed" | "denied" | "missed"; answer?: string } & (
   | { kind: "question"; question: string; options: string[] }
@@ -221,6 +223,8 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
       (await (await request(`/v1/turns/${encodeURIComponent(turn)}/calls/${encodeURIComponent(call)}`)).json()) as ChatToolCall & {
         arguments: string | null;
       },
+    /** A subagent's saved work. What it is doing now comes from `events` with its id. */
+    agent: async (id: string, signal?: AbortSignal) => (await (await request(`/v1/turns/${encodeURIComponent(id)}/agent`, "GET", undefined, signal)).json()) as ChatAgentView,
     /** A reply as it is made, from its start. It can end without an `end` event; read the chat and watch again. */
     async *events(turn: string, signal?: AbortSignal): AsyncGenerator<ChatEvent> {
       const response = await request(`/v1/turns/${encodeURIComponent(turn)}/events`, "GET", undefined, signal);

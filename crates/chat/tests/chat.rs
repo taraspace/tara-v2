@@ -145,6 +145,8 @@ struct Fake {
     pinned: Mutex<Option<Vec<String>>>,
     /// Offers `slow_note` only on demand.
     on_demand: Mutex<bool>,
+    /// Puts `slow_note` in a kit that the word "kitty" calls for.
+    kit: Mutex<bool>,
 }
 
 impl Fake {
@@ -160,6 +162,10 @@ impl Fake {
 }
 
 impl Tools for Fake {
+    fn brief(&self) -> Option<String> {
+        self.kit.lock().unwrap().then(|| "The brief.".into())
+    }
+
     fn show(&self, name: &str, arguments: &Value, _result: &Value) -> Option<Value> {
         (name == "pay").then(|| json!({"app": "till", "id": arguments["q"]}))
     }
@@ -175,6 +181,17 @@ impl Tools for Fake {
             brief: "The guide.".into(),
             hint: "The hint.".into(),
         })
+    }
+
+    fn kits(&self) -> Vec<tara_chat::Kit> {
+        let kit = tara_chat::Kit {
+            name: "cat",
+            about: "cats",
+            names: vec!["slow_note".into()],
+            words: &["cat"],
+            ready: &["kitty"],
+        };
+        self.kit.lock().unwrap().then_some(kit).into_iter().collect()
     }
 
     fn list(&self) -> Vec<ToolSpec> {
@@ -1066,6 +1083,60 @@ async fn on_demand_tools_come_with_a_word_a_picture_or_a_load() {
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
     settled(&s, &token, photo).await;
     assert!(offered());
+}
+
+#[tokio::test]
+async fn a_kit_is_there_from_the_first_step_when_the_person_names_its_work() {
+    let Some(s) = setup().await else { return };
+    *s.tools.pinned.lock().unwrap() = Some(vec!["look".into()]);
+    *s.tools.kit.lock().unwrap() = true;
+    let (_, token) = sign_in(&s.db).await;
+    let _worker = s.worker();
+    let offered = || s.model.offered.lock().unwrap().iter().any(|name| name == "slow_note");
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "hello").await;
+    settled(&s, &token, chat).await;
+    assert!(!offered());
+    send(&s, &token, chat, "my kitty").await;
+    settled(&s, &token, chat).await;
+    assert!(offered());
+    let seen = s.model.seen.lock().unwrap().last().unwrap().to_string();
+    assert!(seen.contains("Already in your tools now"), "she is told, or she loads it again");
+    send(&s, &token, chat, "hello").await;
+    settled(&s, &token, chat).await;
+    assert!(offered(), "it stays for the chat");
+}
+
+async fn agent_of(s: &Setup, path: &str, token: &str) -> (StatusCode, Value) {
+    let (status, body) = request(&s.app, token, "GET", path, None).await;
+    (status, serde_json::from_str(&body).unwrap_or_default())
+}
+
+/// A subagent's own steps, for whoever may open the chat and nobody else.
+#[tokio::test]
+async fn a_subagent_is_opened_by_the_chats_owner_only() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    let (_, stranger) = sign_in(&s.db).await;
+    let _worker = s.worker();
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "split 2").await;
+    let value = settled(&s, &token, chat).await;
+    let turn = &value["turns"][0];
+    let agent = turn["agents"][0]["id"].as_str().unwrap();
+    let path = format!("/v1/turns/{agent}/agent");
+    let (status, seen) = agent_of(&s, &path, &token).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!((&seen["chat"], &seen["status"]), (&json!(chat), &json!("done")));
+    let messages = seen["messages"].as_array().unwrap();
+    assert_eq!(messages[0]["text"], "part 0");
+    assert_eq!(messages.last().unwrap()["role"], "assistant");
+    assert!(messages.iter().all(|message| message["turn"] == agent), "{seen}");
+    assert_eq!(agent_of(&s, &path, &stranger).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(agent_of(&s, &path, "nothing").await.0, StatusCode::UNAUTHORIZED);
+    // A reply is read with its chat.
+    let reply = format!("/v1/turns/{}/agent", turn["id"].as_str().unwrap());
+    assert_eq!(agent_of(&s, &reply, &token).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

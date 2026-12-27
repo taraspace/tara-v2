@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 use crate::{
     chat_tools::{ChatTools, picture_bytes, turn_of},
-    image_routes::{ASPECTS, Edit, MODEL, Record, audit, plan, run},
+    image_routes::{ASPECTS, Edit, Record, audit, plan, run},
+    makers,
 };
 
 pub(crate) const GENERATE_IMAGE: &str = "generate_image";
@@ -41,6 +42,7 @@ const MAX_SAVED: usize = 8 * 1024 * 1024;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Generate {
     prompt: String,
+    model: Option<String>,
     aspect: Option<String>,
     save_as: Option<String>,
     design: Option<String>,
@@ -66,6 +68,7 @@ struct Area {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Change {
     tool: String,
+    model: Option<String>,
     prompt: Option<String>,
     find: Option<String>,
     area: Option<Area>,
@@ -177,13 +180,18 @@ impl ChatTools {
         if !self.spaces.storing() {
             return None;
         }
+        let painters = makers::painters(&self.gateway);
+        if painters.is_empty() {
+            return None;
+        }
         Some(ToolSpec {
             name: GENERATE_IMAGE.into(),
-            description: "Make a picture with AI from a description: a photo, an illustration, a character, a backdrop, a texture. You make it yourself, now: it is saved in the person's Spaces and shown in your reply, and you see a small copy. Call it whenever they ask you to draw, generate or make a picture; never send them to a screen for it. It spends their credit. Write the prompt in English with subject, style, light and mood. To use it in a design, give `design` and the box x, y, width, height (design pixels): it goes in as a real picture object on top, which edit_design can move, order and size by the `id` in the answer. For a poster, logo or card made of shapes and words use create_design, and this for its pictures: words inside a generated picture come out wrong.".into(),
+            description: "Make a picture with AI from a description: a photo, an illustration, a character, a backdrop, a texture. You make it yourself, now: it is saved in the person's Spaces and shown in your reply, and you see a small copy. Call it whenever they ask you to draw, generate or make a picture; never send them to a screen for it. It spends their credit. Write the prompt in English with subject, style, light and mood. To use it in a design, give `design` and the box x, y, width, height (design pixels): it goes in as a real picture object on top, which edit_design can move, order and size by the `id` in the answer. For a poster, logo or card made of shapes and words use create_design, and this for its pictures: words inside a generated picture come out wrong. You choose the `model` each time; if it fails, choose again: another model, or drawing it yourself with create_design.".into(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "prompt": {"type": "string", "minLength": 3, "maxLength": 2000},
+                    "model": {"type": "string", "enum": makers::ids(&painters), "description": format!("{}. Keep to one for pictures that belong together.", makers::guide(&painters))},
                     "aspect": {"type": "string", "enum": ASPECTS, "description": "The shape; square if left out, or the nearest to the box in a design."},
                     "saveAs": {"type": "string", "maxLength": 60, "description": "A short file name."},
                     "design": {"type": "string", "description": "Put it in this design."},
@@ -192,7 +200,7 @@ impl ChatTools {
                     "width": {"type": "number", "minimum": 1}, "height": {"type": "number", "minimum": 1},
                     "behind": {"type": "boolean", "description": "With design: under everything already there, as a backdrop. Otherwise on top."}
                 },
-                "required": ["prompt"],
+                "required": ["prompt", "model"],
                 "additionalProperties": false
             }),
             // It spends credit, so a reply picked up after a crash does not make it again.
@@ -206,6 +214,7 @@ impl ChatTools {
         if !self.spaces.storing() {
             return None;
         }
+        let painters = makers::painters(&self.gateway);
         Some(ToolSpec {
             name: EDIT_IMAGE.into(),
             description: "Change a picture with AI. You run it yourself, now, with nothing for the person to paint or press; it spends their credit. Tools: background (cut the subject out, the rest becomes see-through), erase (remove what is in `area`), inpaint (put `prompt` in `area`), replace and recolor (name a thing in `find`; the new thing or colour in `prompt`), prompt (change the whole picture by a sentence, such as a new scene, a style, or repairing an old photo), outpaint (more picture past the edges: left, right, up, down in pixels), sketch (a drawing becomes a finished picture), upscale (larger). Which picture: `design` with `picture` (that object's id, from read_design) changes only that picture inside the design, in place, and keeps everything else; `attached` is a photo from the chat; `draft` is your last edit_picture_file pass; `file` is one in Spaces; with none of these it is the picture open or selected in their Images editor. The result is saved as a new file and the original stays. For exact changes of light, colour or crop use adjust_picture or edit_picture_file, which are free.".into(),
@@ -214,6 +223,7 @@ impl ChatTools {
                 "properties": {
                     "tool": {"type": "string", "enum": TOOLS},
                     "prompt": {"type": "string", "maxLength": 2000, "description": "In English. Say what must stay the same too."},
+                    "model": {"type": "string", "enum": makers::ids(&painters), "description": format!("For the tool prompt, which needs it: {}. The other tools have their own.", makers::guide(&painters))},
                     "find": {"type": "string", "maxLength": 200, "description": "For replace and recolor: the thing to find."},
                     "area": {
                         "type": "object",
@@ -257,7 +267,7 @@ impl ChatTools {
     }
 
     /// One picture from a model, on the person's credit, kept for abuse review.
-    async fn paint(&self, account: Uuid, model: &'static str, mut body: Value, record: Record<'_>) -> Result<Vec<u8>, String> {
+    async fn paint(&self, account: Uuid, model: &str, mut body: Value, record: Record<'_>, otherwise: &str) -> Result<Vec<u8>, String> {
         let user = User {
             id: account,
             role: "user".into(),
@@ -268,7 +278,19 @@ impl ChatTools {
             scopes: Vec::new(),
         };
         body["model"] = json!(model);
-        let (format, data) = run(&self.gateway, user, body).await.map_err(why)?;
+        if !model.starts_with("stable-") {
+            // A photo as PNG is several megabytes, which is slow to show and to put in a video.
+            body["output_format"] = json!("jpeg");
+        }
+        let (format, data) = run(&self.gateway, user, body).await.map_err(|error| {
+            // Stability's tools each do one thing, so none of the others takes the place of one.
+            let others = if model.starts_with("stable-") {
+                Vec::new()
+            } else {
+                makers::painters(&self.gateway)
+            };
+            makers::failed(error, model, &others, otherwise)
+        })?;
         audit(&self.spaces, &self.db, &record, &format, &data).await;
         let made = STANDARD.decode(data.trim()).map_err(|_| "The picture could not be read.".to_owned())?;
         if made.len() <= MAX_SAVED {
@@ -296,6 +318,8 @@ impl ChatTools {
         if !(3..=2000).contains(&prompt.chars().count()) {
             return Err("Describe the picture in 3 to 2000 characters.".into());
         }
+        let painters = makers::painters(&self.gateway);
+        let model = makers::chosen(&painters, input.model.as_deref())?.id.as_str();
         let frame = match (&input.design, input.x, input.y, input.width, input.height) {
             (None, ..) => None,
             (Some(design), Some(x), Some(y), Some(width), Some(height)) if width >= 1.0 && height >= 1.0 => {
@@ -318,12 +342,15 @@ impl ChatTools {
         let record = Record {
             account,
             prompt,
-            model: MODEL,
+            model,
             aspect,
             tool: Some("generate"),
             source: None,
         };
-        let picture = self.paint(account, MODEL, json!({"prompt": prompt, "aspect_ratio": aspect}), record).await?;
+        let drawn = "draw it yourself from shapes and gradients with create_design, then export_design";
+        let picture = self
+            .paint(account, model, json!({"prompt": prompt, "aspect_ratio": aspect}), record, drawn)
+            .await?;
         let call = once.split_once(':').map_or("", |(_, call)| call);
         let short: String = prompt.chars().take(40).collect();
         let name = file_name(input.save_as.as_deref(), &short, call, &picture);
@@ -363,6 +390,13 @@ impl ChatTools {
         let turn = turn_of(once).ok_or("There is no chat to work in.")?;
         let editor = tara_chat::editor_open(&self.db, account, turn).await.map_err(why)?;
         let from = input.from(editor)?;
+        // The editor runs its own; a whole picture changed here is a choice between models.
+        let painters = makers::painters(&self.gateway);
+        let painter = if input.tool == "prompt" && from != From::Editor {
+            Some(makers::chosen(&painters, input.model.as_deref())?)
+        } else {
+            None
+        };
         self.enough(account, turn).await?;
         if from == From::Editor {
             // The unsaved picture is only in their browser: the editor runs the tool there, as the person.
@@ -421,7 +455,8 @@ impl ChatTools {
             up: input.up,
             down: input.down,
         };
-        let (model, body, described) = plan(&edit).map_err(why)?;
+        let (planned, body, described) = plan(&edit).map_err(why)?;
+        let model = painter.map_or(planned, |painter| painter.id.as_str());
         let record = Record {
             account,
             prompt: &described,
@@ -430,7 +465,12 @@ impl ChatTools {
             tool: Some(&input.tool),
             source: Some(&source),
         };
-        let picture = self.paint(account, model, body, record).await?;
+        let otherwise = if input.tool == "prompt" {
+            "edit_image with replace, recolor or inpaint, which another provider does; or adjust_picture or edit_picture_file for light, colour and crop (free)"
+        } else {
+            "edit_image with prompt, which another provider does, saying what must stay the same; or adjust_picture or edit_picture_file for light, colour and crop (free)"
+        };
+        let picture = self.paint(account, model, body, record, otherwise).await?;
         let call = once.split_once(':').map_or("", |(_, call)| call);
         let name = file_name(input.save_as.as_deref(), &format!("{stem}-{}", input.tool), call, &picture);
         let mut answer = self.spaces.save_file(account, space.as_deref(), &name, &picture, once).await.map_err(why)?;

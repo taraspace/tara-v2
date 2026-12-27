@@ -368,6 +368,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_realtime(live_updates.clone());
     tokio::spawn(tara_chat::brain_watch(chat.clone()));
     let worker = tokio::spawn(tara_chat::work(chat.clone()));
+    let models = gateway.clone();
 
     let address = var("CORE_BIND").unwrap_or_else(|| "127.0.0.1:4870".into());
     let listener = tokio::net::TcpListener::bind(&address).await?;
@@ -382,6 +383,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             chat,
             sandboxes,
             Services {
+                gateway: models,
                 spaces,
                 deployments,
                 servers,

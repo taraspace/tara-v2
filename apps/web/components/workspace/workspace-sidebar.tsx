@@ -50,14 +50,15 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
       <div className="ml-auto flex items-center gap-1">
         {signedIn ? <Button type="button" variant="ghost" size="icon-sm" className="size-8 rounded-lg" aria-label="Brain" title="Brain" onClick={openBrain}><Network className="size-4 text-accent" aria-hidden="true" /></Button> : null}
         {signedIn ? <SearchDialog onNavigate={navigate} /> : null}
-        {showNewChat ? <Button nativeButton={false} render={<Link href="/chat" onClick={() => { startNewChat(); navigate(); }} />} variant="ghost" size="sm" title="New session (Ctrl/Cmd+Shift+O)" className="h-8 gap-2 rounded-lg px-3 text-sm [&_svg]:size-3.5">
-          <SquarePen /><span>New</span>
-        </Button> : null}
       </div>
     </SidebarHeader>
     {signedIn && teamsOpen ? <TeamSwitcher name={name} onNavigate={navigate} /> : null}
     <SidebarContent className="gap-0 px-3 py-1">
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
+        {/* Named and always here, so no other plus is taken for it. */}
+        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={() => { startNewChat(); navigate(); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="mb-1 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
+          <SquarePen className="size-4" aria-hidden="true" />New chat
+        </Button>
         <ScrollArea className="-mr-3 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>
           {/* Fellows are the person's own; a team has none yet. */}
           {signedIn ? <FellowList key={place?.id ?? "personal"} team={place ?? undefined} activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}

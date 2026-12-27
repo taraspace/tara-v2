@@ -5,6 +5,9 @@
 //! the caller reads the file from the person's own Space and saves the result back.
 #![forbid(unsafe_code)]
 
+mod captions;
+pub use captions::{Caption, MAX_CAPTION_CHARS, MAX_CAPTIONS, Said};
+
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -205,6 +208,8 @@ pub struct Sound<'a> {
     pub volume: f64,
     pub fade_in: f64,
     pub fade_out: f64,
+    /// Someone speaking: the other placed sounds are quieter while it plays.
+    pub voice: bool,
 }
 
 /// All that is laid over the clips: pictures on the picture, sounds under the sound.
@@ -212,6 +217,7 @@ pub struct Sound<'a> {
 pub struct Over<'a> {
     pub layers: &'a [Layer<'a>],
     pub sounds: &'a [Sound<'a>],
+    pub captions: &'a [Caption],
 }
 
 impl<'a> Clip<'a> {
@@ -537,9 +543,34 @@ pub struct Placed {
     pub seconds: f64,
 }
 
+/// How much of a sound is left under a voice, and the seconds it takes to go down before it and up after it. The web
+/// editor's preview does the same (`stage.ts`).
+const UNDER: f64 = 0.3;
+const EASE: f64 = 0.3;
+
+/// The filter that makes a sound quieter while the voices play, or nothing.
+fn under(one: &Sound<'_>, sounds: &[Sound<'_>], seconds: f64) -> String {
+    if one.voice {
+        return String::new();
+    }
+    let mut deep = String::new();
+    for voice in sounds.iter().filter(|other| other.voice) {
+        // In the sound's own time, which begins where it is placed.
+        let from = voice.at - one.at;
+        let to = from + voice.end.map_or(seconds - voice.at, |end| end - voice.start);
+        let this = format!("clip(min((t-{})/{EASE},({}-t)/{EASE}),0,1)", num(from - EASE), num(to + EASE));
+        deep = if deep.is_empty() { this } else { format!("max({deep},{this})") };
+    }
+    if deep.is_empty() {
+        deep
+    } else {
+        format!(",volume='1-{}*{deep}':eval=frame", num(1.0 - UNDER))
+    }
+}
+
 impl Placed {
-    fn of(sounds: &[Sound<'_>], seconds: f64) -> Self {
-        let sounds = sounds
+    fn of(all: &[Sound<'_>], seconds: f64) -> Self {
+        let sounds = all
             .iter()
             .filter_map(|one| {
                 // Never past the end of the video, so a fade out is heard there.
@@ -551,6 +582,7 @@ impl Placed {
                     num(long),
                     num(one.volume)
                 );
+                filter.push_str(&under(one, all, seconds));
                 if one.fade_in > 0.0 {
                     filter.push_str(&format!(",afade=t=in:st=0:d={}", num(one.fade_in.min(long))));
                 }
@@ -816,6 +848,27 @@ pub async fn edit_timed(
         }
         if layer.bytes.len() > MAX_BYTES || still_kind(layer.bytes).is_none() {
             return Err(Failure::Theirs("a picture on top must be a JPEG, PNG or WebP".into()));
+        }
+    }
+    if over.captions.len() > MAX_CAPTIONS || (!over.captions.is_empty() && framed(steps).is_none()) {
+        return Err(Failure::Theirs(format!(
+            "At most {MAX_CAPTIONS} captions, and give the size with a `frame` step, after any crop, resize or rotate"
+        )));
+    }
+    for one in over.captions {
+        let numbers = [
+            (one.start, 0.0, 36_000.0),
+            (one.end, 0.0, 36_000.0),
+            (one.x, 0.0, 1.0),
+            (one.y, 0.0, 1.0),
+            (one.size, 0.02, 0.4),
+        ];
+        let colour = one.colour.len() == 7 && one.colour.starts_with('#') && one.colour[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if one.end <= one.start || !colour || numbers.into_iter().any(|(value, low, high)| within(value, low, high, "").is_err()) {
+            return Err(Failure::Theirs("a caption's times, place, size or colour are out of range".into()));
+        }
+        if one.text.trim().is_empty() || one.text.chars().count() > MAX_CAPTION_CHARS {
+            return Err(Failure::Theirs(format!("a caption has 1 to {MAX_CAPTION_CHARS} letters")));
         }
     }
     let sources: Vec<&[u8]> = clips.iter().map(|clip| clip.bytes).collect();
@@ -1226,6 +1279,18 @@ async fn inside(
             ),
         );
     }
+    if !over.captions.is_empty() {
+        let fonts = folder.join("fonts");
+        tokio::fs::create_dir_all(&fonts).await.map_err(ours)?;
+        for (name, font) in captions::FONTS {
+            tokio::fs::write(fonts.join(name), font).await.map_err(ours)?;
+        }
+        let size = framed(steps).map_or(JOIN_SIZE, |(width, height, _)| (width, height));
+        tokio::fs::write(folder.join("captions.ass"), captions::file(over.captions, size))
+            .await
+            .map_err(ours)?;
+        plan.video.insert(top + layers.len(), "ass=captions.ass:fontsdir=fonts:shaping=complex".into());
+    }
     for (file, words) in &plan.words {
         tokio::fs::write(folder.join(file), words).await.map_err(ours)?;
     }
@@ -1266,6 +1331,200 @@ async fn inside(
         return Err(Failure::Theirs("the result is over 20 MB; trim it, resize it or speed it up".into()));
     }
     Ok(made)
+}
+
+/// A voice as an MP3, how long it is, and its text in lines with when each is said.
+pub struct Voice {
+    pub mp3: Vec<u8>,
+    pub seconds: f64,
+    pub lines: Vec<Said>,
+}
+
+/// Takes the sound a speech model made of `text` (MP3, WAV, Ogg or FLAC) and makes it a file for a video.
+pub async fn voice(binary: &Path, sound: &[u8], text: &str) -> std::result::Result<Voice, Failure> {
+    let kind = sound_kind(sound).ok_or_else(|| Failure::Ours("that is not a sound".into()))?;
+    if sound.len() > MAX_BYTES {
+        return Err(Failure::Theirs("that voice is too long".into()));
+    }
+    let _slot = slots().acquire().await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let ours = |error: std::io::Error| Failure::Ours(error.to_string());
+    let folder = std::env::temp_dir().join(format!("ffmpeg-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&folder).await.map_err(ours)?;
+    let made = async {
+        tokio::fs::write(folder.join("input"), sound).await.map_err(ours)?;
+        // Told aloud (`info`), because the pauses are read from what it prints.
+        let args = [
+            "-nostdin",
+            "-threads",
+            "2",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "info",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            kind,
+            "-i",
+            "input",
+            "-af",
+            "silencedetect=noise=-35dB:d=0.18",
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "128k",
+            "-t",
+            "600",
+            "output.mp3",
+        ];
+        let said = run(binary, &folder, list(&args)).await.map_err(|(failure, _)| failure)?;
+        let mp3 = tokio::fs::read(folder.join("output.mp3")).await.map_err(ours)?;
+        Ok::<_, Failure>((mp3, said))
+    };
+    let made = tokio::time::timeout(Duration::from_secs(SECONDS), made).await;
+    let _ = tokio::fs::remove_dir_all(&folder).await;
+    let (mp3, said) = made.unwrap_or(Err(Failure::Late))?;
+    // What was written, not what the file says of itself: a voice sent as it is made has no length in it.
+    let seconds = written(&said);
+    if mp3.is_empty() || seconds < 0.1 {
+        return Err(Failure::Ours("the voice is empty".into()));
+    }
+    let lines = captions::timed(&captions::lines(text), seconds, &pauses(&said, seconds));
+    Ok(Voice { mp3, seconds, lines })
+}
+
+/// How much was written, from the last `time=` the program prints.
+fn written(said: &str) -> f64 {
+    said.rsplit("time=")
+        .find_map(|rest| {
+            let clock = rest.split_whitespace().next()?;
+            clock
+                .contains(':')
+                .then(|| clock.split(':').fold(0.0, |all, part| all * 60.0 + part.parse::<f64>().unwrap_or(0.0)))
+        })
+        .unwrap_or(0.0)
+}
+
+/// The pauses `silencedetect` tells of. One that lasts to the end may have no end of its own.
+fn pauses(said: &str, seconds: f64) -> Vec<(f64, f64)> {
+    let after = |line: &str, name: &str| line.split_once(name).and_then(|(_, rest)| rest.split_whitespace().next()?.parse::<f64>().ok());
+    let mut all: Vec<(f64, f64)> = Vec::new();
+    for line in said.lines() {
+        if let Some(start) = after(line, "silence_start: ") {
+            all.push((start.max(0.0), seconds));
+        } else if let (Some(end), Some(last)) = (after(line, "silence_end: "), all.last_mut()) {
+            last.1 = end.min(seconds);
+        }
+    }
+    all
+}
+
+/// A video as one picture: its frames in order with the second written on each, and what a cut is chosen by.
+pub struct Sheet {
+    pub jpg: Vec<u8>,
+    /// How long the whole video is.
+    pub seconds: f64,
+    /// The time between two frames of the picture.
+    pub step: f64,
+    /// The seconds where the picture changes at once, and where nothing is heard.
+    pub cuts: Vec<f64>,
+    pub quiet: Vec<(f64, f64)>,
+}
+
+/// Frames in one picture: enough to follow a minute, few enough that each can still be read.
+const LOOKS: f64 = 24.0;
+
+/// Lays the frames of a video, or of the part from `start` to `end`, out in one picture.
+pub async fn look(binary: &Path, source: &[u8], start: Option<f64>, end: Option<f64>) -> std::result::Result<Sheet, Failure> {
+    let container = kind(source).ok_or_else(|| Failure::Theirs("That file is not an MP4, MOV, WebM, MKV or GIF video".into()))?;
+    if source.len() > MAX_BYTES {
+        return Err(Failure::Theirs("That video is too big".into()));
+    }
+    let _slot = slots().acquire().await.map_err(|error| Failure::Ours(error.to_string()))?;
+    let ours = |error: std::io::Error| Failure::Ours(error.to_string());
+    let folder = std::env::temp_dir().join(format!("ffmpeg-{}", uuid::Uuid::new_v4()));
+    tokio::fs::create_dir_all(&folder).await.map_err(ours)?;
+    let made = async {
+        tokio::fs::write(folder.join("input"), source).await.map_err(ours)?;
+        tokio::fs::write(folder.join("font.ttf"), captions::FONTS[0].1).await.map_err(ours)?;
+        let opened = ["-nostdin", "-hide_banner", "-protocol_whitelist", "file", "-f", container];
+        let listing = match run(binary, &folder, [list(&opened), list(&["-i", "input"])].concat()).await {
+            Ok(said) | Err((_, said)) => said,
+        };
+        let seconds = seconds_of(&listing);
+        let (from, to) = (start.unwrap_or(0.0), end.unwrap_or(seconds).min(seconds));
+        if !from.is_finite() || !to.is_finite() || from < 0.0 || to - from < 0.1 {
+            return Err(Failure::Theirs(format!("Give a `start` before the `end`, inside its {seconds:.1} seconds")));
+        }
+        let step = ((to - from) / LOOKS).max(0.1);
+        let count = ((to - from) / step - 0.01).ceil().max(1.0) as u32;
+        // Tall frames stand side by side; wide ones go in more rows.
+        let tall = size_of(&listing).is_some_and(|(width, height)| height > width);
+        let (columns, wide) = if tall { (8, 192) } else { (4, 384) };
+        let columns = columns.min(count);
+        // The part is opened at its start, so its own time begins at nothing and the true second is added back.
+        let clock = format!("t+{}", num(from + 0.0005));
+        let graph = format!(
+            "[0:v]scale={wide}:-2,split[a][b];\
+             [a]select='isnan(prev_selected_t)+gt(floor(t/{step}+0.01),floor(prev_selected_t/{step}+0.01))',\
+             drawtext=fontfile=font.ttf:text='%{{eif\\:trunc({clock})\\:d}}.%{{eif\\:trunc(mod(({clock})*10\\,10))\\:d}}s':x=6:y=6:fontsize=26:fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=5,\
+             tile={columns}x{}:padding=4:color=white[seen];\
+             [b]select='gt(scene,0.3)',showinfo[cuts]",
+            count.div_ceil(columns)
+        );
+        let sound = listing.contains("Audio:");
+        let mut args = [list(&["-y"]), list(&opened), list(&["-ss", &num(from), "-t", &num(to - from), "-i", "input"])].concat();
+        args.extend(list(&[
+            "-filter_complex",
+            &graph,
+            "-map",
+            "[seen]",
+            "-frames:v",
+            "1",
+            "-q:v",
+            "4",
+            "seen.jpg",
+            "-map",
+            "[cuts]",
+        ]));
+        if sound {
+            args.extend(list(&["-map", "0:a:0", "-af", "silencedetect=noise=-35dB:d=0.3"]));
+        }
+        args.extend(list(&["-f", "null", "-"]));
+        let said = run(binary, &folder, args).await.map_err(|(failure, _)| failure)?;
+        let jpg = tokio::fs::read(folder.join("seen.jpg")).await.map_err(ours)?;
+        let tenth = |time: f64| ((time + from) * 10.0).round() / 10.0;
+        let cuts = said
+            .lines()
+            .filter(|line| line.contains("showinfo"))
+            .filter_map(|line| line.split_once("pts_time:")?.1.split_whitespace().next()?.parse().ok())
+            .map(tenth)
+            .take(60)
+            .collect();
+        let quiet = pauses(&said, to - from).into_iter().map(|(a, b)| (tenth(a), tenth(b))).take(60).collect();
+        Ok(Sheet {
+            jpg,
+            seconds,
+            step,
+            cuts,
+            quiet,
+        })
+    };
+    let made = tokio::time::timeout(Duration::from_secs(SECONDS), made).await;
+    let _ = tokio::fs::remove_dir_all(&folder).await;
+    made.unwrap_or(Err(Failure::Late))
+}
+
+/// The picture's size, from the line that tells of the video, turned the way it is shown.
+fn size_of(listing: &str) -> Option<(u32, u32)> {
+    let line = listing.lines().find(|line| line.contains("Video:"))?;
+    let (width, height) = line.split([' ', ',']).find_map(|word| {
+        let (width, height) = word.split_once('x')?;
+        Some((width.parse::<u32>().ok()?, height.parse::<u32>().ok()?))
+    })?;
+    let turned = listing.contains("rotation of 90") || listing.contains("rotation of -90");
+    Some(if turned { (height, width) } else { (width, height) })
 }
 
 /// The size every short is made at (9:16), the longest one may play and the most a made file may be.
@@ -1495,6 +1754,69 @@ mod tests {
         assert_eq!(seconds_of("nothing here"), 0.0);
     }
 
+    /// Ten seconds, red then blue with a cut at 6 and silence after 7: seen whole, and a part of it up close.
+    #[tokio::test]
+    async fn a_video_is_seen_as_one_picture() {
+        assert_eq!(
+            size_of("Stream #0:0: Video: h264, yuv420p(tv), 1080x1920 [SAR 1:1], 30 fps"),
+            Some((1080, 1920))
+        );
+        assert_eq!(
+            size_of("Stream: Video: h264, 640x360\n displaymatrix: rotation of -90.00 degrees"),
+            Some((360, 640))
+        );
+        let Some(binary) = std::env::var_os("FFMPEG_BIN") else { return };
+        let binary = Path::new(&binary);
+        let folder = std::env::temp_dir().join(format!("ff-look-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let made = std::process::Command::new(binary)
+            .current_dir(&folder)
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=red:s=180x320:d=6:r=30",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=blue:s=180x320:d=4:r=30",
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=duration=7",
+                "-filter_complex",
+                "[0][1]concat=n=2:v=1[v];[2]apad=whole_dur=10[a]",
+                "-map",
+                "[v]",
+                "-map",
+                "[a]",
+            ])
+            .args(["-pix_fmt", "yuv420p", "in.mp4"])
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let source = std::fs::read(folder.join("in.mp4")).unwrap();
+        let whole = look(binary, &source, None, None).await.unwrap();
+        assert!(whole.jpg.starts_with(&[0xFF, 0xD8]) && (9.9..10.2).contains(&whole.seconds));
+        assert_eq!(whole.cuts, [6.0]);
+        assert_eq!(whole.quiet.len(), 1);
+        assert!((6.9..7.2).contains(&whole.quiet[0].0), "{:?}", whole.quiet);
+        // Its times are the whole video's, not the part's.
+        let part = look(binary, &source, Some(5.0), Some(7.0)).await.unwrap();
+        assert_eq!((part.cuts, part.step), (vec![6.0], 0.1));
+        assert!(look(binary, &source, Some(8.0), Some(3.0)).await.is_err());
+        assert!(look(binary, b"#EXTM3U", None, None).await.is_err());
+        if let Some(keep) = std::env::var_os("KEEP_LOOK") {
+            std::fs::write(keep, whole.jpg).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[test]
     fn bad_steps_are_refused() {
         assert!(check(&[Step::Trim { start: 5.0, end: Some(2.0) }]).is_err());
@@ -1608,6 +1930,129 @@ mod tests {
         assert!(text.contains("Audio:"), "{text}");
         let again = frames(std::path::Path::new(&binary), &short.video).await.unwrap();
         assert!(again.0.starts_with(&[0xFF, 0xD8]));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn pauses_and_length_are_read_from_what_it_prints() {
+        let said = "[silencedetect @ 0] silence_start: -0.01\n[silencedetect @ 0] silence_end: 0.4 | silence_duration: 0.4\nsize= 1kB time=00:00:02.00 bitrate=1\n[silencedetect @ 0] silence_start: 4.5\nsize= 9kB time=00:01:05.25 bitrate=1\n";
+        assert_eq!(written(said), 65.25);
+        assert_eq!(pauses(said, 65.25), vec![(0.0, 0.4), (4.5, 65.25)]);
+        assert_eq!(written("size= 0kB time=N/A bitrate=1"), 0.0);
+    }
+
+    /// A voice (two notes with a pause between), its lines on a real video, and a song that goes quiet under it.
+    #[tokio::test]
+    async fn a_voice_is_heard_over_the_music_and_read_on_the_picture() {
+        let Some(binary) = std::env::var_os("FFMPEG_BIN") else { return };
+        let binary = Path::new(&binary);
+        let folder = std::env::temp_dir().join(format!("ff-voice-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let call = |args: &[&str]| {
+            let done = std::process::Command::new(binary).current_dir(&folder).args(args).output().unwrap();
+            String::from_utf8_lossy(&done.stderr).into_owned()
+        };
+        call(&[
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=300:duration=3",
+            "-af",
+            "volume='if(between(t,1.2,1.8),0,1)':eval=frame",
+            "voice.wav",
+        ]);
+        call(&["-y", "-f", "lavfi", "-i", "sine=frequency=2000:duration=8", "song.mp3"]);
+        call(&["-y", "-f", "lavfi", "-i", "color=c=blue:size=320x180", "-frames:v", "1", "blue.png"]);
+        let read = |name: &str| std::fs::read(folder.join(name)).unwrap();
+        let made = voice(binary, &read("voice.wav"), "Bees dance. မြန်မာ စာ ภาษาไทย").await.unwrap();
+        assert!((2.9..3.2).contains(&made.seconds), "{}", made.seconds);
+        assert_eq!(music_kind(&made.mp3), Some("mp3"));
+        assert_eq!(made.lines[0].text, "Bees dance.");
+        assert!((1.6..2.0).contains(&made.lines[1].start), "{:?}", made.lines);
+        assert!(voice(binary, b"#EXTM3U", "hi").await.is_err());
+
+        let (song, blue) = (read("song.mp3"), read("blue.png"));
+        let plain = |bytes, at, end, voice| Sound {
+            bytes,
+            at,
+            start: 0.0,
+            end: Some(end),
+            volume: 1.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            voice,
+        };
+        let sounds = [plain(&song, 0.0, 6.0, false), plain(&made.mp3, 2.0, made.seconds, true)];
+        let captions: Vec<Caption> = made
+            .lines
+            .iter()
+            .map(|line| Caption {
+                text: line.text.clone(),
+                start: line.start + 2.0,
+                end: line.end + 2.0,
+                x: 0.5,
+                y: 0.5,
+                size: 0.08,
+                colour: "#ffffff".into(),
+                boxed: false,
+            })
+            .collect();
+        let clip = [Clip {
+            seconds: 6.0,
+            ..Clip::whole(&blue)
+        }];
+        let steps = [Step::Frame {
+            width: 540,
+            height: 960,
+            fit: Fit::Crop,
+        }];
+        let over = Over {
+            sounds: &sounds,
+            captions: &captions,
+            ..Over::default()
+        };
+        let video = edit_joined(binary, &clip, &steps, Output::Mp4, None, &over).await.unwrap();
+        std::fs::write(folder.join("out.mp4"), &video).unwrap();
+        // The song alone (its high note), before the voice and in the voice's own pause.
+        let loud = |from: &str| {
+            let said = call(&[
+                "-ss",
+                from,
+                "-t",
+                "0.3",
+                "-i",
+                "out.mp4",
+                "-af",
+                "highpass=f=1500,highpass=f=1500,volumedetect",
+                "-vn",
+                "-f",
+                "null",
+                "-",
+            ]);
+            said.split_once("mean_volume: ")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        };
+        let quieter = loud("0.5") - loud("3.35");
+        assert!((8.0..13.0).contains(&quieter), "{quieter} dB");
+        // The picture is flat blue until a line is on it; every script draws something.
+        let bytes = |at: &str| {
+            call(&["-y", "-ss", at, "-i", "out.mp4", "-frames:v", "1", "-f", "image2", "-c:v", "png", "seen.png"]);
+            read("seen.png").len()
+        };
+        let bare = bytes("1");
+        for line in &captions {
+            let seen = bytes(&num((line.start + line.end) / 2.0));
+            assert!(seen > bare + 1000, "{}: {seen} against {bare}", line.text);
+        }
+        let without = edit_joined(binary, &clip, &[], Output::Mp4, None, &over).await;
+        assert!(without.is_err(), "no size to place the captions by");
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -1777,9 +2222,19 @@ mod tests {
                     duration: 0.5,
                 },
             ];
-            let made = edit_joined(Path::new(&binary), &clips, &steps, Output::Mp4, None, &Over { layers: &layers, sounds: &[] })
-                .await
-                .unwrap();
+            let made = edit_joined(
+                Path::new(&binary),
+                &clips,
+                &steps,
+                Output::Mp4,
+                None,
+                &Over {
+                    layers: &layers,
+                    ..Over::default()
+                },
+            )
+            .await
+            .unwrap();
             let said = sizes(&made);
             assert!(said.contains(&format!("{width}x{height}")), "{said}");
             assert!((1.9..2.2).contains(&seconds_of(&said)), "{said}");
@@ -1789,7 +2244,10 @@ mod tests {
                 &steps,
                 Output::Mp4,
                 None,
-                &Over { layers: &layers, sounds: &[] },
+                &Over {
+                    layers: &layers,
+                    ..Over::default()
+                },
             )
             .await
             .unwrap();
@@ -1811,7 +2269,10 @@ mod tests {
                 &[],
                 Output::Mp4,
                 None,
-                &Over { layers: &[lost], sounds: &[] }
+                &Over {
+                    layers: &[lost],
+                    ..Over::default()
+                }
             )
             .await
             .is_err()
@@ -1831,6 +2292,7 @@ mod tests {
             volume: 0.8,
             fade_in: 0.2,
             fade_out: 0.2,
+            voice: false,
         };
         let ways = [
             Transition::Dissolve,
@@ -1866,8 +2328,8 @@ mod tests {
                 },
             ];
             let over = Over {
-                layers: &[],
                 sounds: std::slice::from_ref(&late),
+                ..Over::default()
             };
             for output in [Output::Mp4, Output::Mp3] {
                 let made = edit_joined(Path::new(&binary), &scenes, &small, output, None, &over).await.unwrap();
@@ -1906,19 +2368,23 @@ mod tests {
         let over = Over {
             layers: &layers,
             sounds: std::slice::from_ref(&late),
+            ..Over::default()
         };
         let made = edit_joined(Path::new(&binary), &scenes, &big, Output::Mp4, None, &over).await.unwrap();
         assert!((17.3..17.7).contains(&seconds_of(&sizes(&made))));
         // Sounds with no video at all.
         let over = Over {
-            layers: &[],
             sounds: std::slice::from_ref(&late),
+            ..Over::default()
         };
         let heard = edit_joined(Path::new(&binary), &[], &[], Output::Mp3, None, &over).await.unwrap();
         assert!((2.7..3.0).contains(&seconds_of(&sizes(&heard))));
         assert!(edit_joined(Path::new(&binary), &[], &[], Output::Mp4, None, &over).await.is_err());
         let list = Sound { bytes: b"#EXTM3U", ..late };
-        let over = Over { layers: &[], sounds: &[list] };
+        let over = Over {
+            sounds: &[list],
+            ..Over::default()
+        };
         assert!(
             edit_joined(Path::new(&binary), &[Clip::whole(&source)], &[], Output::Mp4, None, &over)
                 .await

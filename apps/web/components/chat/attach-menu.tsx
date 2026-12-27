@@ -4,7 +4,6 @@ import { useRef } from "react";
 import { ImagePlus, Paperclip, Plug, Plus } from "lucide-react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
-import { FILE_TYPES } from "@/lib/chat/files";
 import { PICTURE_TYPES } from "@/lib/pictures";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 
@@ -39,6 +38,6 @@ export function AttachMenu({ onFiles, signedIn }: { onFiles: (files: File[]) => 
       </DropdownMenuContent>
     </DropdownMenu>
     <input ref={photos} type="file" accept={PICTURE_TYPES} multiple hidden onChange={take} />
-    <input ref={files} type="file" accept={FILE_TYPES} multiple hidden onChange={take} />
+    <input ref={files} type="file" multiple hidden onChange={take} />
   </>;
 }

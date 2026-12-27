@@ -52,6 +52,11 @@ pub async fn chat(gateway: Arc<Gateway>, user: tara_auth::User, body: Value) -> 
     chat::complete(gateway, user, body, false).await
 }
 
+/// Text to speech from inside the core: the same holds, charges and refusals as `/v1/audio/speech`. The answer is the sound.
+pub async fn speech(gateway: Arc<Gateway>, user: tara_auth::User, body: Value) -> Result<Response> {
+    speech::speech(gateway, user, body).await
+}
+
 /// The chat model a person starts on until they choose another.
 const DEFAULT_CHAT_MODEL: &str = "nexus-auto";
 
