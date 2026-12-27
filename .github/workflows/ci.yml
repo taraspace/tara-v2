@@ -285,6 +285,8 @@ jobs:
             target/
           key: rust-test-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - run: cargo test --locked
+      # The desktop shell is not built here, but its one-copy rule needs only std on Linux, so it is run on its own.
+      - run: rustc --edition 2021 --test apps/desktop/src-tauri/src/single.rs -o /tmp/single && /tmp/single
       # Real edits with production's own ffmpeg (Debian bookworm, as in deploy/core.Dockerfile): other versions differ.
       # The tests are already built, and only these get it.
       - name: Video tests with production's ffmpeg

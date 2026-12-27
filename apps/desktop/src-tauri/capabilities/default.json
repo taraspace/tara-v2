@@ -6,7 +6,6 @@
   ],
   "permissions": [
     "core:default",
-    "notification:default",
     "dialog:default",
     {
       "identifier": "http:default",
@@ -16,17 +15,6 @@
         },
         {
           "url": "http://localhost:3000/*"
-        }
-      ]
-    },
-    {
-      "identifier": "opener:allow-open-url",
-      "allow": [
-        {
-          "url": "http://localhost:3000/device*"
-        },
-        {
-          "url": "https://taraspace.space/device*"
         }
       ]
     }

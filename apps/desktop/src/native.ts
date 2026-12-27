@@ -1,8 +1,6 @@
 /** What only the desktop shell can do. Each is a command in `src-tauri/src/main.rs` or a Tauri plugin. */
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as shellFetch } from "@tauri-apps/plugin-http";
-import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 /** The sign-in token, kept in the system's own store (Credential Manager, Keychain, Secret Service), never in the page. */
@@ -18,13 +16,12 @@ export const send = (input: string, init?: RequestInit) => shellFetch(input, ini
 /** Tells the person a reply is ready, only when they are not looking at Tara. */
 export async function notifyReady(title: string, body: string) {
   if (document.hasFocus()) return;
-  try {
-    if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;
-    sendNotification({ title, body });
-  } catch {
-    /* no notice is not an error */
-  }
+  // No notice is not an error.
+  await invoke<void>("notify", { title, body }).catch(() => {});
 }
+
+/** Opens a web page in the person's own browser; the shell refuses anything else. */
+export const openUrl = (url: string) => invoke<void>("open_link", { url });
 
 /** A link in a reply opens in the person's browser; the app itself never leaves Tara. */
 export function openLinksOutside() {
