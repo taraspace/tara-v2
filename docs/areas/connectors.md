@@ -9,9 +9,18 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   `cargo test -p tara-connectors -- --ignored --nocapture` reads whether it lets Tara register. `Auth::App` is our own
   OAuth app: GitHub (`https://api.githubcopilot.com/mcp/`, `GITHUB_CONNECTOR_CLIENT_ID`/`_SECRET`, callback
   `{WEB_ORIGIN}/v1/connectors/callback`), which shows no Connect button until those two are set.
-- **Google Colab** is `Auth::App` too (`COLAB_CONNECTOR_CLIENT_ID`/`_SECRET`, same callback), since Google takes no
-  registration. Each member signs in with their own Google account and runs code on their own Colab, never on ours. Its
-  tools get 630 seconds (`wait`); every other service's get 60.
+- **Google** is `Auth::App` too, since it takes no registration: Colab, Gmail, Drive, Docs, Sheets, Slides, Calendar,
+  Tasks, Contacts and Chat, by Google's own MCP servers (`https://<name>.googleapis.com/mcp/v1`). All share one client
+  (`GOOGLE_CONNECTOR_CLIENT_ID`/`_SECRET`, same callback) in the Google project `tara-connectors`, kept apart from the
+  website sign-in's project so that Google's limits on this one never stop anyone signing in to Tara. Each member uses
+  their own Google account and connects each app by itself; an app asks only for its own scopes. A new Google app needs
+  its API and its MCP API enabled in that project, and its scopes on the consent screen (Data Access).
+- Colab runs code on the member's own Colab, never on ours. Its tools get 630 seconds (`wait`); others get 60.
+- **Google's review:** Gmail's and Drive's scopes are "restricted" (a review and a security check every year), Docs' are
+  "sensitive" (a review). Until Google approves, people see an unverified-app warning and 100 people at most may connect,
+  counted over the project's life.
+- **Long tool lists** (over `LONG_LIST` characters) reach Tara as names and short descriptions; she asks again with a
+  tool's exact name for its inputs.
 - **Tara as a client:** our client metadata document (`/v1/connectors/client.json`) where the service reads one and the
   site is https, else registered once and kept in `core.connector_client` (secret sealed), with a secret when the
   service takes no public clients. Registered again when the service says it does not know Tara, when the secret runs
@@ -35,7 +44,7 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   services' logos. `group` and `examples` are in the `CATALOG`; a new service needs an icon in `connector-page.tsx`.
 - **Tests:** `crates/connectors/tests/sign_in.rs`, against a stand-in service whose refresh tokens work once.
 
-Gaps: Colab was signed in to for real on 2026-12-28 (local only), and Google may show an unverified-app warning until it reviews that
-permission; of the services added on 2026-12-27 only Notion has been signed in to for real, and any other may only accept
+Gaps: Colab was signed in to for real on 2026-12-28 (local only, with an earlier client); no other Google app has been yet, and Docs, Sheets and
+Slides ask for no Drive scope, which Google's guide also lists; of the services added on 2026-12-27 only Notion has been signed in to for real, and any other may only accept
 clients it has approved; tools cannot be listed before connecting, since services show them only to a signed-in person; disconnecting forgets the tokens here but does not cancel them at the service; an MCP session is opened
 per call; not in `@tara/sdk`; MCP and API keys cannot use it; no CLI or desktop screen.

@@ -86,6 +86,24 @@ pub struct Connector {
 
 const MINUTE: Duration = Duration::from_secs(60);
 
+/// Google lets no client register itself, so every Google service shares our one client, in a Google project of its own:
+/// the website's sign-in is another project's, so trouble with this one never shuts anybody out. `offline` gives a refresh
+/// token, and only `consent` gives one again at a second sign-in.
+const fn google(scope: &'static str) -> Auth {
+    Auth::App {
+        authorize: "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=select_account%20consent",
+        token: "https://oauth2.googleapis.com/token",
+        scope,
+        env: "GOOGLE_CONNECTOR",
+    }
+}
+
+/// A list of tools longer than this many characters is given without what each takes: Gmail's alone is 80,000, paid for at
+/// every step that follows.
+const LONG_LIST: usize = 24_000;
+/// Of each description in a long list.
+const SHORT: usize = 240;
+
 pub const CATALOG: &[Connector] = &[
     Connector {
         id: "github",
@@ -180,8 +198,7 @@ pub const CATALOG: &[Connector] = &[
         auth: Auth::Discover,
         wait: MINUTE,
     },
-    // Google lets no client register itself. Each member signs in with their own Google account, and everything runs on
-    // their own Colab. `offline` gives a refresh token, and only `consent` gives one again at a second sign-in.
+    // Each member signs in with their own Google account, and everything runs on their own Colab.
     Connector {
         id: "colab",
         kind: Kind::Mcp,
@@ -190,14 +207,123 @@ pub const CATALOG: &[Connector] = &[
         group: "Code and hosting",
         examples: &["Which Colab machines can I use?", "Run a short Python test on my Colab"],
         mcp: "https://colaboratory.googleapis.com/mcp",
-        auth: Auth::App {
-            authorize: "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=select_account%20consent",
-            token: "https://oauth2.googleapis.com/token",
-            scope: "https://www.googleapis.com/auth/colaboratory",
-            env: "COLAB_CONNECTOR",
-        },
+        auth: google("https://www.googleapis.com/auth/colaboratory"),
         // Colab itself stops waiting for code after 600 seconds.
         wait: Duration::from_secs(630),
+    },
+    // Google Workspace, by Google's own MCP servers. Each app is signed in to by itself and asks only for what its tools
+    // need, so connecting Calendar never opens anyone's email. Google reviews an app that asks for these; Gmail's and
+    // Drive's need a yearly security check too (`docs/areas/connectors.md`).
+    Connector {
+        id: "gmail",
+        kind: Kind::Mcp,
+        name: "Gmail",
+        description: "Read, search, write and sort your email",
+        group: "Google",
+        examples: &["Which emails need an answer from me?", "Draft a reply to the newest email from my bank"],
+        mcp: "https://gmailmcp.googleapis.com/mcp/v1",
+        auth: google("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic"),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-drive",
+        kind: Kind::Mcp,
+        name: "Google Drive",
+        description: "Find, read, add and share your files",
+        group: "Google",
+        examples: &["Find the newest contract in my Drive", "What did I change in Drive this week?"],
+        mcp: "https://drivemcp.googleapis.com/mcp/v1",
+        auth: google("https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file"),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-docs",
+        kind: Kind::Mcp,
+        name: "Google Docs",
+        description: "Read and edit your documents",
+        group: "Google",
+        examples: &[
+            "Summarise this document: (paste its link)",
+            "Fix the spelling in this document: (paste its link)",
+        ],
+        mcp: "https://docsmcp.googleapis.com/mcp/v1",
+        auth: google("https://www.googleapis.com/auth/documents"),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-sheets",
+        kind: Kind::Mcp,
+        name: "Google Sheets",
+        description: "Read and change your spreadsheets",
+        group: "Google",
+        examples: &["Add up the sales in this sheet: (paste its link)", "Add a row to this sheet: (paste its link)"],
+        mcp: "https://sheetsmcp.googleapis.com/mcp/v1",
+        auth: google("https://www.googleapis.com/auth/spreadsheets"),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-slides",
+        kind: Kind::Mcp,
+        name: "Google Slides",
+        description: "Read and edit your presentations",
+        group: "Google",
+        examples: &[
+            "Which slides are too long in this deck: (paste its link)",
+            "Add a closing slide to this deck: (paste its link)",
+        ],
+        mcp: "https://slidesmcp.googleapis.com/mcp/v1",
+        auth: google("https://www.googleapis.com/auth/presentations"),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-calendar",
+        kind: Kind::Mcp,
+        name: "Google Calendar",
+        description: "See and plan your events",
+        group: "Google",
+        examples: &["What is on my Google Calendar tomorrow?", "Find an hour with everyone free on Thursday"],
+        mcp: "https://calendarmcp.googleapis.com/mcp/v1",
+        auth: google(
+            "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.freebusy https://www.googleapis.com/auth/calendar.events",
+        ),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-tasks",
+        kind: Kind::Mcp,
+        name: "Google Tasks",
+        description: "See, add and finish your tasks",
+        group: "Google",
+        examples: &["What is still open in my Google Tasks?", "Add a task to call the bank on Friday"],
+        mcp: "https://tasksmcp.googleapis.com/mcp/v1",
+        auth: google("https://www.googleapis.com/auth/tasks"),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-contacts",
+        kind: Kind::Mcp,
+        name: "Google Contacts",
+        description: "Look up people you know, and your colleagues",
+        group: "Google",
+        examples: &["What is Anna's email address?", "Find the phone number of my dentist"],
+        mcp: "https://people.googleapis.com/mcp/v1",
+        auth: google(
+            "https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/userinfo.profile",
+        ),
+        wait: MINUTE,
+    },
+    Connector {
+        id: "google-chat",
+        kind: Kind::Mcp,
+        name: "Google Chat",
+        description: "Read and write messages at work (needs a Workspace account)",
+        group: "Google",
+        examples: &["What did my team write in Google Chat today?", "Search Google Chat for the launch date"],
+        mcp: "https://chatmcp.googleapis.com/mcp/v1",
+        auth: google(
+            "https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.spaces.create https://www.googleapis.com/auth/chat.memberships https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.messages.create https://www.googleapis.com/auth/chat.messages.reactions.create https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings",
+        ),
+        wait: MINUTE,
     },
 ];
 
@@ -1053,9 +1179,14 @@ impl Connectors {
         match name {
             "connector_tools" => {
                 let search = args["search"].as_str().unwrap_or_default().to_lowercase();
+                // A tool's exact name means that one, not every tool that mentions it.
+                let exact = tools.iter().any(|t| t["name"].as_str().is_some_and(|name| name.to_lowercase() == search));
                 let found: Vec<Value> = tools
                     .iter()
                     .filter(|t| {
+                        if exact {
+                            return t["name"].as_str().is_some_and(|name| name.to_lowercase() == search);
+                        }
                         search.is_empty()
                             || t["name"].as_str().unwrap_or_default().to_lowercase().contains(&search)
                             || t["description"].as_str().unwrap_or_default().to_lowercase().contains(&search)
@@ -1066,7 +1197,7 @@ impl Connectors {
                         })
                     })
                     .collect();
-                Ok(json!({"connector": c.id, "count": found.len(), "tools": found}))
+                Ok(listed(c.id, found))
             }
             "connector_read" | "connector_act" => {
                 let tool = args["tool"].as_str().unwrap_or_default();
@@ -1096,6 +1227,27 @@ impl Connectors {
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such tool".into())),
         }
     }
+}
+
+/// Tools as Tara is told of them, a long list in short.
+fn listed(connector: &str, tools: Vec<Value>) -> Value {
+    let size: usize = tools.iter().map(|tool| tool.to_string().len()).sum();
+    if size <= LONG_LIST || tools.len() < 2 {
+        return json!({"connector": connector, "count": tools.len(), "tools": tools});
+    }
+    let short: Vec<Value> = tools
+        .iter()
+        .map(|tool| {
+            let all = tool["description"].as_str().unwrap_or_default();
+            let mut description: String = all.chars().take(SHORT).collect();
+            if description.len() < all.len() {
+                description.push('…');
+            }
+            json!({"name": tool["name"], "description": description, "readOnly": tool["readOnly"]})
+        })
+        .collect();
+    json!({"connector": connector, "count": short.len(), "tools": short,
+        "note": "Shortened. Before you call one, call connector_tools again with its exact name as search: that gives its inputs."})
 }
 
 fn read_only(tool: &Value) -> bool {
@@ -1260,6 +1412,37 @@ async fn callback(State(c): State<Connectors>, headers: HeaderMap, Query(back): 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_google_app_uses_the_one_client_and_asks_only_for_its_own() {
+        let google: Vec<&Connector> = CATALOG.iter().filter(|c| c.mcp.contains(".googleapis.com/")).collect();
+        assert_eq!(google.len(), 10);
+        for c in google {
+            let Auth::App { scope, env, .. } = &c.auth else {
+                panic!("Google takes no registration")
+            };
+            assert_eq!(*env, "GOOGLE_CONNECTOR", "{}", c.id);
+            for scope in scope.split(' ') {
+                assert!(scope.starts_with("https://www.googleapis.com/auth/"), "{}: {scope}", c.id);
+                assert!(!scope.contains("gmail") || c.id == "gmail", "{} asks for email", c.id);
+                assert!(!scope.contains("drive") || c.id == "google-drive", "{} asks for all files", c.id);
+            }
+        }
+        let ids: std::collections::HashSet<&str> = CATALOG.iter().map(|c| c.id).collect();
+        assert_eq!(ids.len(), CATALOG.len());
+    }
+
+    #[test]
+    fn a_long_list_of_tools_is_told_in_short() {
+        let tool = |name: &str, size: usize| json!({"name": name, "description": "é".repeat(size), "readOnly": true, "input": {"type": "object"}});
+        let few = listed("x", vec![tool("a", 10), tool("b", 10)]);
+        assert!(few["tools"][0]["input"].is_object() && few["note"].is_null());
+        let many = listed("x", (0..30).map(|n| tool(&n.to_string(), 1_000)).collect());
+        assert!(many.to_string().len() < LONG_LIST && many["note"].is_string() && many["tools"][0]["input"].is_null());
+        assert_eq!((many["count"].as_u64(), many["tools"][29]["readOnly"].as_bool()), (Some(30), Some(true)));
+        // One tool asked for by name comes whole, however long.
+        assert!(listed("x", vec![tool("a", 30_000)])["tools"][0]["input"].is_object());
+    }
 
     #[test]
     fn colab_asks_google_which_account_and_for_a_lasting_sign_in() {

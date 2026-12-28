@@ -61,8 +61,9 @@ const oneLine = (text: string, most = 160) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > most ? `${flat.slice(0, most - 1)}…` : flat;
 };
-/** Names of services as they write them, where a capital letter at the start is not enough. */
+/** Names of services as they write them, where a capital letter for each word is not enough. */
 const SERVICES: Record<string, string> = { colab: "Google Colab", github: "GitHub" };
+const serviceName = (id: string) => SERVICES[id] ?? id.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 
 /**
  * What a call is doing, for a person: `connector_act` says nothing, "Google Colab · create runtime" does. `detail` is the
@@ -76,7 +77,7 @@ export function callWords(name: string, given?: string): { label: string; detail
     // A long call is cut in the middle: the service and tool are at its start.
     const at = (key: string) => given?.match(new RegExp(`"${key}"\\s*:\\s*"([^"\\\\]{1,80})"`))?.[1];
     const [service, tool] = [at("connector") ?? at("server"), at("tool")];
-    if (service && tool) return { label: `${SERVICES[service] ?? service[0].toUpperCase() + service.slice(1)} · ${words(tool)}` };
+    if (service && tool) return { label: `${serviceName(service)} · ${words(tool)}` };
     const start = given && given !== "{}" ? oneLine(given) : "";
     return { label: toolLabel(name), ...(start ? { detail: start } : {}) };
   }
@@ -89,7 +90,7 @@ export function callWords(name: string, given?: string): { label: string; detail
     return typeof first === "string" ? { detail: oneLine(first) } : {};
   };
   if (typeof service === "string" && service && typeof fields.tool === "string") {
-    return { label: `${SERVICES[service] ?? service[0].toUpperCase() + service.slice(1)} · ${words(fields.tool)}`, ...telling(inside ?? {}) };
+    return { label: `${serviceName(service)} · ${words(fields.tool)}`, ...telling(inside ?? {}) };
   }
   return { label: toolLabel(name), ...telling(fields) };
 }

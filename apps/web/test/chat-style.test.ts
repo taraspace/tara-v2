@@ -162,6 +162,7 @@ describe("a reply while it is being made", () => {
     expect(callWords("connector_act", colab)).toEqual({ label: "Google Colab · create runtime" });
     expect(callWords("connector_act", JSON.stringify({ connector: "colab", tool: "execute_code", arguments: { sessionId: "s-1", code: "print(1)\nprint(2)" } }))).toEqual({ label: "Google Colab · execute code", detail: "print(1) print(2)" });
     expect(callWords("run_command", JSON.stringify({ sandboxId: "abc", command: "bun  test" }))).toEqual({ label: "run_command", detail: "bun test" });
+    expect(callWords("connector_read", JSON.stringify({ connector: "google-drive", tool: "search_files", arguments: { query: "contract" } }))).toEqual({ label: "Google Drive · search files", detail: "contract" });
     // Cut in the middle, empty, or not there at all.
     expect(callWords("connector_act", colab.slice(0, 60)).label).toBe("Google Colab · create runtime");
     expect([callWords("list_notes", "{}"), callWords("list_notes"), callWords("web__search", "")]).toEqual([{ label: "list_notes" }, { label: "list_notes" }, { label: "web.search" }]);
