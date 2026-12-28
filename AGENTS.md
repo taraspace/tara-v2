@@ -147,6 +147,7 @@ everywhere. A new area gets a new file and one line below.
 - `distributors.md`: `crates/distributors`, stock and vouchers
 - `skills.md`: `crates/skills`
 - `fellows.md`: `crates/fellows`
+- `garments.md`: sewing patterns, `scripts/e2b/garment.mjs`, the 3D model view in Spaces
 - `notes.md`: `crates/notes`
 - `orchestration.md`: `genius.rs`, helpers and the referee
 - `desktop.md`: `apps/desktop`, Lab, local tools

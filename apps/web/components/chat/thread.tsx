@@ -11,10 +11,11 @@ import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { LiveReply, THREAD_CONTINUES, THREAD_SPACING, THREAD_WIDTH, ThreadMessage } from "@tara/ui/chat/thread-message";
 import { EditedPicture } from "@/components/chat/edited-picture";
 import { FellowUpdateCard } from "@/components/chat/fellow-update";
+import { SavedFile } from "@/components/chat/saved-file";
 import { ScheduledRunCard } from "@/components/chat/scheduled-run";
 import { preloadApp } from "@/components/panel/orbit-app-view";
 import { ORBIT_APPS } from "@/lib/orbit/apps";
-import { linksOf, type OpenLink } from "@/lib/orbit/opens";
+import { filesOf, linksOf, type OpenLink } from "@/lib/orbit/opens";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -91,6 +92,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
   if (message.by) parts.meta.unshift(message.by);
   // A question or approval stays at the step that asked it, not at the end of the turn.
   const asks = asksForMessage(message, siblings, turn);
+  const files = turn && isOpen(turn.status) ? [] : filesOf(message, siblings);
   const ended = message.after && siblings.find((other) => other.role === "assistant") === message ? message.after : undefined;
   return <>{ended ? <p className="text-xs text-muted-foreground">{ended.map((job) => `${callWords(job.tool).label} ${JOB_END[job.status]}`).join(" · ")}</p> : null}<ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={continues}>
     {message.role === "assistant" && message.artifacts?.map((artifact) => <button
@@ -105,12 +107,13 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
         <span className="block text-xs text-muted-foreground">Version {artifact.version} · Click to open</span>
       </span>
     </button>)}
-    {message.role === "assistant" && linksOf(message, siblings).map((link) => <OpenCard key={`${link.app}:${link.id}`} link={link} />)}
+    {message.role === "assistant" && linksOf(message, siblings).filter((link) => !(link.app === "spaces" && siblings.some((other) => other.files?.some((file) => file.space === link.id)))).map((link) => <OpenCard key={`${link.app}:${link.id}`} link={link} />)}
     {message.role === "assistant" && message.pictures?.map((picture) => <EditedPicture
       key={picture.id}
       picture={picture}
       onOpen={(source) => { const panel = usePanelStore.getState(); panel.showPicture(source); panel.setOpen(true, isWide()); }}
     />)}
+    {files.map((file) => <SavedFile key={file.id} file={file} />)}
     {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
     {parts.agents && turn ? <AgentList agents={turn.agents} onOpen={(agent) => {
       const panel = usePanelStore.getState();

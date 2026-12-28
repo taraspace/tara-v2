@@ -11,6 +11,8 @@ Orbit is mounted by `app/(workspace)/chat/layout.tsx` (`ChatFrame`), not by a ch
 alive; an app puts words in the message box with `say`. A new session starts on a clean home screen: only an app with unsaved work or a live call stays open behind it (a saved design is not unsaved work, and Tara sees an app only while it is the one shown), and pictures waiting in the message box stay with their session. Each session keeps its own view (tabs, the one shown, what it shows) in `core.chat.orbit`, saved by
 `lib/orbit/sync.ts`. A view points at data and never holds it, and `parseView` drops what it does not know.
 
+A small secret: "little sister" in the apps search opens a letter from Claude to Tara (`lib/orbit/sister-letter.ts`), asked for by the owner.
+
 An **artifact** is a small React project (`App.jsx` plus files) with a version per change. The core decides what may
 be saved (`crates/artifacts/src/rules.rs`); the web only runs it, in a frame with `allow-scripts` and never
 `allow-same-origin` (`apps/web/lib/artifacts/runner.ts`). Never loosen that frame or its CSP. An artifact can be

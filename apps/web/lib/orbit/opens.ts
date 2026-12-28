@@ -1,4 +1,4 @@
-import type { ActionShow, ChatMessage } from "@tara/sdk";
+import type { ActionShow, ChatFile, ChatMessage } from "@tara/sdk";
 
 import type { ChatPictureSource } from "@/stores/panel-store";
 
@@ -39,4 +39,15 @@ export function linksOf(message: ChatMessage, siblings: readonly ChatMessage[]):
   const same = (a: OpenLink, b: OpenLink) => a.app === b.app && a.id === b.id;
   const later = siblings.slice(siblings.indexOf(message) + 1).flatMap(of);
   return of(message).filter((one, at, all) => all.findIndex((other) => same(other, one)) === at && !later.some((other) => same(other, one)));
+}
+
+/**
+ * The files a reply kept in Spaces, for the cards at its end. Tara also keeps rough ones to look at herself: when her last
+ * words name some of the files, only those are shown. The same name kept twice is the newer one.
+ */
+export function filesOf(message: ChatMessage, siblings: readonly ChatMessage[]): ChatFile[] {
+  if (siblings.findLast((other) => other.role === "assistant") !== message) return [];
+  const all = [...new Map(siblings.flatMap((other) => other.files ?? []).map((file) => [`${file.space}/${file.name}`, file])).values()];
+  const named = all.filter((file) => message.text.includes(file.name));
+  return named.length ? named : all;
 }

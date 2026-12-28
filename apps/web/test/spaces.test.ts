@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseView } from "@/lib/orbit/apps";
+import { arrange, kindOf, kindsIn, when } from "@/lib/spaces/browse";
 import { buttonLabel, changesSpaces, fileSize, sniff } from "@/lib/spaces/client";
 import { createPanelStore, viewOf } from "@/stores/panel-store";
 
@@ -25,7 +26,7 @@ describe("Spaces in Orbit", () => {
   });
 
   test("only the tools that change a Space count", () => {
-    expect(["create_space", "update_space", "set_space_access", "write_space_page"].every(changesSpaces)).toBe(true);
+    expect(["create_space", "update_space", "set_space_access", "write_space_page", "save_sandbox_file"].every(changesSpaces)).toBe(true);
     expect(["list_spaces", "read_space", "create_artifact"].some(changesSpaces)).toBe(false);
   });
 
@@ -40,6 +41,7 @@ describe("Spaces in Orbit", () => {
     expect(sniff(bytes("0000ftypM4A "))).toBe("audio/mp4");
     expect(sniff(bytes("0000ftypqt  "))).toBe("video/mp4");
     expect(sniff(bytes("\x1A\x45\xDF\xA3"))).toBe("video/webm");
+    expect(sniff(bytes("glTF\x02\x00\x00\x00"))).toBe("model/gltf-binary");
     expect(sniff(bytes("PK\x03\x04"))).toBe("application/octet-stream");
     expect(sniff(bytes("# Menu"))).toBe("text/plain");
     expect(sniff(bytes(""))).toBe("text/plain");
@@ -67,4 +69,27 @@ describe("what an action shows", () => {
     store.getState().reveal({ app: "rockets", id: "one" }, true);
     expect(store.getState()).toMatchObject({ tabs: [], active: null, space: null });
   });
+});
+
+describe("finding a file in a Space", () => {
+  const file = (name: string, type: string, size: number, day: number) => ({ id: name, name, type, size, by: "", mine: true, created_at: `2026-12-${day}T10:00:00Z`, url: "" });
+  const files = [file("Dress 10.pdf", "application/pdf", 30, 12), file("dress 2.glb", "application/octet-stream", 90, 20), file("beach.png", "image/png", 50, 15)];
+  const names = (how: Partial<Parameters<typeof arrange>[1]>) => arrange(files, { words: "", kind: null, sort: "newest", ...how }).map(({ name }) => name);
+
+  test("by kind, and only the kinds there are", () => {
+    expect(files.map(kindOf)).toEqual(["document", "model", "picture"]);
+    expect(kindsIn(files).map(([kind]) => kind)).toEqual(["picture", "document", "model"]);
+    expect(names({ kind: "model" })).toEqual(["dress 2.glb"]);
+  });
+
+  test("by words in any order, and sorted as people count", () => {
+    expect(names({ words: "10 DRESS" })).toEqual(["Dress 10.pdf"]);
+    expect(names({ sort: "name" })).toEqual(["beach.png", "dress 2.glb", "Dress 10.pdf"]);
+    expect(names({ sort: "size" })).toEqual(["dress 2.glb", "beach.png", "Dress 10.pdf"]);
+    expect(names({})).toEqual(["dress 2.glb", "beach.png", "Dress 10.pdf"]);
+    expect(names({ sort: "oldest" })[0]).toBe("Dress 10.pdf");
+    expect(files[0].name).toBe("Dress 10.pdf");
+  });
+
+  test("a date that is not one shows nothing", () => expect(when("soon")).toBe(""));
 });

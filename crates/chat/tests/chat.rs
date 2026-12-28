@@ -1325,6 +1325,42 @@ async fn a_chat_style_is_kept_for_its_owner_and_only_what_the_spec_allows() {
 }
 
 #[tokio::test]
+async fn hidden_models_are_kept_for_their_owner_and_not_for_a_gateway_key() {
+    let Some(s) = setup().await else { return };
+    let (owner, mine) = sign_in(&s.db).await;
+    let (_, theirs) = sign_in(&s.db).await;
+    let hidden = |token: String, method: &'static str, body: Option<Value>| {
+        let app = s.app.clone();
+        async move {
+            let (status, text) = request(&app, &token, method, "/v1/hidden-models", body).await;
+            (status, serde_json::from_str::<Value>(&text).unwrap_or(Value::Null))
+        }
+    };
+    let none = json!({"makers": [], "models": []});
+    assert_eq!(hidden(mine.clone(), "GET", None).await, (StatusCode::OK, none.clone()));
+
+    let (status, saved) = hidden(mine.clone(), "PUT", Some(json!({"makers": ["NVIDIA"], "models": ["b", "a", "a"]}))).await;
+    assert_eq!((status, &saved), (StatusCode::OK, &json!({"makers": ["NVIDIA"], "models": ["a", "b"]})));
+    assert_eq!(hidden(mine.clone(), "GET", None).await.1, saved);
+    assert_eq!(hidden(theirs, "GET", None).await.1, none);
+    // The whole list is replaced, so showing everything again is saving nothing.
+    assert_eq!(hidden(mine.clone(), "PUT", Some(json!({}))).await.1, none);
+
+    for refused in [
+        json!({"models": [""]}),
+        json!({"models": vec!["x"; 1], "other": []}),
+        json!({"makers": ["m".repeat(101)]}),
+        json!({"models": "a"}),
+    ] {
+        let status = hidden(mine.clone(), "PUT", Some(refused.clone())).await.0;
+        assert!(status.is_client_error(), "{refused} {status}");
+    }
+    let key = add_key(&s.auth, owner, "ci", "gateway").await.unwrap().key;
+    assert_eq!(hidden(key, "GET", None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(hidden("nobody".into(), "PUT", Some(none)).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn genius_mode_is_opt_in_gives_helpers_a_contract_and_leaves_normal_replies_alone() {
     let Some(s) = setup().await else { return };
     let (_, token) = sign_in(&s.db).await;

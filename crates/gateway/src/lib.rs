@@ -12,6 +12,7 @@ mod image;
 mod indic;
 mod nexus;
 mod nvidia;
+mod opencode;
 mod record;
 mod request;
 mod route;
@@ -243,6 +244,7 @@ impl Gateway {
                 Api::Meta => "Meta",
                 Api::Searxng => "Tara",
                 _ if route.provider == nexus::PROVIDER => nexus::MAKER,
+                _ if route.provider == opencode::PROVIDER => opencode::maker(&route.upstream_model),
                 // These name a model without saying whose it is.
                 _ if matches!(route.provider.as_str(), "gemini" | "google") => "Google",
                 _ if route.provider == "sarvam" => "Sarvam AI",
@@ -280,6 +282,8 @@ impl Gateway {
                     nvidia::efforts(&route.upstream_model)
                 } else if route.provider == nexus::PROVIDER {
                     nexus::efforts(&route.upstream_model)
+                } else if route.provider == opencode::PROVIDER {
+                    opencode::efforts(&route.upstream_model)
                 } else {
                     &[]
                 })

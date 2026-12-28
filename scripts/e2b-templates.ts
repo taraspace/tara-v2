@@ -12,9 +12,12 @@
  *    written by the core when Tara runs enable_sandbox_ai). It needs `curl` and `python3`, both in the base image.
  *  - `pdftotext` (poppler-utils) and the Python packages `pypdf` and `pymupdf`, so Tara can read a PDF book that a
  *    person attached (`attach_to_sandbox`) without installing anything first.
+ *  - Bun, beside Node, for quick installs and TypeScript.
  *
  * Medium and large also carry `tara-render3d` (`scripts/e2b/render3d.mjs`): Chromium, ffmpeg and three.js, to draw a 3D
- * scene to an MP4 with no graphics card. Small has too little memory for it.
+ * scene to an MP4 with no graphics card. Small has too little memory for it. They carry `tara-garment` too
+ * (`scripts/e2b/garment.mjs`): body measurements to a printable sewing pattern and its drape. And `tara-tailor`
+ * (`scripts/e2b/tailor.mjs`): FreeSewing's designs (MIT), draped by Blender (GPL-3.0; its Python build, about 1 GB, run as a program).
  */
 import { readFileSync } from "node:fs";
 import { Template, defaultBuildLogger } from "e2b";
@@ -38,7 +41,12 @@ body=$(python3 -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "mes
 curl -sS --fail-with-body "$TARA_URL/chat/completions" -H "Authorization: Bearer $TARA_API_KEY" -H "Content-Type: application/json" -d "$body" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["choices"][0]["message"]["content"])'
 `;
-const RENDER = readFileSync(new URL("./e2b/render3d.mjs", import.meta.url));
+/** Git may check a file out with Windows line endings, and Linux cannot start a program whose first line ends in one. */
+const program = (path: string) => Buffer.from(readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n"));
+const RENDER = program("./e2b/render3d.mjs");
+const GARMENT = program("./e2b/garment.mjs");
+const TAILOR = ["tailor.mjs", "drape.py", "tiles.py", "SKILL.md"].map((name) => ({ name, code: program(`./e2b/${name}`) }));
+const FREESEWING = ["core", "collection", "models", "config", "i18n", "plugin-theme", "plugin-transform"].map((name) => `@freesewing/${name}@4.10.2`).join(" ");
 /** The three.js artifacts use too (`THREE_ROOT` in `packages/ui/src/artifacts/runner.ts`), so a scene looks the same in both. */
 const THREE = "0.170.0";
 const base = () => Template()
@@ -46,12 +54,20 @@ const base = () => Template()
   .setUser("root")
   .runCmd(`echo ${Buffer.from(ASK).toString("base64")} | base64 -d > /usr/local/bin/tara-ask && chmod 0755 /usr/local/bin/tara-ask`)
   .runCmd("apt-get update && apt-get install -y --no-install-recommends poppler-utils python3-pip && rm -rf /var/lib/apt/lists/*")
-  .runCmd("pip3 install --break-system-packages pypdf pymupdf");
+  .runCmd("pip3 install --break-system-packages pypdf pymupdf")
+  .runCmd("npm install -g bun@1.5.0 && bun --version");
 const plain = base().setUser("user");
 const render = base()
   .runCmd("apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg fonts-noto-core && rm -rf /var/lib/apt/lists/*")
   .runCmd(`mkdir -p /opt/tara-render3d && cd /opt/tara-render3d && npm init -y > /dev/null && npm install --ignore-scripts three@${THREE}`)
   .runCmd(`echo ${RENDER.toString("base64")} | base64 -d > /opt/tara-render3d/render3d.mjs && chmod 0755 /opt/tara-render3d/render3d.mjs && ln -s /opt/tara-render3d/render3d.mjs /usr/local/bin/tara-render3d`)
+  .runCmd("mkdir -p /opt/tara-garment && cd /opt/tara-garment && npm init -y > /dev/null && npm install --ignore-scripts delaunator@5.1.0")
+  .runCmd(`echo ${GARMENT.toString("base64")} | base64 -d > /opt/tara-garment/garment.mjs && chmod 0755 /opt/tara-garment/garment.mjs && ln -s /opt/tara-garment/garment.mjs /usr/local/bin/tara-garment`)
+  .runCmd(`cd /opt/tara-garment && npm install --ignore-scripts ${FREESEWING}`)
+  // Blender's own Python version is newer than the image's, so uv brings one along, where every user can read it.
+  .runCmd("apt-get update && apt-get install -y --no-install-recommends libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1 && rm -rf /var/lib/apt/lists/*")
+  .runCmd("pip3 install --break-system-packages uv && export UV_PYTHON_INSTALL_DIR=/opt/uv-python && uv venv --python 3.13 /opt/blender && uv pip install --no-cache --python /opt/blender/bin/python --only-binary :all: bpy==5.3.1 && chmod -R a+rX /opt/uv-python /opt/blender && /opt/blender/bin/python -c 'import bpy; print(bpy.app.version_string)'")
+  .runCmd(TAILOR.map(({ name, code }) => `echo ${code.toString("base64")} | base64 -d > /opt/tara-garment/${name}`).join(" && ") + " && chmod 0755 /opt/tara-garment/tailor.mjs && ln -s /opt/tara-garment/tailor.mjs /usr/local/bin/tara-tailor && tara-tailor --help | head -1 && tara-tailor list | head -3")
   .setUser("user");
 // Name sizes to build only those: `... scripts/e2b-templates.ts tara-medium`.
 const only = process.argv.slice(2);

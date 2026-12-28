@@ -2,17 +2,19 @@
 
 import type { Space, SpaceFile } from "@tara/sdk";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { Check, Clapperboard, Download, EyeOff, FileText, Film, Flag, MessageSquare, Music, Scissors, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
+import { Clapperboard, Download, Eye, EyeOff, Flag, MessageSquare, Plus, Scissors, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
 import { ExportLog, MadeIn } from "@/components/media/export-log";
 import { SoundPlayer, VideoPlayer } from "@/components/media/player";
 import { AppBar, type AppAction } from "@/components/panel/app-bar";
+import { SpaceFiles } from "@/components/panel/space-files";
 import { FilesLoading, PageLoading, TextLoading } from "@/components/panel/space-loading";
 import { SpaceSettings } from "@/components/panel/space-settings";
 import { Badge } from "@tara/ui/ui/badge";
 import { Button } from "@tara/ui/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
@@ -37,9 +39,9 @@ function Markdown({ text }: { text: string }) {
 }
 
 const STATE_NOTES = { waiting: "Waiting for approval", hidden: "Hidden", removed: "Removed", shown: null } as const;
-const noteFor = (file: SpaceFile) => (file.state ? STATE_NOTES[file.state] : null);
-
-const iconFor = (type: string) => (type.startsWith("audio/") ? Music : type.startsWith("video/") ? Film : FileText);
+/** A kind of file the core never shows to anyone else: "Hidden" would read as if something were wrong. */
+const ownersOnly = (file: SpaceFile) => file.type === "application/octet-stream";
+const noteFor = (file: SpaceFile) => (!file.state || (file.state === "hidden" && ownersOnly(file)) ? null : STATE_NOTES[file.state]);
 
 /** The core deletes this many in one request. */
 const DELETE_AT_ONCE = 100;
@@ -47,7 +49,7 @@ const DELETE_AT_ONCE = 100;
 /** A file being looked at. A quick action knows only the id and its label. */
 type Looking = { id: string; name: string; type?: string };
 
-type Props = { slug: string; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
+type Props = { slug: string; /** Open on this file. */ first?: Looking; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
 
 // PDF.js is large and needs the browser: it is fetched when a Space has a PDF, ahead of the click.
 const loadPdfView = () => import("@/components/panel/pdf-view");
@@ -56,14 +58,17 @@ const PdfView = dynamic(loadPdfView, { ssr: false, loading: () => <PageLoading /
 // Fetched when something is first edited: most visits never do.
 const MediaEditor = dynamic(() => import("@/components/media/editor").then((made) => made.MediaEditor), { ssr: false, loading: () => <div className="p-3"><TextLoading label="Opening the editor" /></div> });
 
+// Its frame loads three.js, so only when a 3D model is opened.
+const ModelView = dynamic(() => import("@/components/panel/model-view"), { ssr: false, loading: () => <TextLoading label="Opening the 3D model" /> });
+
 /** One Space: its welcome, buttons and files, and for its owner the settings. */
-export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
+export function SpaceView({ slug, first, guest, bar, onBack, onText }: Props) {
   const changed = usePanelStore((state) => state.changed);
   const active = usePanelStore((state) => state.active === "spaces");
   const [space, setSpace] = useState<Space>();
   const [files, setFiles] = useState<SpaceFile[]>();
   const [more, setMore] = useState(false);
-  const [looking, setLooking] = useState<Looking | null>(null);
+  const [looking, setLooking] = useState<Looking | null>(first ?? null);
   const [settings, setSettings] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
@@ -135,9 +140,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   };
 
   // One at a time, so a refusal stops the rest and says which file it was about.
-  const add = async (event: ChangeEvent<HTMLInputElement>) => {
-    const chosen = [...(event.target.files ?? [])];
-    event.target.value = "";
+  const add = async (chosen: File[]) => {
     const max = space?.upload?.maxFileBytes ?? 0;
     setProblem(null);
     for (const [index, file] of chosen.entries()) {
@@ -152,6 +155,12 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     }
     setSending(null);
     again();
+  };
+
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    const chosen = [...(event.target.files ?? [])];
+    event.target.value = "";
+    void add(chosen);
   };
 
   // From the editor: it is in the list at once, to be used there.
@@ -175,20 +184,30 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
     setPicking(next);
   };
   // All of them, the older ones not listed yet too.
+  const readAll = async () => {
+    let all = files ?? [];
+    for (let next = more; next && all.length;) {
+      const list = await spacesClient.files(slug, { before: all.at(-1)!.id });
+      all = [...all, ...list.files];
+      next = list.more && list.files.length > 0;
+    }
+    setFiles(all);
+    setMore(false);
+    return all;
+  };
+  const reading = useRef(false);
+  const every = async () => {
+    if (reading.current) return;
+    reading.current = true;
+    try { await readAll(); } catch (failure) { setProblem(errorText(failure)); }
+    reading.current = false;
+  };
   const pickAll = async () => {
     setSure(false);
     setProblem(null);
     setBusy("Finding every file…");
-    let all = files ?? [];
     try {
-      for (let next = more; next && all.length;) {
-        const list = await spacesClient.files(slug, { before: all.at(-1)!.id });
-        all = [...all, ...list.files];
-        next = list.more && list.files.length > 0;
-        setFiles(all);
-        setMore(next);
-      }
-      setPicking(new Set(all.filter(mayDelete).map((file) => file.id)));
+      setPicking(new Set((await readAll()).filter(mayDelete).map((file) => file.id)));
     } catch (failure) {
       setProblem(errorText(failure));
     }
@@ -215,21 +234,60 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
   const sounds: Track[] = (files ?? []).filter((file) => file.type.startsWith("audio/") && file.state !== "removed").map(({ id, name }) => ({ space: slug, id, name }));
   const shown = looking ? files?.find((file) => file.id === looking.id) : undefined;
   const back = looking ? () => setLooking(null) : settings ? () => setSettings(false) : onBack;
-  const images = files?.filter((file) => file.type.startsWith("image/")) ?? [];
-  const others = files?.filter((file) => !file.type.startsWith("image/")) ?? [];
+  const mayAdd = !!space?.upload && !space.archived;
+
+  // A file's own menu, so the common things need not open it first.
+  const save = async (file: SpaceFile) => {
+    try {
+      const link = document.createElement("a");
+      link.href = (await spacesClient.about(slug, file.id)).url;
+      link.download = file.name;
+      link.click();
+    } catch (failure) {
+      setProblem(errorText(failure));
+    }
+  };
+  const menuFor = (file: SpaceFile): AppAction[] => {
+    const items: AppAction[] = [{ label: "Open", icon: Eye, onSelect: () => tap(file) }, { label: "Download", icon: Download, onSelect: () => void save(file) }];
+    if (owner && file.state === "waiting") items.push({ label: "Approve", icon: Eye, onSelect: () => void act(() => spacesClient.setState(slug, file.id, "shown")) });
+    if (owner && !ownersOnly(file) && file.state === "shown") items.push({ label: "Hide", icon: EyeOff, onSelect: () => void act(() => spacesClient.setState(slug, file.id, "hidden")) });
+    if (owner && !ownersOnly(file) && file.state === "hidden") items.push({ label: "Show", icon: Eye, onSelect: () => void act(() => spacesClient.setState(slug, file.id, "shown")) });
+    // The same question as for many files, asked in the bar above.
+    if (mayDelete(file)) items.push({ label: "Delete", icon: Trash2, separated: true, onSelect: () => { setPicking(new Set([file.id])); setSure(true); } });
+    return items;
+  };
+
+  // Files dropped anywhere on the Space. A drag passes over many things inside it, so entering and leaving are counted.
+  const [over, setOver] = useState(0);
+  const dropping = mayAdd && !looking && !settings && !picking && !sending;
+  const carries = (event: DragEvent) => dropping && event.dataTransfer.types.includes("Files");
+  const drop = {
+    onDragEnter: (event: DragEvent) => { if (carries(event)) { event.preventDefault(); setOver((now) => now + 1); } },
+    onDragOver: (event: DragEvent) => { if (carries(event)) event.preventDefault(); },
+    onDragLeave: (event: DragEvent) => { if (carries(event)) setOver((now) => Math.max(0, now - 1)); },
+    onDrop: (event: DragEvent) => { if (carries(event)) { event.preventDefault(); setOver(0); void add([...event.dataTransfer.files]); } },
+  };
 
   const home = { label: space?.name ?? "Space", onSelect: back };
   if (making && space) return <MediaEditor space={slug} files={files ?? []} bar={bar} onUpload={uploadOne} onSaved={(made) => { setMaking(false); again(); setLooking(made); }} onNew={again} onClose={() => { setMaking(false); again(); }} />;
 
-  return <div className="flex min-h-0 flex-1 flex-col">
+  return <div {...drop} className="relative flex min-h-0 flex-1 flex-col">
+    {over > 0 && dropping ? <div className="pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-xl border-2 border-dashed border-accent bg-background/90">
+      <p className="flex items-center gap-2 text-sm font-medium"><Upload className="size-4" aria-hidden="true" />Drop to add to {space?.name}</p>
+    </div> : null}
     {looking && space ? null : <AppBar slot={bar}
       crumbs={settings ? [home, { label: "Settings" }] : [{ label: "Spaces", onSelect: onBack }, { label: space?.name ?? "Space" }]}
       menu={owner && !settings ? [{ label: "Space settings", icon: Settings, onSelect: () => setSettings(true) }] : []}>
       {space && owner && !settings ? <Badge className="hidden @md:inline-flex" variant={space.door === "private" ? "secondary" : "outline"}>{DOORS[space.door].name}</Badge> : null}
-      {space && owner && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="outline" title="New video" onClick={() => { useDeck.getState().audio?.pause(); setMaking(true); }}><Clapperboard aria-hidden="true" /><span className="sr-only @md:not-sr-only">New video</span></Button> : null}
-      {space?.upload && !space.archived && !settings && !picking ? <Button type="button" size="xs" variant="accent" title="Add files" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" /><span className="sr-only @md:not-sr-only">Add files</span></Button> : null}
+      {mayAdd && !settings && !picking ? (owner ? <DropdownMenu>
+        <DropdownMenuTrigger render={<Button type="button" size="xs" variant="accent" disabled={!!sending} />}><Plus aria-hidden="true" />New</DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => chooser.current?.click()}><Upload aria-hidden="true" />Add files</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => { useDeck.getState().audio?.pause(); setMaking(true); }}><Clapperboard aria-hidden="true" />New video</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu> : <Button type="button" size="xs" variant="accent" disabled={!!sending} onClick={() => chooser.current?.click()}><Upload aria-hidden="true" />Add files</Button>) : null}
     </AppBar>}
-    <input ref={chooser} type="file" multiple accept={owner ? undefined : ACCEPTED} className="hidden" onChange={add} aria-hidden="true" tabIndex={-1} />
+    <input ref={chooser} type="file" multiple accept={owner ? undefined : ACCEPTED} className="hidden" onChange={choose} aria-hidden="true" tabIndex={-1} />
     {sending ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{sending}</p> : null}
     {problem ? <p role="alert" className="px-3 py-2 text-sm text-destructive">{problem}</p> : null}
     {picking && !looking && !settings ? <div role="group" aria-label="Chosen files" className="flex flex-wrap items-center gap-1 border-b border-border px-3 py-2">
@@ -244,11 +302,11 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
         <Button type="button" size="xs" variant="ghost" onClick={stopPicking}>Cancel</Button>
       </>}
     </div> : null}
-    {!space ? (problem ? null : <div className="mx-auto w-full max-w-md space-y-4 p-4"><TextLoading /><FilesLoading /></div>)
+    {!space ? (problem ? null : <div className="@container w-full space-y-4 p-4"><FilesLoading /></div>)
       : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} sounds={sounds} files={files ?? []} onUpload={uploadOne} onFollow={({ id, name }) => setLooking({ id, name })} onMade={(made) => { again(); setLooking(made); }} onNew={again} onGone={() => setLooking(null)} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
       : <ScrollArea className="flex-1">
-        <div className="mx-auto w-full max-w-md space-y-4 p-4">
+        <div className="@container mx-auto w-full max-w-6xl space-y-4 p-4">
           {space.archived ? <div className="flex items-center justify-between gap-2 rounded-lg bg-muted p-2">
             <p className="text-xs text-muted-foreground">This Space is archived.</p>
             {owner ? <Button type="button" size="xs" variant="outline" onClick={() => void act(() => spacesClient.restore(slug))}>Restore</Button> : null}
@@ -261,47 +319,26 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
           {space.upload && !space.archived && !owner ? <p className="text-xs text-muted-foreground">
             What you add is seen by {space.upload.seenBy === "everyone" ? "everyone who can get into this Space" : "its owner and you"}{space.upload.needsApproval ? ", once the owner approves it" : ""}.
           </p> : null}
-          {space.storage ? <p className="text-xs text-muted-foreground">
-            {fileSize(space.storage.used)} of {fileSize(space.storage.free)} used across your Spaces{space.storage.waiting ? ` · ${space.storage.waiting} waiting for you` : ""}
-          </p> : null}
+          {space.storage?.waiting ? <p role="status" className="text-sm">{space.storage.waiting === 1 ? "1 file is" : `${space.storage.waiting} files are`} waiting for your approval.</p> : null}
           {!files ? <FilesLoading /> : null}
-          {files?.length === 0 ? <p className="text-sm text-muted-foreground">{space.upload ? "Nothing here yet. Add a file." : "Nothing here yet."}</p> : null}
-          {!picking && files?.some(mayDelete) ? <div className="flex justify-end">
-            <Button type="button" size="xs" variant="ghost" onClick={() => setPicking(new Set())}><Check aria-hidden="true" />Select</Button>
-          </div> : null}
-          {images.length ? <ul aria-label="Pictures" className="grid grid-cols-3 gap-2">
-            {images.map((file) => <li key={file.id}>
-              <button type="button" onClick={() => tap(file)} aria-label={file.name} aria-pressed={picking ? picking.has(file.id) : undefined} disabled={!!picking && (!!busy || !mayDelete(file))} className="relative block aspect-square w-full overflow-hidden rounded-lg border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent">
-                {/* A short-lived address on the core, which `next/image` would only copy and outlive. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`${file.url}&small=1`} alt="" loading="lazy" decoding="async" className={`size-full object-cover ${noteFor(file) ? "opacity-50" : ""}`} />
-                {noteFor(file) ? <span className="absolute inset-x-0 bottom-0 truncate bg-background/85 px-1 py-0.5 text-xs">{noteFor(file)}</span> : null}
-                {picking && mayDelete(file) ? <Tick on={picking.has(file.id)} className="absolute top-1.5 right-1.5" /> : null}
-              </button>
-            </li>)}
-          </ul> : null}
-          {others.length ? <ul aria-label="Files" className="space-y-2">
-            {others.map((file) => {
-              const Icon = iconFor(file.type);
-              return <li key={file.id}>
-                <button type="button" onClick={() => tap(file)} aria-pressed={picking ? picking.has(file.id) : undefined} disabled={!!picking && (!!busy || !mayDelete(file))} className="flex w-full items-center gap-2 rounded-xl border border-border bg-card p-3 text-left outline-none transition-colors hover:border-accent/60 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-accent">
-                  {picking && mayDelete(file) ? <Tick on={picking.has(file.id)} /> : <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{noteFor(file) ?? fileSize(file.size)}</span>
-                </button>
-              </li>;
-            })}
-          </ul> : null}
-          {more ? <Button type="button" size="sm" variant="ghost" onClick={() => void older()}>Show older</Button> : null}
+          {files ? <SpaceFiles files={files} more={more} onOlder={() => void older()} onEvery={() => void every()} picking={picking} busy={!!busy} mayPick={mayDelete} onPick={() => setPicking(new Set())} onTap={tap} noteFor={noteFor} menuFor={menuFor} empty={<div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border px-4 py-12 text-center">
+            <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
+            <p className="text-sm text-muted-foreground">{mayAdd ? "Drop files here, or choose them." : "Nothing here yet."}</p>
+            {mayAdd ? <Button type="button" size="sm" variant="accent" disabled={!!sending} onClick={() => chooser.current?.click()}>Add files</Button> : null}
+          </div>} /> : null}
+          {space.storage ? <Storage used={space.storage.used} all={space.storage.free} /> : null}
         </div>
       </ScrollArea>}
   </div>;
 }
 
-function Tick({ on, className = "" }: { on: boolean; className?: string }) {
-  return <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-pill border ${on ? "border-accent bg-accent text-accent-foreground" : "border-border bg-background/85"} ${className}`}>
-    {on ? <Check className="size-3.5" /> : null}
-  </span>;
+/** How full the person's Spaces are, all of them together. */
+function Storage({ used, all }: { used: number; all: number }) {
+  const part = all > 0 ? Math.min(100, (used / all) * 100) : 0;
+  return <div className="space-y-1.5 pt-2">
+    <div className="h-1.5 overflow-hidden rounded-pill bg-muted" aria-hidden="true"><div className={`h-full rounded-pill ${part > 90 ? "bg-destructive" : "bg-accent"}`} style={{ width: `${part}%` }} /></div>
+    <p className="text-xs text-muted-foreground">{fileSize(used)} of {fileSize(all)} used across your Spaces</p>
+  </div>;
 }
 
 function NoPreview({ why, onDownload }: { why: string; onDownload: () => void }) {
@@ -432,6 +469,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
       if (video) return <VideoPlayer name={name} url={content.url} fresh={fresh} broken={broken} />;
       return <SoundPlayer track={{ space: slug, id: looking.id, name }} list={sounds.some((one) => one.id === looking.id) ? sounds : [{ space: slug, id: looking.id, name }]} url={content.url} onFollow={onFollow} broken={broken} />;
     }
+    if (content.type === "model/gltf-binary") return <ModelView url={content.url} name={name} broken={(why) => <NoPreview why={why} onDownload={() => void download()} />} />;
     if (content.type === "application/octet-stream") return <NoPreview why="This kind of file has no preview here." onDownload={() => void download()} />;
     if (content.type !== "text/plain") {
       // Bytes already in the page, which `next/image` cannot load.
@@ -447,7 +485,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
 
   return <div className="flex min-h-0 flex-1 flex-col">
     <AppBar slot={bar} crumbs={[{ label: space.name, onSelect: onBack }, { label: name }]} menu={menu}>
-      {owner && file && file.state !== "shown" ? <Button type="button" size="xs" variant="outline" onClick={() => void onAct(() => spacesClient.setState(slug, file.id, "shown"))}>{file.state === "waiting" ? "Approve" : file.state === "removed" ? "Restore" : "Show"}</Button> : null}
+      {owner && file && file.state !== "shown" && !ownersOnly(file) ? <Button type="button" size="xs" variant="outline" onClick={() => void onAct(() => spacesClient.setState(slug, file.id, "shown"))}>{file.state === "waiting" ? "Approve" : file.state === "removed" ? "Restore" : "Show"}</Button> : null}
       {owner && content && isMedia(content.type) && file?.state !== "waiting" && file?.state !== "removed" ? <Button type="button" size="xs" variant="accent" onClick={() => { useDeck.getState().audio?.pause(); setEditing(true); }}><Scissors aria-hidden="true" />Edit</Button> : null}
       {pdf && owner ? <Button type="button" size="xs" variant="accent" onClick={() => onText(at ? `Explain page ${at.page} of this PDF. ` : "Explain this PDF. ")}><MessageSquare aria-hidden="true" />Ask Tara</Button> : null}
     </AppBar>

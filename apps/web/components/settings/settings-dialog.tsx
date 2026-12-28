@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Gauge, KeyRound, Mic, Sparkles, Volume2, MessagesSquare, Plug, SlidersHorizontal, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, Cpu, Gauge, KeyRound, Mic, Sparkles, Volume2, MessagesSquare, Plug, SlidersHorizontal, UserRound } from "lucide-react";
 
 import { AccountSection } from "@/components/settings/account-section";
 import { ApiKeysSection } from "@/components/settings/api-keys-section";
@@ -10,6 +10,7 @@ import { AppearanceSection } from "@/components/settings/appearance-section";
 import { ChatStyleSection } from "@/components/settings/chat-style-section";
 import { GeniusSection } from "@/components/settings/genius-section";
 import { McpSection } from "@/components/settings/mcp-section";
+import { ModelsSection } from "@/components/settings/models-section";
 import { ReadAloudSection } from "@/components/settings/read-aloud-section";
 import { UsageSection } from "@/components/settings/usage-section";
 import { VoiceSettings } from "@/components/settings/voice-section";
@@ -25,6 +26,7 @@ export type SettingsSectionId =
   | "api-keys"
   | "mcp"
   | "appearance"
+  | "models"
   | "chat"
   | "voice"
   | "read-aloud"
@@ -36,6 +38,7 @@ export const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; label: string; ic
   { id: "api-keys", label: "API keys", icon: KeyRound },
   { id: "mcp", label: "Tara MCP", icon: Plug },
   { id: "appearance", label: "Appearance", icon: SlidersHorizontal },
+  { id: "models", label: "Models", icon: Cpu },
   { id: "chat", label: "Chat thread", icon: MessagesSquare },
   { id: "voice", label: "Voice", icon: Mic },
   { id: "read-aloud", label: "Read aloud", icon: Volume2 },
@@ -43,7 +46,7 @@ export const SETTINGS_SECTIONS: Array<{ id: SettingsSectionId; label: string; ic
 ];
 
 /** The list a phone opens on: the person first, then these cards. Wider screens show one plain column. */
-const GROUPS: SettingsSectionId[][] = [["account"], ["usage", "api-keys", "mcp"], ["appearance", "chat", "voice", "read-aloud", "genius"]];
+const GROUPS: SettingsSectionId[][] = [["account"], ["usage", "api-keys", "mcp"], ["appearance", "models", "chat", "voice", "read-aloud", "genius"]];
 
 /**
  * Account settings: a dialog with its sections beside it. On phones it fills the screen and is a list first; a section
@@ -126,6 +129,7 @@ export function SettingsDialog({
                   {section === "api-keys" ? <ApiKeysSection /> : null}
                   {section === "mcp" ? <McpSection /> : null}
                   {section === "appearance" ? <AppearanceSection /> : null}
+                  {section === "models" ? <ModelsSection /> : null}
                   {section === "voice" ? <VoiceSettings /> : null}
                   {section === "read-aloud" ? <ReadAloudSection /> : null}
                   {section === "genius" ? <GeniusSection /> : null}

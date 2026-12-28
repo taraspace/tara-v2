@@ -13,6 +13,8 @@ export type ChatSummary = { id: string; title: string; updated_at: string; worki
 export type ChatArtifact = { id: string; title: string; version: number };
 /** A picture a reply edited and saved: the file and the Space it is in. */
 export type ChatPicture = { id: string; space: string; name: string };
+/** Any other file a reply kept in a Space: a PDF, a 3D model, a video, a sound. */
+export type ChatFile = ChatPicture;
 /** How hard a model is asked to think. Not every model has the control. */
 export type ChatEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 /** One tool call. In a chat, long arguments and results are only their start (`cut`); `call` reads the whole. */
@@ -68,6 +70,7 @@ export type ChatMessage = {
   images?: string[];
   artifacts?: ChatArtifact[];
   pictures?: ChatPicture[];
+  files?: ChatFile[];
   /** What this reply made or changed in an app, for a screen that did not open it by itself (a phone) to link to. */
   opens?: ActionShow[];
   /** Set on an assistant message the core posted in a Fellow channel after a task run finished. */
@@ -181,6 +184,9 @@ export const isOpen = (status: TurnStatus) => status === "queued" || status === 
 /** A file the person uploaded: its storage key, and — for images — a data URI the model reads. */
 export type ChatUpload = { key: string; url?: string };
 /** How much Tara asks before acting. `standard` asks for destructive or external tools only, `strict` asks for every tool, `yolo` runs approvals through without asking (questions still surface). Saved on the account. */
+/** `makers` as `owned_by` in the model list; a hidden maker's new models are hidden too. */
+export type HiddenModels = { makers: string[]; models: string[] };
+
 export type ApprovalMode = "standard" | "strict" | "yolo";
 export type TaraChatOptions = {
   /** Empty for the website itself. */
@@ -236,6 +242,10 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
     /** Fields left out are kept as they were saved. The answer is the whole style. */
     saveStyle: async (changes: Partial<ThreadStyle>) =>
       threadStyle(((await (await request("/v1/chat-style", "PUT", changes)).json()) as { style: unknown }).style),
+    /** The makers and models the person does not want in their model picker. */
+    hiddenModels: async (signal?: AbortSignal) => (await (await request("/v1/hidden-models", "GET", undefined, signal)).json()) as HiddenModels,
+    /** Replaces the whole list. A hidden model still answers when it is named. */
+    saveHiddenModels: async (hidden: HiddenModels) => (await (await request("/v1/hidden-models", "PUT", hidden)).json()) as HiddenModels,
     /** How much Tara asks before acting, on this account. */
     approval: async () => ((await (await request("/v1/approvals")).json()) as { mode: ApprovalMode }).mode,
     /** Only a session or a Taraspace key can change it; Gateway keys are refused. */

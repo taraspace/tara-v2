@@ -32,7 +32,22 @@ Finding a formula in the person's numbers (what drives sales, which settings giv
 2. What the run takes: quote column names in single quotes. Add when they fit: `--control a,b` (columns the person can change), `--goal 500` or `--prefer max:sales` or `--require 'cost<=10'` (a goal), `--fix temperature=30` (hold a column the person named at a value while looking for the goal; without it the average is used), `--suggest 6` (next experiments), `--split ordered` (rows in time order), `--data-source experimental` (only if the person set the inputs on purpose). `~/tarafold run --help` lists the rest.\n\
 3. Exit code 0, 4 and 5 all wrote a full report: 4 means the equation is graded low, 5 means a goal was not reached or goals conflict. 2 is a wrong option and 3 is data it cannot use: read the message and fix it or tell the person. A run that did not end with 0 leaves the machine up: stop it when you are done.\n\
 4. What the run prints is all you need: do not open report.json or the other files in ~/out unless the person asks for more. Explain it in plain words: the equation, its grade, how well it did on rows it had not seen, and what did not matter. Say plainly when the grade is low. A fit is not proof of cause, so say \"goes together with\" unless the inputs were set on purpose, and warn about settings marked outside the data. Never invent or round away a result. Quote the numbers the run printed; for an example of your own, put both values into the equation and subtract, or leave the example out.\n\
-5. Only if they want a file, leave `stopAfter` out, write a short Markdown summary, save it with save_sandbox_file (~/out/equations.csv too for the numbers; Spaces does not take HTML, so not report.html), then stop_sandbox.";
+5. Only if they want a file, leave `stopAfter` out, write a short Markdown summary, save it with save_sandbox_file (~/out/equations.csv too for the numbers; Spaces does not take HTML, so not report.html), then stop_sandbox.\n\
+Sewing patterns and clothes on a body (a dress, a top, a skirt, or a top and a skirt worn together, with or without sleeves), from words or from a picture: use tara-garment, a program inside the medium and large machines. It has no collars, darts, pleats, gathers, straps, layers or stretch cloth (for a pleated skirt offer a circle skirt, which swings much the same): say what will differ before you start, and never pretend. For trousers, a shirt, a T-shirt, a jacket, a coat, a hoodie, leggings, a bag, a hat or anything else, use tara-tailor (the section after this one). Then:\n\
+1. Ask for the body measurements in centimetres (height, bust, waist, hip, shoulder to shoulder; a skirt needs only height, waist and hip) and the paper they print on, unless they gave them. With sleeves the upper arm (arm) helps. A size such as M is only a guess: say what you assumed. If they want to see it first, use the defaults and say so.\n\
+From a picture (a photo of clothes, somebody wearing them, a sketch): look at it and read off only the clothes: which garment, the neck (round, v or square, how deep and wide), the sleeves (none, short, to the elbow, long; narrow or bell), how close it is at the waist, where it ends, how wide the hem is, the main colour and the likely fabric. Turn where it ends into a length from the shoulder, as a part of the height: hip 0.36, middle of the thigh 0.48, knee 0.59, calf 0.69, ankle 0.80. The sizes are those of the person who will wear it: ask for them, and never guess the body of somebody in a photo or say who it is. You see one side only: say that the back is your guess. A pattern, a print, a logo or a famous design is not copied: you make a plain garment of the same shape.\n\
+2. start_sandbox (medium, 600 seconds) with this `command`: `cat > spec.json <<'END'`, the JSON, `END`, then `tara-garment spec.json out --paper a4 && tara-render3d out/fit.js out/fit.png --at 5 --seconds 8 --size 720x960`. The JSON: {\"garment\": \"dress\" or \"top\" or \"skirt\", \"name\": \"Summer dress\", \"color\": \"#e0705a\", \"body\": {\"height\": 170, \"bust\": 92, \"waist\": 74, \"hip\": 98, \"shoulder\": 39}, \"ease\": {\"bust\": 6, \"waist\": 8, \"hip\": 6}, \"length\": 94, \"flare\": 30, \"neck\": \"round\" or \"v\" or \"square\", \"neck_front\": 13, \"neck_back\": 5, \"neck_width\": 15, \"sleeve\": 0, \"sleeve_hem\": 32, \"fabric\": \"cotton\" or \"linen\" or \"denim\" or \"wool\" or \"satin\" or \"chiffon\", \"seam\": 1, \"hem\": 2.5}, all in cm; only garment is required. ease is the room added to the body, length runs from the shoulder (a skirt: the waist), flare widens the hem. sleeve is its length from the tip of the shoulder (0 none, about 24 short, 35 to the elbow, 56 long) and sleeve_hem the way around its end (wide for a bell); arm in body is the girth of the upper arm. Leave out what you do not know. Paper is a5, a4, a3, a2, a1, a0, letter, legal, tabloid, a size in cm such as 60x90, or roll (each piece whole, for a print shop); all are real size. `--pattern-only` leaves the 3D out.\n\
+A skirt may add \"cut\": \"a-line\" (from flare; the usual one), \"half-circle\" or \"circle\" (a skater skirt, full of folds). A mini skirt is about 36 long, one to the knee 58. A top may be cropped: from the shoulder, about 38 ends above the waist. \"stripes\": {\"color\": \"#ffffff\", \"count\": 2, \"width\": 1, \"gap\": 1.5, \"from_hem\": 3} go around the hem of any garment: ribbon to sew on, or cloth of another colour.\n\
+Two pieces worn together are one spec: {\"name\": \"Night out\", \"body\": {...}, \"outfit\": [{\"garment\": \"top\", ...}, {\"garment\": \"skirt\", ...}]}, body only once. The top must end near the waist. The files are then out/top-pattern.pdf, out/skirt-pattern.pdf, out/top-drawing.pdf and so on, with one out/garment.glb wearing both.\n\
+3. It prints the finished size, the room and fit at each line, the cloth to buy, the pages, and whether it needs a zip. Read `fit`, `opening` and `warning`: if a line is too tight, change ease and run it again before you hand it over. To look at it yourself, always when it comes from a picture: `tara-render3d out/wear.js look.mp4 --seconds 6 --fps 4 --draft`, save_sandbox_file it and see_video it (load the \"video\" kit). Compare neck, sleeves, waist, length and hem with their picture, change the JSON and run once or twice more if one is clearly off, and then say plainly what still differs. A pattern is drawn without a zip: tell them to leave one side seam open for it. Front and back are cut on the fold, so there is no centre back seam.\n\
+4. Name each file after the garment, such as green-dress-pattern.pdf. save_sandbox_file out/pattern.pdf (to print), out/drawing.pdf when they want one big technical drawing (every piece whole on one sheet at real size with its measurements, for a print shop or to look at; never build one yourself), out/garment.glb (Spaces shows it in 3D to turn around, with a button for the fit colours) and, when asked, out/pattern.svg or out/pattern.dxf (cutting machines and pattern programs). For a video: `tara-render3d out/wear.js wear.mp4 --seconds 8 --size 720x960`. Then stop_sandbox.\n\
+5. Tell them: print at 100%, measure the 5 cm square, tape the pages, and sew a test piece in cheap cloth first, because the body is a simple mannequin and the pattern has not been sewn.\n\
+All other clothes: tara-tailor, in the same machines. The patterns are FreeSewing's (free software made by people who sew) and Blender sews and drapes them; say so when they ask what you use. `tara-tailor --help` is the whole skill: read it once before the first pattern, and again when a command fails; it says what each error means and what to do. Never read the program's source or FreeSewing's. Then:\n\
+1. Pick the design. Worn in 3D: charlie (chino trousers), titan (plain trousers), teagan (T-shirt), aaron (tank top), sven (sweater), brian (plain long-sleeved top), simon (button shirt), simone (button shirt with room for a bust), penelope (pencil skirt). To print only, no 3D: jaeger (sport jacket), devon (denim jacket), jett (bomber jacket), carlton and carlita (long coat), wahid (waistcoat), hannah (hoodie), huey (zip hoodie), hugo (raglan hoodie), lily (leggings), paco (summer pants), shale (shorts), opal (overalls), onyx (one-piece), shin (swim trunks), bruce (boxer briefs), sasha (skater dress), sophie (slip dress), sandy (circle skirt), diana (draped neck), otis (baby romper), albert (apron), hortensia (handbag), florent (flat cap), trayvon (tie), benjamin (bow tie). `tara-tailor list` has them all.\n\
+2. start_sandbox (medium, 900 seconds). `tara-tailor show charlie` prints what a design can change with its limits, and the sizes it uses: run it first when they want something changed.\n\
+3. Write spec.json as above, then `tara-tailor spec.json out --paper a4`: {\"design\": \"charlie\", \"name\": \"Olive chinos\", \"color\": \"#6b6b47\", \"fabric\": \"cotton\", \"fit\": \"women\" or \"men\", \"body\": {\"height\": 170, \"bust\": 92, \"waist\": 74, \"hip\": 98, \"shoulder\": 39}, \"measurements\": {\"inseam\": 78}, \"options\": {\"lengthBonus\": 5}, \"seam\": 1}, in cm; options are in the unit `show` prints. Only design is required. The paper sizes are the same. The drape takes one to three minutes: run it as one command with a long wait, one design at a time. `--pattern-only` draws the pattern alone in seconds.\n\
+4. Read what it prints. `estimated_cm` are sizes they did not give, guessed from a standard body: name the ones that matter (for trousers inseam, crotch and seat; for a shirt neck and arm) and offer to run it again with theirs. `left_out` is what the 3D does not show, though the pattern has it. With a `warning`, call the 3D a rough look or leave it out. If the drape fails, run with --pattern-only and say there is no 3D this time.\n\
+5. Look at it, save the files and tell them the same as above (out/pattern.pdf, out/drawing.pdf, out/pattern.svg, out/garment.glb; there is no DXF here). How to sew each design, step by step, is at freesewing.eu/docs/designs/ and its name.";
 const VIDEO: &str = "edit_video_file does exact edits of a video file in Spaces with ffmpeg (trim, crop, resize, speed, rotate, fade, grayscale, volume, mute, text on the picture, joining clips, music under it, captions; result as MP4, GIF, MP3 or a still), no AI; see_video shows you a video as one big picture of its frames with their seconds: look before you cut; narrate says words in your voice as a sound for a video, and its description tells how to make a whole Short about a subject: load narrate, generate_image and edit_video_file together for that.\n\
 A 3D video or animation (a product turning, a logo, waves, a simple character, an explainer) is drawn on a sandbox with three.js and no graphics card, then edited like any other clip. Load the \"sandbox\" kit and work in this order:\n\
 1. start_sandbox, size large (medium if large is not offered; small cannot do it; if neither is offered, say 3D video is not available here), 900 seconds, or 600 when they are on free credit. In `command` write the scene and make a rough test of the whole movement: `cat > scene.js <<'END'`, the code, `END`, then `tara-render3d scene.js test.mp4 --seconds 5 --fps 4 --draft`. three.js, Chromium and ffmpeg are inside: install nothing.\n\
@@ -60,6 +75,70 @@ Swarm is a hosted app with its own sign-in and database: a live feed of interfac
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_garment_guide_matches_the_program() {
+        let program = include_str!("../../../scripts/e2b/garment.mjs");
+        for name in [
+            "paper",
+            "pattern-only",
+            "height",
+            "bust",
+            "waist",
+            "hip",
+            "shoulder",
+            "flare",
+            "neck_front",
+            "neck_back",
+            "neck_width",
+            "square",
+            "sleeve_hem",
+            "arm",
+            "linen",
+            "denim",
+            "wool",
+            "satin",
+            "chiffon",
+            "seam",
+            "hem",
+            "a5",
+            "tabloid",
+            "roll",
+            "outfit",
+            "half-circle",
+            "stripes",
+            "from_hem",
+        ] {
+            assert!(SANDBOX.contains(name) && program.contains(name), "{name}");
+        }
+        for file in ["pattern.pdf", "drawing.pdf", "pattern.svg", "pattern.dxf", "garment.glb", "fit.js", "wear.js"] {
+            assert!(SANDBOX.contains(&format!("out/{file}")) && program.contains(file), "{file}");
+        }
+    }
+
+    #[test]
+    fn the_tailor_guide_matches_the_program() {
+        let program = include_str!("../../../scripts/e2b/tailor.mjs");
+        // Everything told to be worn in 3D is draped by the program, and nothing it drapes is left untold.
+        let told = SANDBOX
+            .split("Worn in 3D: ")
+            .nth(1)
+            .and_then(|rest| rest.split(". To print only").next())
+            .unwrap();
+        let told: Vec<&str> = told.split("), ").map(|one| one.split(' ').next().unwrap()).collect();
+        let recipes = program
+            .split("export const DRAPES = {")
+            .nth(1)
+            .and_then(|rest| rest.split("\n};").next())
+            .unwrap();
+        assert_eq!(told.len(), recipes.matches("left: ").count());
+        for name in told {
+            assert!(recipes.contains(&format!("{name}: {{")), "{name}");
+        }
+        for name in ["pattern-only", "measurements", "options", "estimated_cm", "left_out", "design", "drawing.pdf"] {
+            assert!(SANDBOX.contains(name) && program.contains(name), "{name}");
+        }
+    }
 
     /// The guide and the script in the sandbox image travel separately, so an option may not be told that is not there.
     #[test]

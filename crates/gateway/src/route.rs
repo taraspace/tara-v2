@@ -6,7 +6,7 @@ use axum::body::Body;
 use serde_json::{Value, json};
 use tara_db::{Error, StatusCode, bad};
 
-use crate::{Gateway, bedrock, config::Api, gemini, nvidia, record};
+use crate::{Gateway, bedrock, config::Api, gemini, nvidia, opencode, record};
 
 /// A streamed answer sends its headers as soon as the provider starts, so a long wait means it is stuck.
 const STREAM_HEADER_TIMEOUT: Duration = Duration::from_secs(30);
@@ -102,6 +102,11 @@ pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Gener
         let mut request = request.bearer_auth(&provider.key);
         for (name, value) in &provider.headers {
             request = request.header(*name, value);
+        }
+        if route.provider == opencode::PROVIDER {
+            request = request
+                .header(reqwest::header::USER_AGENT, opencode::USER_AGENT)
+                .header("x-opencode-session", opencode::session(record.account, &body));
         }
         // A cold-starting provider gets its own first-byte budget, and a longer whole-request timeout with it.
         let request = match provider.first_byte_timeout {

@@ -95,6 +95,9 @@ export type PanelState = OrbitView & {
   /** Tara made or changed one: its tab appears without taking over what is shown. */
   artifactsChanged: () => void;
   setSpace: (slug: string | null) => void;
+  /** The file a Space was opened for. `at` makes the same one open again. */
+  spaceFile: { space: string; id: string; name: string; at: number } | null;
+  showSpaceFile: (file: { space: string; id: string; name: string }) => void;
   /** Tara made or changed one: its tab appears without taking over what is shown. */
   spacesChanged: () => void;
   setThread: (id: string | null) => void;
@@ -295,7 +298,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
           unseen: !(open && active === "artifacts"),
         });
       },
-      setSpace: (space) => set({ space }),
+      setSpace: (space) => set({ space, spaceFile: null }),
+      spaceFile: null,
+      showSpaceFile: ({ space, id, name }) => { get().launch("spaces"); set({ space, spaceFile: { space, id, name, at: Date.now() } }); },
       spacesChanged: () => {
         const { tabs, changed } = get();
         set({ changed: changed + 1, tabs: tabs.includes("spaces") ? tabs : [...tabs, "spaces"] });
