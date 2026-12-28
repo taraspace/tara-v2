@@ -5,7 +5,7 @@
  *
  * Never hidden by any style: the words, pictures, artifacts, questions and approvals, and errors.
  */
-import type { ChatAsk, ChatMessage, ChatToolCall, ChatTurn, ChatView } from "./chat";
+import type { ChatAsk, ChatEvent, ChatMessage, ChatToolCall, ChatTurn, ChatView } from "./chat";
 import spec from "./thread-style.json";
 
 export type ThreadStyle = {
@@ -55,6 +55,47 @@ export const presetOf = (style: ThreadStyle) => THREAD_STYLE_PRESETS.find((prese
 export const shownReasoning = (text: string | undefined) => text?.replaceAll("[REDACTED]", "").trim() || undefined;
 
 export const toolLabel = (name: string) => name.replace("__", ".");
+
+const words = (name: string) => name.replace(/[_-]+/g, " ").trim();
+const oneLine = (text: string, most = 160) => {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > most ? `${flat.slice(0, most - 1)}…` : flat;
+};
+/** Names of services as they write them, where a capital letter at the start is not enough. */
+const SERVICES: Record<string, string> = { colab: "Google Colab", github: "GitHub" };
+
+/**
+ * What a call is doing, for a person: `connector_act` says nothing, "Google Colab · create runtime" does. `detail` is the
+ * most telling thing it was given (the command, the search). The arguments may be missing or cut off.
+ */
+export function callWords(name: string, given?: string): { label: string; detail?: string } {
+  let value: unknown;
+  try { value = given ? JSON.parse(given) : undefined; } catch { /* only its start, or not JSON */ }
+  const fields = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  if (!fields) {
+    // A long call is cut in the middle: the service and tool are at its start.
+    const at = (key: string) => given?.match(new RegExp(`"${key}"\\s*:\\s*"([^"\\\\]{1,80})"`))?.[1];
+    const [service, tool] = [at("connector") ?? at("server"), at("tool")];
+    if (service && tool) return { label: `${SERVICES[service] ?? service[0].toUpperCase() + service.slice(1)} · ${words(tool)}` };
+    const start = given && given !== "{}" ? oneLine(given) : "";
+    return { label: toolLabel(name), ...(start ? { detail: start } : {}) };
+  }
+  const service = fields.connector ?? fields.server;
+  const inside = fields.arguments && typeof fields.arguments === "object" ? fields.arguments as Record<string, unknown> : undefined;
+  const telling = (from: Record<string, unknown>) => {
+    // The command or the code before an id or a folder.
+    const first = ["command", "code", "query", "q", "search", "prompt", "title", "name", "path", "url"].map((key) => from[key]).find((item) => typeof item === "string" && item.trim())
+      ?? Object.entries(from).find(([key, item]) => typeof item === "string" && item.trim() && !/id$/i.test(key))?.[1];
+    return typeof first === "string" ? { detail: oneLine(first) } : {};
+  };
+  if (typeof service === "string" && service && typeof fields.tool === "string") {
+    return { label: `${SERVICES[service] ?? service[0].toUpperCase() + service.slice(1)} · ${words(fields.tool)}`, ...telling(inside ?? {}) };
+  }
+  return { label: toolLabel(name), ...telling(fields) };
+}
+
+/** A call's saved answer when it went on in the background instead of ending. */
+export const isMoved = (result: string | undefined) => !!result && /^\{"background":true,"job":/.test(result);
 
 /** What one message of a reply did, inside the fold. */
 export type WorkStep = Pick<ReplyParts, "reasoning" | "tools"> & { id: string; text?: string };
@@ -186,14 +227,36 @@ export function asksForMessage(message: ChatMessage, messages: ChatMessage[], tu
 }
 
 /** A reply while it is being made, as the stream has delivered it so far. */
-export type LiveReply = { text: string; reasoning: string; steps: { call: string; name: string; state: "running" | "done" | "failed" }[] };
+export type LiveReply = { text: string; reasoning: string; steps: LiveStep[]; /** The reply these belong to. */ turn?: string };
+
+export type LiveStep = {
+  call: string;
+  name: string;
+  state: "running" | "done" | "failed";
+  /** What it was given; only the start when long. */
+  arguments?: string;
+  /** When it started, in milliseconds since 1970. */
+  since?: number;
+  /** It goes on in the background. */
+  moved?: boolean;
+};
+
+/** The steps after one more word about a call. */
+export function withStep(steps: LiveStep[], event: Extract<ChatEvent, { type: "tool" }>): LiveStep[] {
+  const before = steps.find((step) => step.call === event.call);
+  const step: LiveStep = {
+    ...before, call: event.call, name: event.name, state: event.status === "started" ? "running" : event.status,
+    ...(event.arguments === undefined ? {} : { arguments: event.arguments }), ...(event.at === undefined ? {} : { since: event.at }), ...(event.job ? { moved: true } : {}),
+  };
+  return before ? steps.map((other) => (other === before ? step : other)) : [...steps, step];
+}
 
 export type LiveParts = {
   reasoning?: { text: string; open: boolean };
   /** The words so far. Absent under `done`: they show once the reply is saved. */
   text?: string;
   /** Tools used so far, in order. */
-  steps: { label: string; state: LiveReply["steps"][number]["state"] }[];
+  steps: (Pick<LiveStep, "call" | "state" | "since" | "moved" | "arguments"> & ReturnType<typeof callWords>)[];
   /** The line that says Tara is working, when nothing else shows it. */
   status?: string;
 };
@@ -215,9 +278,9 @@ export function liveParts(live: LiveReply, style: ThreadStyle): LiveParts {
   }
   if (writing) parts.text = live.text;
   if (style.live !== "done" && style.tools !== "off") {
-    parts.steps = steps.filter((step) => step.name !== "spawn_agent" && step.name !== "ask_user").map((step) => ({ label: toolLabel(step.name ?? "tool"), state: step.state }));
+    parts.steps = steps.filter((step) => step.name !== "spawn_agent" && step.name !== "ask_user").map(({ call, name, state, since, moved, arguments: given }) => ({ ...callWords(name ?? "tool", given), call, state, since, moved, arguments: given }));
   }
-  if (running) parts.status = `Using ${toolLabel(running.name ?? "tool")}…`;
+  if (running) parts.status = `Using ${callWords(running.name ?? "tool", running.arguments).label}…`;
   else if (writing || parts.reasoning?.open) parts.status = undefined;
   else if (style.live === "done" && live.text) parts.status = "Writing…";
   else if (reasoning) parts.status = "Thinking…";

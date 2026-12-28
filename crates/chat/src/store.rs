@@ -585,7 +585,7 @@ async fn owned(tx: &mut Transaction<'_, Postgres>, account: Uuid, chat: Uuid) ->
     found.map(|_| ()).ok_or_else(missing)
 }
 
-async fn add(tx: &mut Transaction<'_, Postgres>, turn: Uuid, body: &Value) -> Result<()> {
+pub(crate) async fn add(tx: &mut Transaction<'_, Postgres>, turn: Uuid, body: &Value) -> Result<()> {
     sqlx::query("INSERT INTO core.message (turn_id, body) VALUES ($1, $2)")
         .bind(turn)
         .bind(clean(body))
@@ -595,7 +595,7 @@ async fn add(tx: &mut Transaction<'_, Postgres>, turn: Uuid, body: &Value) -> Re
 }
 
 /// The database cannot hold NUL, which text from a model or a tool may carry.
-fn clean(value: &Value) -> Value {
+pub(crate) fn clean(value: &Value) -> Value {
     match value {
         Value::String(text) => Value::String(text.replace('\0', "")),
         Value::Array(items) => items.iter().map(clean).collect(),
@@ -1118,7 +1118,7 @@ impl Claimed {
                                            WHERE part->>'type' = 'text') END, 2000), ''),
                     m.body->'content' @? '$[*] ? (@.type == \"image_url\")' IS TRUE
              FROM core.turn t JOIN core.message m ON m.turn_id = t.id
-             WHERE m.body->>'role' = 'user'
+             WHERE m.body->>'role' = 'user' AND NOT m.body ? 'tara_job'
                AND CASE WHEN $4 THEN t.id = $3 ELSE t.chat_id = $1 AND t.parent_id IS NULL AND t.seq <= $2 END",
         )
         .bind(self.chat)
@@ -1690,7 +1690,7 @@ pub struct Summary {
     pub asking: bool,
 }
 
-const ISO: &str = "YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"";
+pub(crate) const ISO: &str = "YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"";
 
 /// The person's chats, newest first: their own ones, or their sessions in `team`. `search` needs every word in the
 /// title or a message.
@@ -1815,13 +1815,25 @@ async fn shown_messages(
         .iter()
         .filter_map(|(turn, body)| Some(((*turn, body["tool_call_id"].as_str()?), body["content"].as_str()?)))
         .collect();
+    // The jobs whose end a reply is about, by its turn.
+    let mut ended: HashMap<Uuid, Vec<Value>> = HashMap::new();
+    for (turn, body) in bodies.iter().filter(|(_, body)| body["tara_job"].is_object()) {
+        let job = &body["tara_job"];
+        ended
+            .entry(*turn)
+            .or_default()
+            .push(json!({"id": job["id"], "tool": job["tool"], "status": job["status"]}));
+    }
     let messages = rows
         .iter()
         .filter_map(|row| {
             let body: Value = row.get("body");
             let turn: Uuid = row.get("turn_id");
             let role = body["role"].as_str()?;
-            if role == "tool" || (role == "user" && (body["tara_fellow_update_note"].as_bool() == Some(true) || body["tara_auto"].is_string())) {
+            if role == "tool"
+                || (role == "user"
+                    && (body["tara_fellow_update_note"].as_bool() == Some(true) || body["tara_auto"].is_string() || body["tara_job"].is_object()))
+            {
                 return None;
             }
             // Text is a string on plain messages and text parts on ones with images.
@@ -1841,6 +1853,9 @@ async fn shown_messages(
             }
             if role == "assistant" {
                 message["model"] = json!(row.get::<String, _>("model"));
+                if let Some(jobs) = ended.get(&turn) {
+                    message["after"] = json!(jobs);
+                }
                 if let Some(update) = body["tara_fellow_update"].as_object() {
                     message["fellowUpdate"] = Value::Object(update.clone());
                 }
@@ -1936,6 +1951,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
     .await?
     .ok_or_else(missing)?;
     let messages = shown_messages(&mut tx, chat, None, &show).await?;
+    let jobs = crate::background::list(&mut *tx, account, Some(chat)).await?;
     let turns = sqlx::query(
         "SELECT id, account_id, status, error, model, effort, pinned, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
                 to_char(finished_at AT TIME ZONE 'UTC', $2) AS finished_at
@@ -1988,7 +2004,7 @@ pub async fn read(db: &PgPool, account: Uuid, chat: Uuid, show: impl Fn(&str, &V
     let team = found
         .get::<Option<Uuid>, _>("team")
         .map(|id| json!({"id": id, "name": found.get::<String, _>("name"), "colour": found.get::<String, _>("colour")}));
-    Ok(json!({"id": chat, "title": found.get::<String, _>("title"), "team": team, "messages": messages, "turns": turns}))
+    Ok(json!({"id": chat, "title": found.get::<String, _>("title"), "team": team, "messages": messages, "turns": turns, "jobs": jobs}))
 }
 
 fn shown_ask(row: &sqlx::postgres::PgRow) -> Value {
@@ -2095,6 +2111,11 @@ pub async fn archive(db: &PgPool, account: Uuid, chat: Uuid) -> Result<()> {
         sqlx::query(STOP_SQL).bind(None::<Uuid>).bind(chat).bind(subagents).execute(&mut *tx).await?;
     }
     close_asks(&mut tx, None, Some(chat)).await?;
+    // Nobody will read how they end.
+    sqlx::query("UPDATE core.background_job SET stop_requested = true, woken = true WHERE chat_id = $1 AND NOT woken")
+        .bind(chat)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

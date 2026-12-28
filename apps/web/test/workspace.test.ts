@@ -57,6 +57,10 @@ function server() {
         for (const found of view.turns) if (found.id === turn) Object.assign(found, { status: "running", asks: found.asks.map((ask) => ({ ...ask, state: "allowed" })) });
       }
     },
+    background: async () => {},
+    jobs: async () => [],
+    stopJob: async () => {},
+    seenJob: async () => {},
     call: async (_turn, call) => ({ id: call, name: "look", arguments: "{}" }),
     async *events() {
       await new Promise<void>((resolve) => waiting.push(resolve));
@@ -68,7 +72,16 @@ function server() {
     const turn = [...chats.values()][0].turns.at(-1)!;
     Object.assign(turn, { status: "waiting", asks: [{ call: "c1", kind: "approval", tool: "pay", arguments: {}, state: "open" }] });
   }
-  return { api, calls, ask, answer: (text: string) => finish("done", [...chats.values()][0].turns.at(-1)!.id, text) };
+  /** Something runs in the background of the only chat; the returned function ends it, which starts a reply. */
+  function job() {
+    const view = [...chats.values()][0];
+    view.jobs = [{ id: "j", chat: view.id, title: "", turn: "t", call: "c", tool: "create_note", arguments: "{}", status: "running", stopping: false, pending: true, reply: null, seen: false, result: null, started_at: "", ended_at: null }];
+    return () => {
+      view.jobs = [{ ...view.jobs![0], status: "done", pending: false, reply: "woken" }];
+      view.turns.push({ id: "woken", status: "running", error: null, agents: [], asks: [], model: "m", effort: null, created_at: "", finished_at: null });
+    };
+  }
+  return { api, calls, ask, job, answer: (text: string) => finish("done", [...chats.values()][0].turns.at(-1)!.id, text) };
 }
 
 function setup(api: TaraChat) {
@@ -80,6 +93,28 @@ function setup(api: TaraChat) {
 const settled = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 describe("workspace store", () => {
+  test("a chat with something in the background is looked at until its end starts a reply", async () => {
+    const core = server();
+    const done: string[] = [];
+    const store = createWorkspaceStore({ api: core.api, models: async () => [{ id: "m", owned_by: "x" }], storage: () => undefined, retryMs: 1, jobMs: 1, onToolDone: (name) => done.push(name) });
+    store.getState().setViewer({ status: "user", user });
+    const { id, sent } = store.getState().send(null, "train it");
+    await sent;
+    const stop = store.getState().open(id);
+    await settled();
+    const end = core.job();
+    core.answer("It runs.");
+    await settled();
+    expect([isWorking(store.getState().chats[id]), store.getState().chats[id]?.jobs?.[0]?.status, done]).toEqual([false, "running", []]);
+    end();
+    await settled();
+    expect([isWorking(store.getState().chats[id]), done]).toEqual([true, ["create_note"]]);
+    core.answer("It is trained.");
+    await settled();
+    expect(store.getState().chats[id]?.messages.at(-1)?.text).toBe("It is trained.");
+    stop();
+  });
+
   test("a message shows at once, is saved on the server and its reply is watched", async () => {
     const core = server();
     const store = setup(core.api);

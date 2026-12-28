@@ -70,6 +70,26 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
 - A reply may start up to 50 subagents (`spawn_agent`), one level deep. Each is its own job and spends the person's credit.
 - A copy that dies loses only its unfinished step. A tool call is recorded before it runs and is not repeated unless
   its manifest says `repeatable: true`. A tool is offered to chat only when its manifest says `chat: true`.
+- **Background jobs** (`crates/chat/src/background.rs`, `core.background_job`): a call that takes long may go on after the
+  reply moved on. The person presses "Run in background" on a call running for 5 seconds
+  (`POST /v1/turns/{id}/calls/{call}/background`), or Tara gives a slow tool (`Tools::slow`) `background: true`. The reply
+  gets "it runs in the background" and carries on, the chat is free, and when the job ends its result starts a new reply
+  in the same chat by itself (a hidden note with `tara_job`; `after` on the messages it leads to). That reply costs credit
+  like any other. It starts only when nothing else in the chat is open, so it never closes a question that waits.
+  - Only in a person's own chats: not for subagents, scheduled runs, a Fellow's channel or teams. At most 5 at once
+    (`MOST`), 6 hours each (`LONGEST`), and Tara starts at most 10 in a row with no word from the person (`CHAIN`).
+  - The core copy that runs it keeps a lease, as for a turn. If that copy dies, a job that would only join its own work
+    (`repeatable`, or `Tools::again`: `run_command`, Colab's `execute_code` with an `executionId`) is joined by another;
+    any other is told to Tara as `interrupted` and never run twice. A command still running in its sandbox is followed
+    there (`Tools::rest`), and Stop ends it there (`Tools::stopping`).
+  - `GET /v1/background-jobs`, `POST .../{id}/stop` and `/seen`: the owner only. A chat read has its own `jobs`. Stopping a
+    reply does not stop its jobs; deleting the chat does. A stopped job starts no reply. The buddy brings a reply nobody
+    has read (`buddy.md`). Logs have the job, tool, outcome and time, never what went in or out.
+  - Gaps: the CLI and desktop show what a call does but have no button, list or Stop; there is no list across chats; Stop on
+    a service's call (Colab too) ends our waiting, and the service may go on; a sandbox still ends at its own time limit.
+- **What a running call shows:** `callWords` in `@tara/sdk` says "Google Colab · create runtime" and the command or
+  search it was given, not only `connector_act`; the web and desktop show it live with the time so far, and open to
+  everything it was given.
 - Asking the person: an app that sends `ask: true` gets two things. Tara may put a question (`ask_user`), and tools
   whose manifest says `ask_first: true` are offered, each call running only after the person says yes to its exact
   arguments. The reply is `waiting` and holds no worker. It is answered at `/v1/turns/{id}/calls/{call}`; no answer

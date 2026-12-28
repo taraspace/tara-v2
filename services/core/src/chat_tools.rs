@@ -1386,6 +1386,12 @@ impl ChatTools {
     }
 }
 
+/// The call that waits for a command left running in a sandbox, or ends it.
+fn wait_for(arguments: &Value, job: &str, stop: bool) -> (String, Value) {
+    let look = serde_json::json!({"sandboxId": arguments["sandboxId"], "job": job, "stop": stop, "seconds": if stop { 5 } else { tara_sandboxes::MAX_COMMAND_SECONDS }});
+    ("check_command".into(), look)
+}
+
 fn offered(name: &str) -> String {
     name.replacen('.', "__", 1)
 }
@@ -1394,6 +1400,39 @@ impl Tools for ChatTools {
     fn brief(&self) -> Option<String> {
         let no_search = if self.gateway.search_provider().is_some() { "" } else { NO_SEARCH };
         Some(format!("{BRIEF}{no_search}"))
+    }
+
+    /// Commands, and calls to services whose speed is not ours.
+    fn slow(&self, name: &str) -> bool {
+        matches!(
+            name,
+            "run_command" | "check_command" | "run_on_server" | "connector_act" | "connector_read" | "mcp_call" | "mcp_read"
+        )
+    }
+
+    /// A command that outlives its call goes on in the sandbox: it is waited for there.
+    fn rest(&self, name: &str, arguments: &Value, result: &Value) -> Option<(String, Value)> {
+        if !matches!(name, "run_command" | "check_command") || result["running"] != true {
+            return None;
+        }
+        Some(wait_for(arguments, result["job"].as_str()?, false))
+    }
+
+    fn stopping(&self, name: &str, arguments: &Value, once: &str) -> Option<(String, Value)> {
+        match name {
+            "run_command" => Some(wait_for(arguments, &tara_sandboxes::job_of(once), true)),
+            "check_command" => Some(wait_for(arguments, arguments["job"].as_str()?, true)),
+            _ => None,
+        }
+    }
+
+    /// `run_command` finds the job it began by its `once`. Colab joins a run it already has by its `executionId`.
+    fn again(&self, name: &str, arguments: &Value) -> bool {
+        name == "run_command"
+            || (matches!(name, "connector_act" | "connector_read")
+                && arguments["connector"] == "colab"
+                && arguments["tool"] == "execute_code"
+                && arguments["arguments"]["executionId"].as_str().is_some_and(|id| !id.is_empty()))
     }
 
     fn brief_for<'a>(&'a self, account: Uuid) -> tara_chat::BriefFuture<'a> {

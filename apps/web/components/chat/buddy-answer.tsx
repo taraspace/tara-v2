@@ -75,7 +75,7 @@ export function BuddyAnswer({ need, onProblem }: { need: BuddyNeed; onProblem: (
       panel.setOpen(true, isWide());
     } else router.push(need.source === "fellows" ? `/fellows/${need.place}` : `/chat/${need.place}`);
   };
-  const points = need.kind === "approval" || need.source === "fellows";
+  const points = need.kind === "approval" || need.kind === "update" || need.source === "fellows";
   const opens = need.source === "messages" ? "Open in Messages" : need.source === "fellows" ? `Open ${need.from}` : "Open the chat";
   // A team has its own apps on screen; the person's messages are not among them.
   const canOpen = need.source !== "messages" || !inTeam;

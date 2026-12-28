@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asksForMessage, DEFAULT_THREAD_STYLE, THREAD_STYLE_FIELDS, THREAD_STYLE_PRESETS, liveParts, presetOf, replyParts, threadParts, threadStyle, type ChatView, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, DEFAULT_THREAD_STYLE, THREAD_STYLE_FIELDS, THREAD_STYLE_PRESETS, liveParts, callWords, isMoved, presetOf, replyParts, threadParts, threadStyle, withStep, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { createChatStyleStore } from "@/stores/chat-style-store";
 
@@ -146,7 +146,7 @@ describe("a reply while it is being made", () => {
   test("each level shows only what it promises, and the working line is never lost", () => {
     expect(liveParts(thinking, style({ live: "folded" }))).toEqual({ reasoning: { text: "Let me look", open: false }, steps: [], status: "Thinking…" });
     expect(liveParts(thinking, style({ live: "words" }))).toEqual({ steps: [], status: "Thinking…" });
-    expect(liveParts(writing, style({ live: "words" }))).toEqual({ text: "Here it is", steps: [{ label: "web.search", state: "done" }], status: undefined });
+    expect(liveParts(writing, style({ live: "words" }))).toEqual({ text: "Here it is", steps: [{ call: "a", label: "web.search", state: "done" }], status: undefined });
     expect(liveParts(writing, style({ live: "done" }))).toEqual({ steps: [], status: "Writing…" });
     expect(liveParts({ text: "", reasoning: "", steps: [] }, style({ live: "done" })).status).toBe("Tuning in…");
   });
@@ -155,5 +155,22 @@ describe("a reply while it is being made", () => {
     const using = { text: "", reasoning: "", steps: [{ call: "a", name: "web__search", state: "running" as const }] };
     expect(liveParts(using, style({ live: "words", tools: "off" }))).toEqual({ steps: [], status: "Using web.search…" });
     expect(liveParts(using, style({ live: "done" })).status).toBe("Using web.search…");
+  });
+
+  test("a call says what it does, not only the name of the tool", () => {
+    const colab = JSON.stringify({ connector: "colab", tool: "create_runtime", arguments: { spec: { accelerator: "T4" } } });
+    expect(callWords("connector_act", colab)).toEqual({ label: "Google Colab · create runtime" });
+    expect(callWords("connector_act", JSON.stringify({ connector: "colab", tool: "execute_code", arguments: { sessionId: "s-1", code: "print(1)\nprint(2)" } }))).toEqual({ label: "Google Colab · execute code", detail: "print(1) print(2)" });
+    expect(callWords("run_command", JSON.stringify({ sandboxId: "abc", command: "bun  test" }))).toEqual({ label: "run_command", detail: "bun test" });
+    // Cut in the middle, empty, or not there at all.
+    expect(callWords("connector_act", colab.slice(0, 60)).label).toBe("Google Colab · create runtime");
+    expect([callWords("list_notes", "{}"), callWords("list_notes"), callWords("web__search", "")]).toEqual([{ label: "list_notes" }, { label: "list_notes" }, { label: "web.search" }]);
+  });
+
+  test("a step keeps what it was given when it ends, and says when it went to the background", () => {
+    const begun = withStep([], { type: "tool", name: "run_command", call: "a", status: "started", arguments: '{"command":"ls"}', at: 5 });
+    expect(begun).toEqual([{ call: "a", name: "run_command", state: "running", arguments: '{"command":"ls"}', since: 5 }]);
+    expect(withStep(begun, { type: "tool", name: "run_command", call: "a", status: "done", job: "j" })).toEqual([{ ...begun[0], state: "done", moved: true }]);
+    expect([isMoved('{"background":true,"job":"j","note":"…"}'), isMoved('{"exitCode":0}'), isMoved(undefined)]).toEqual([true, false, false]);
   });
 });

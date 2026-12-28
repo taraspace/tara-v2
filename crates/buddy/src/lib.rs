@@ -44,6 +44,8 @@ pub enum Run {
     },
     /// An answer to Tara, at `/v1/turns/{turn}/calls/{call}`.
     Ask { chat: Uuid, turn: Uuid, call: String },
+    /// "I read it", at `/v1/background-jobs/{job}/seen`.
+    Job { job: Uuid },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -60,7 +62,7 @@ pub struct Need {
     pub source: &'static str,
     /// Its id where it came from.
     pub item: String,
-    /// `message`, `request`, `question`, `approval`, or from a Fellow `update` (a run finished) or `trouble`.
+    /// `message`, `request`, `question`, `approval`, `update` (a Fellow's run, or something left in the background, finished) or from a Fellow `trouble`.
     pub kind: &'static str,
     pub from: String,
     pub image: Option<String>,
@@ -189,6 +191,7 @@ impl Buddy {
     async fn waiting(&self, account: Uuid, chat: Option<Uuid>) -> Result<Vec<Need>> {
         let mut all = sources::messages(&self.messages, account).await?;
         all.extend(sources::chat(&self.db, account, chat, SOON_MINUTES).await?);
+        all.extend(sources::jobs(&self.db, account, chat).await?);
         all.extend(sources::fellows(&self.db, account, chat).await?);
         all.sort_by_key(Need::rank);
         Ok(all)

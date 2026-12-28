@@ -1,9 +1,10 @@
 "use client";
 
-import { seconds, toolLabel, type ChatMessage, type ChatToolCall, type LiveParts, type ReplyParts, type ThreadStyle } from "@tara/sdk";
+import { callWords, isMoved, seconds, type ChatMessage, type ChatToolCall, type LiveParts, type ReplyParts, type ThreadStyle } from "@tara/sdk";
 import { ChevronRight, FileText } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { Elapsed } from "./elapsed";
 import { Message, MessageContent, MessageResponse } from "./message";
 import { MessageActions } from "./message-actions";
 import { useChatHost } from "./host";
@@ -99,14 +100,49 @@ export function Reasoning({ text, open, label }: { text: string; open: boolean; 
   </details>;
 }
 
-const STEP_STATE: Record<LiveParts["steps"][number]["state"], string> = { running: "…", done: " ✓", failed: " · failed" };
+const STEP_STATE: Record<LiveParts["steps"][number]["state"], string> = { running: "", done: " ✓", failed: " · failed" };
+
+/** A call that takes longer than this may be moved to the background. */
+const SLOW_MS = 5_000;
+
+/** One call being run: what it is doing, for how long, and what it was given when opened. */
+function Step({ step, turn }: { step: LiveParts["steps"][number]; turn?: string }) {
+  const { toBackground } = useChatHost();
+  const [slow, setSlow] = useState(false);
+  const [asked, setAsked] = useState<"no" | "yes" | string>("no");
+  const running = step.state === "running";
+  useEffect(() => {
+    if (!running) return;
+    const timer = setTimeout(() => setSlow(true), Math.max(0, SLOW_MS - (step.since ? Date.now() - step.since : 0)));
+    return () => clearTimeout(timer);
+  }, [running, step.since]);
+  const move = () => {
+    if (!toBackground || !turn) return;
+    setAsked("yes");
+    toBackground(turn, step.call).catch((problem: unknown) => setAsked(problem instanceof Error ? problem.message : "That could not be moved."));
+  };
+  return <li className={cn("tara-ai-tool-row", step.state === "failed" && "text-destructive")}>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <details className="min-w-0 max-w-full flex-1 basis-64">
+        <summary className="flex cursor-pointer list-none items-baseline gap-1.5 rounded py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-10 pointer-coarse:items-center [&::-webkit-details-marker]:hidden">
+          <span className={cn("shrink-0", running && "text-foreground")}>{step.label}{step.moved ? " · in the background" : STEP_STATE[step.state]}</span>
+          {step.detail ? <span className="min-w-0 truncate font-mono text-[11px] opacity-80">{step.detail}</span> : null}
+          {running ? <Elapsed since={step.since} /> : null}
+        </summary>
+        <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-muted/40 p-2 break-words whitespace-pre-wrap">{step.arguments ?? "{}"}</pre>
+      </details>
+      {running && slow && turn && toBackground ? <button type="button" disabled={asked === "yes"} onClick={move} title="Tara carries on without it, and reads the result when it ends" className="inline-flex min-h-7 shrink-0 items-center rounded-pill border border-border px-2.5 text-xs text-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 pointer-coarse:min-h-10">{asked === "yes" ? "Moving…" : "Run in background"}</button> : null}
+    </div>
+    {asked !== "no" && asked !== "yes" ? <p role="alert" className="text-destructive">{asked}</p> : null}
+  </li>;
+}
 
 /** The reply being made, as `liveParts` says to show it under the person's style. The working line is `ThinkingStatus`. */
-export function LiveReply({ parts, look }: { parts: LiveParts; look: ThreadStyle }) {
+export function LiveReply({ parts, look, turn }: { parts: LiveParts; look: ThreadStyle; /** The reply, where its calls may go to the background. */ turn?: string }) {
   return <>
     {parts.reasoning ? <Reasoning text={parts.reasoning.text} open={parts.reasoning.open} label={parts.text ? "Thought" : "Thinking…"} /> : null}
     {parts.steps.length ? <ul className="space-y-0.5 text-xs text-muted-foreground" aria-label="Steps so far">
-      {parts.steps.map((step, at) => <li key={at} className={cn("tara-ai-tool-row", step.state === "failed" && "text-destructive")}>{step.label}{STEP_STATE[step.state]}</li>)}
+      {parts.steps.map((step) => <Step key={step.call} step={step} turn={turn} />)}
     </ul> : null}
     {parts.text ? <Bubble role="assistant" text={parts.text} isStreaming look={look} /> : null}
   </>;
@@ -154,16 +190,21 @@ function Tools({ tools, turn }: { tools: NonNullable<ReplyParts["tools"]>; turn:
 /** `open` shows what each was given and gave back without a press. */
 export function ToolCalls({ calls, turn, open }: { calls: ChatToolCall[]; turn: string; open?: boolean }) {
   return <ul className="space-y-1" aria-label="Tool calls">
-    {calls.map((call) => <li key={call.id}>
+    {calls.map((call) => {
+      const { label, detail } = callWords(call.name, call.arguments);
+      const moved = isMoved(call.result);
+      return <li key={call.id}>
       <details open={open} className="tara-ai-tool-row rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-xs">
-        <summary className="cursor-pointer text-muted-foreground">
-          {toolLabel(call.name)}
+        <summary className="cursor-pointer truncate text-muted-foreground" title={detail}>
+          {label}
+          {moved ? " · moved to the background" : null}
           {call.ok === false ? <span className="text-destructive"> · failed</span> : null}
-          {call.started_at && call.finished_at ? ` · ${seconds(Date.parse(call.finished_at) - Date.parse(call.started_at))}` : null}
+          {!moved && call.started_at && call.finished_at ? ` · ${seconds(Date.parse(call.finished_at) - Date.parse(call.started_at))}` : null}
+          {detail ? <span className="font-mono text-[11px] opacity-80"> · {detail}</span> : null}
         </summary>
         <CallBody turn={turn} call={call} />
       </details>
-    </li>)}
+    </li>; })}
   </ul>;
 }
 

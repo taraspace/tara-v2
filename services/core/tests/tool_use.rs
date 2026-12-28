@@ -305,3 +305,32 @@ async fn tools_are_found() {
     assert!(tuned.found >= 48 && tuned.one_step >= 48 && tuned.refused >= 7, "{tuned:?}");
     assert!(held.found >= 21 && held.one_step >= 21 && held.refused >= 3, "{held:?}");
 }
+
+#[tokio::test]
+async fn a_long_command_in_the_background_is_waited_for_where_it_runs() {
+    use tara_chat::Tools;
+    let tools = tools().await;
+    let given = json!({"sandboxId": "s", "command": "make"});
+    // What is offered as slow is a real tool.
+    for name in ["run_command", "check_command", "connector_act", "connector_read", "mcp_call", "mcp_read"] {
+        assert!(tools.slow(name) && tools.list().iter().any(|tool| tool.name == name), "{name}");
+    }
+    assert!(!tools.slow("send_message"));
+    let (name, next) = tools.rest("run_command", &given, &json!({"running": true, "job": "t-c"})).unwrap();
+    assert_eq!(
+        (name.as_str(), &next["job"], &next["sandboxId"], &next["stop"]),
+        ("check_command", &json!("t-c"), &json!("s"), &json!(false))
+    );
+    assert!(tools.rest("run_command", &given, &json!({"exitCode": 0})).is_none(), "it has ended");
+    assert!(
+        tools.rest("connector_act", &given, &json!({"running": true, "job": "x"})).is_none(),
+        "words of another service"
+    );
+    let (name, stop) = tools.stopping("run_command", &given, "t:c").unwrap();
+    assert_eq!((name.as_str(), &stop["job"], &stop["stop"]), ("check_command", &json!("t-c"), &json!(true)));
+    // Only what joins its own work may be made again after a crash.
+    let colab = |id: &str| json!({"connector": "colab", "tool": "execute_code", "arguments": {"executionId": id}});
+    assert!(tools.again("run_command", &given) && tools.again("connector_act", &colab("e1")));
+    assert!(!tools.again("connector_act", &colab("")) && !tools.again("connector_act", &json!({"connector": "github", "tool": "create_issue"})));
+    assert!(!tools.again("run_on_server", &given));
+}

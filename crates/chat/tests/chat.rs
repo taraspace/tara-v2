@@ -109,6 +109,8 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
         deltas.push(json!({"content": format!("got {}", results.into_iter().rev().collect::<Vec<_>>().join("; "))}));
     } else if let Some(name) = said.strip_prefix("use ") {
         deltas.extend(call(0, name, &json!({"q": "x"})));
+    } else if let Some(name) = said.strip_prefix("leave ") {
+        deltas.extend(call(0, name, &json!({"q": "x", "background": true})));
     } else if let Some(query) = said.strip_prefix("find ") {
         deltas.extend(call(0, "search_tools", &json!({"query": query})));
     } else if let Some(names) = said.strip_prefix("load ") {
@@ -165,6 +167,11 @@ struct Fake {
     on_demand: Mutex<bool>,
     /// Puts `slow_note` in a kit that the word "kitty" calls for.
     kit: Mutex<bool>,
+    /// How long `slow_note` hangs the first time, in place of 30 seconds.
+    hang: Mutex<Option<Duration>>,
+    /// Says `slow_note` made again joins the work it began.
+    joins: Mutex<bool>,
+    given: Mutex<Vec<Value>>,
 }
 
 impl Fake {
@@ -180,6 +187,14 @@ impl Fake {
 }
 
 impl Tools for Fake {
+    fn slow(&self, name: &str) -> bool {
+        name == "slow_note"
+    }
+
+    fn again(&self, name: &str, _arguments: &Value) -> bool {
+        name == "slow_note" && *self.joins.lock().unwrap()
+    }
+
     fn brief(&self) -> Option<String> {
         self.kit.lock().unwrap().then(|| "The brief.".into())
     }
@@ -230,8 +245,10 @@ impl Tools for Fake {
         Box::pin(async move {
             let before = self.ran(name).len();
             self.ran.lock().unwrap().push((name.into(), once.into()));
+            self.given.lock().unwrap().push(arguments.clone());
             if name == "slow_note" && before == 0 {
-                tokio::time::sleep(Duration::from_secs(30)).await;
+                let hang = self.hang.lock().unwrap().unwrap_or(Duration::from_secs(30));
+                tokio::time::sleep(hang).await;
             }
             Ok(json!({"saw": arguments["q"], "nul": "a\u{0}b"}))
         })
@@ -1387,4 +1404,195 @@ async fn a_chats_tool_calls_are_read_only_by_its_person() {
     let read = |account| tara_chat::tool_calls(&s.db, account, turn, "edit_picture_file");
     assert_eq!(read(user).await.unwrap(), [(turn, "call_1".to_owned(), "{\"steps\":[]}".to_owned())]);
     assert!(read(other).await.unwrap().is_empty());
+}
+
+/// The jobs of a chat as its owner sees them.
+fn job_statuses(chat: &Value) -> Vec<&str> {
+    chat["jobs"].as_array().unwrap().iter().map(|j| j["status"].as_str().unwrap()).collect()
+}
+
+async fn chat_when(s: &Setup, token: &str, chat: Uuid, what: &str, check: impl Fn(&Value) -> bool) -> Value {
+    let started = Instant::now();
+    loop {
+        let value = read(s, token, chat).await;
+        if check(&value) {
+            return value;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "waited too long for {what}: {value}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Moves the running `slow_note` of this turn to the background, as the button does.
+async fn move_call(s: &Setup, token: &str, turn: Uuid) -> (String, StatusCode) {
+    until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+    let once = s.tools.ran("slow_note")[0].clone();
+    let call = once.split_once(':').unwrap().1.to_owned();
+    let path = format!("/v1/turns/{turn}/calls/{call}/background");
+    let status = request(&s.app, token, "POST", &path, None).await.0;
+    (path, status)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_call_moves_to_the_background_and_its_end_starts_a_reply() {
+    let Some(s) = setup().await else { return };
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_secs(4));
+    let ((user, token), (_, other)) = (sign_in(&s.db).await, sign_in(&s.db).await);
+    s.worker();
+    let chat = Uuid::new_v4();
+    let turn = send(&s, &token, chat, "use slow_note").await;
+    until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+    assert_eq!(move_call(&s, &other, turn).await.1, StatusCode::NOT_FOUND, "someone else's call");
+    let (path, status) = move_call(&s, &token, turn).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    // The reply goes on without it, and the chat is free.
+    let value = settled(&s, &token, chat).await;
+    assert_eq!((statuses(&value), job_statuses(&value)), (vec!["done"], vec!["running"]), "{value}");
+    assert!(said(&value)[1].contains("\"background\":true"), "{value}");
+    assert_eq!(
+        request(&s.app, &token, "POST", &path, None).await.0,
+        StatusCode::CONFLICT,
+        "it has moved already"
+    );
+    send(&s, &token, chat, "hello").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(said(&value).last(), Some(&"echo: hello"));
+    let job = value["jobs"][0]["id"].as_str().unwrap().to_owned();
+
+    // Only its owner sees it.
+    let mine = request(&s.app, &token, "GET", "/v1/background-jobs", None).await.1;
+    assert!(mine.contains(&job), "{mine}");
+    assert_eq!(request(&s.app, &other, "GET", "/v1/background-jobs", None).await.1, r#"{"jobs":[]}"#);
+    let unsigned = Request::builder().uri("/v1/background-jobs").body(Body::empty()).unwrap();
+    assert_eq!(s.app.clone().oneshot(unsigned).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
+    // Its end starts a reply by itself, and the person does not see the note Tara was given.
+    let value = chat_when(&s, &token, chat, "the result", |value| statuses(value) == ["done", "done", "done"]).await;
+    assert_eq!(job_statuses(&value), ["done"]);
+    let last = value["messages"].as_array().unwrap().last().unwrap();
+    assert!(
+        last["text"].as_str().unwrap().starts_with("echo: [Automatic note") && last["text"].as_str().unwrap().contains(r#""saw":"x""#),
+        "{last}"
+    );
+    assert_eq!(
+        (last["after"][0]["tool"].as_str(), last["after"][0]["status"].as_str()),
+        (Some("slow_note"), Some("done"))
+    );
+    assert_eq!(value["messages"].as_array().unwrap().iter().filter(|m| m["role"] == "user").count(), 2);
+    assert_eq!(s.tools.ran("slow_note").len(), 1, "run once");
+
+    // It is news until its person has read it.
+    let news = tara_chat::unseen_jobs(&s.db, user, None).await.unwrap();
+    assert_eq!((news.len(), news[0].chat), (1, chat));
+    assert!(
+        tara_chat::unseen_jobs(&s.db, user, Some(chat)).await.unwrap().is_empty(),
+        "it is in front of them"
+    );
+    let seen = format!("/v1/background-jobs/{job}/seen");
+    assert_eq!(request(&s.app, &other, "POST", &seen, None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(request(&s.app, &token, "POST", &seen, None).await.0, StatusCode::NO_CONTENT);
+    assert!(tara_chat::unseen_jobs(&s.db, user, None).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tara_starts_a_job_herself_and_only_its_owner_stops_it() {
+    let Some(s) = setup().await else { return };
+    let ((_, token), (_, other)) = (sign_in(&s.db).await, sign_in(&s.db).await);
+    s.worker();
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "leave slow_note").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(job_statuses(&value), ["running"], "{value}");
+    assert_eq!(*s.tools.given.lock().unwrap(), [json!({"q": "x"})], "the tool is not told where it runs");
+    let stop = format!("/v1/background-jobs/{}/stop", value["jobs"][0]["id"].as_str().unwrap());
+    assert_eq!(request(&s.app, &other, "POST", &stop, None).await.0, StatusCode::NOT_FOUND);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(job_statuses(&read(&s, &token, chat).await), ["running"]);
+    assert_eq!(request(&s.app, &token, "POST", &stop, None).await.0, StatusCode::NO_CONTENT);
+    chat_when(&s, &token, chat, "it to stop", |value| job_statuses(value) == ["stopped"]).await;
+    // They stopped it, so there is nothing to tell them.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(statuses(&read(&s, &token, chat).await), ["done"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_whose_core_is_gone_is_joined_or_said_to_be_interrupted_but_never_done_twice() {
+    for joins in [false, true] {
+        let Some(s) = setup().await else { return };
+        *s.tools.joins.lock().unwrap() = joins;
+        let (_, token) = sign_in(&s.db).await;
+        s.worker();
+        let chat = Uuid::new_v4();
+        send(&s, &token, chat, "leave slow_note").await;
+        settled(&s, &token, chat).await;
+        // Its lease ran out, and what ran it can no longer write to it.
+        sqlx::query("UPDATE core.background_job SET epoch = epoch + 1, lease_until = now() - interval '1 second'")
+            .execute(&s.db)
+            .await
+            .unwrap();
+        let value = chat_when(&s, &token, chat, "the result", |value| statuses(value) == ["done", "done"]).await;
+        let ran = s.tools.ran("slow_note");
+        if joins {
+            assert_eq!((job_statuses(&value), ran.len()), (vec!["done"], 2), "{value}");
+            assert_eq!(ran[0], ran[1], "the same call");
+        } else {
+            assert_eq!((job_statuses(&value), ran.len()), (vec!["interrupted"], 1), "{value}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_job_does_not_close_a_question_that_waits() {
+    let Some(s) = setup().await else { return };
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_secs(2));
+    let (_, token) = sign_in(&s.db).await;
+    s.worker();
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "leave slow_note").await;
+    settled(&s, &token, chat).await;
+    let turn = Uuid::new_v4();
+    let asked = json!({"id": turn, "text": "ask colour?", "model": "m", "ask": true});
+    assert_eq!(
+        request(&s.app, &token, "POST", &format!("/v1/chats/{chat}/turns"), Some(asked)).await.0,
+        StatusCode::ACCEPTED
+    );
+    chat_when(&s, &token, chat, "the job to end", |value| job_statuses(value) == ["done"]).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let value = read(&s, &token, chat).await;
+    assert_eq!(statuses(&value), ["done", "waiting"], "{value}");
+    let ask = &value["turns"][1]["asks"][0];
+    assert_eq!(ask["state"], "open", "{value}");
+    let path = format!("/v1/turns/{turn}/calls/{}", ask["call"].as_str().unwrap());
+    assert_eq!(
+        request(&s.app, &token, "POST", &path, Some(json!({"text": "red"}))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let value = chat_when(&s, &token, chat, "both answers", |value| statuses(value) == ["done", "done", "done"]).await;
+    assert_eq!(said(&value)[3], "got red", "{value}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_so_many_jobs_run_at_once() {
+    let Some(s) = setup().await else { return };
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_secs(3));
+    let (user, token) = sign_in(&s.db).await;
+    s.worker();
+    let (chat, busy) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = send(&s, &token, busy, "hi").await;
+    settled(&s, &token, busy).await;
+    for n in 0..5 {
+        sqlx::query("INSERT INTO core.background_job (account_id, chat_id, turn_id, call_id, tool, status, lease_until) VALUES ($1, $2, $3, $4, 't', 'running', now() + interval '1 hour')")
+            .bind(user)
+            .bind(busy)
+            .bind(first)
+            .bind(format!("c{n}"))
+            .execute(&s.db)
+            .await
+            .unwrap();
+    }
+    let turn = send(&s, &token, chat, "leave slow_note").await;
+    assert_eq!(move_call(&s, &token, turn).await.1, StatusCode::TOO_MANY_REQUESTS);
+    // Tara's wish is not granted either: the reply waits for the tool.
+    let value = settled(&s, &token, chat).await;
+    assert!(said(&value)[1].contains(r#""saw":"x""#) && value["jobs"] == json!([]), "{value}");
 }
