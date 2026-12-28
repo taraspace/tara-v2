@@ -1,6 +1,6 @@
 # Google's check of our connectors
 
-What we tell Google so that anyone can connect Gmail, Drive and the rest without a warning. The Google project is
+What we tell Google so that anyone can connect their Google apps without a warning. The Google project is
 `tara-connectors`; the forms are in its Google Auth Platform, Verification Center. Reasons go in the scope
 justification boxes; the video goes on YouTube as Unlisted and its link in the video box.
 
@@ -29,7 +29,7 @@ never sold, never for ads, never to train general models. Sign-in keys are encry
 
 ## Reasons, scope by scope
 
-**Free review ("sensitive")**
+All of these are the free review ("sensitive"):
 
 - `calendar.events`: Tara shows a person's events when they ask ("What is on tomorrow?") and adds, moves or cancels an
   event they approve. `calendar.events.readonly` would not do: Tara could not create or change events.
@@ -46,24 +46,10 @@ never sold, never for ads, never to train general models. Sign-in keys are encry
 - `directory.readonly`: the same lookup for colleagues in the person's Workspace directory. Read only.
 
 **No review**: `calendar.calendarlist.readonly` (which calendars there are), `calendar.events.freebusy` (finding a free
-hour), `userinfo.profile` (the person's own card in Contacts), `drive.file`, `colaboratory`.
+hour), `userinfo.profile` (the person's own card in Contacts), `colaboratory`.
 
-**Strict review ("restricted", with a yearly security check)**
-
-- `gmail.modify`: Tara finds and reads email the person asks about, drafts and sends replies they approve, and labels or
-  archives messages. `gmail.readonly` could not draft, send or label; `gmail.send` could not read the email being
-  answered. We do not ask for full `mail.google.com` access, so Tara cannot delete email for good.
-- `gmail.settings.basic`: only to create a filter the person asks for. No other Gmail scope can.
-- `drive.readonly`: Tara searches the person's whole Drive for a file they describe and reads it. `drive.file` sees only
-  files made or picked with our app, so it cannot find a file they already have; `drive.metadata.readonly` cannot read it.
-- `chat.messages.readonly`: Tara finds and sums up messages the person asks about. No narrower scope reads messages.
-
-**Google Chat's other scopes** (sent together with `chat.messages.readonly`, since the app needs them all)
-
-- `chat.spaces.readonly`, `chat.spaces.create`: list conversations; start one the person asks for.
-- `chat.memberships`: see who is in a conversation, and add or remove someone when asked. Read only could not add.
-- `chat.messages.create`, `chat.messages.reactions.create`: send a message or a reaction the person approves.
-- `chat.users.readstate`, `chat.users.spacesettings`: show what is unread and mark it read; mute a conversation.
+**Left out on purpose:** Gmail, Drive and Google Chat. Reading them is "restricted": an outside security check, paid, every
+year. If they are wanted one day, their connectors and reasons are in the history of this file (2026-12-28).
 
 ## The video
 
@@ -82,5 +68,3 @@ account with made-up data only. The person at the keyboard signs in and allows; 
 | 7 | Tasks: Google's page; list; add one, press yes | With Google Tasks, Tara lists what is still open, and adds a new task after we approve. |
 | 8 | Contacts: Google's page; find one | With Google Contacts, Tara only looks things up. Here it finds the email address of one contact. It cannot change contacts. |
 | 9 | Disconnect; the privacy page's Google part | People can disconnect any app at any time, and Tara deletes the saved sign-in. We use Google data only to answer the person who asked. We never sell it, use it for ads, or use it to train general AI models. Thank you for reviewing TaraSpace. |
-
-Gmail, Drive and Chat get their own scenes when they are sent.

@@ -98,7 +98,7 @@ const fn google(scope: &'static str) -> Auth {
     }
 }
 
-/// A list of tools longer than this many characters is given without what each takes: Gmail's alone is 80,000, paid for at
+/// A list of tools longer than this many characters is given without what each takes: Google Tasks' alone is 39,000, paid for at
 /// every step that follows.
 const LONG_LIST: usize = 24_000;
 /// Of each description in a long list.
@@ -212,30 +212,8 @@ pub const CATALOG: &[Connector] = &[
         wait: Duration::from_secs(630),
     },
     // Google Workspace, by Google's own MCP servers. Each app is signed in to by itself and asks only for what its tools
-    // need, so connecting Calendar never opens anyone's email. Google reviews an app that asks for these; Gmail's and
-    // Drive's need a yearly security check too (`docs/areas/connectors.md`).
-    Connector {
-        id: "gmail",
-        kind: Kind::Mcp,
-        name: "Gmail",
-        description: "Read, search, write and sort your email",
-        group: "Google",
-        examples: &["Which emails need an answer from me?", "Draft a reply to the newest email from my bank"],
-        mcp: "https://gmailmcp.googleapis.com/mcp/v1",
-        auth: google("https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.settings.basic"),
-        wait: MINUTE,
-    },
-    Connector {
-        id: "google-drive",
-        kind: Kind::Mcp,
-        name: "Google Drive",
-        description: "Find, read, add and share your files",
-        group: "Google",
-        examples: &["Find the newest contract in my Drive", "What did I change in Drive this week?"],
-        mcp: "https://drivemcp.googleapis.com/mcp/v1",
-        auth: google("https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file"),
-        wait: MINUTE,
-    },
+    // need, so connecting Calendar never opens anyone's contacts. Google reviews an app that asks for these. Gmail, Drive
+    // and Google Chat are left out on purpose: theirs need a paid security check every year (`docs/areas/connectors.md`).
     Connector {
         id: "google-docs",
         kind: Kind::Mcp,
@@ -309,19 +287,6 @@ pub const CATALOG: &[Connector] = &[
         mcp: "https://people.googleapis.com/mcp/v1",
         auth: google(
             "https://www.googleapis.com/auth/contacts.readonly https://www.googleapis.com/auth/directory.readonly https://www.googleapis.com/auth/userinfo.profile",
-        ),
-        wait: MINUTE,
-    },
-    Connector {
-        id: "google-chat",
-        kind: Kind::Mcp,
-        name: "Google Chat",
-        description: "Read and write messages at work (needs a Workspace account)",
-        group: "Google",
-        examples: &["What did my team write in Google Chat today?", "Search Google Chat for the launch date"],
-        mcp: "https://chatmcp.googleapis.com/mcp/v1",
-        auth: google(
-            "https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.spaces.create https://www.googleapis.com/auth/chat.memberships https://www.googleapis.com/auth/chat.messages.readonly https://www.googleapis.com/auth/chat.messages.create https://www.googleapis.com/auth/chat.messages.reactions.create https://www.googleapis.com/auth/chat.users.readstate https://www.googleapis.com/auth/chat.users.spacesettings",
         ),
         wait: MINUTE,
     },
@@ -1416,7 +1381,7 @@ mod tests {
     #[test]
     fn every_google_app_uses_the_one_client_and_asks_only_for_its_own() {
         let google: Vec<&Connector> = CATALOG.iter().filter(|c| c.mcp.contains(".googleapis.com/")).collect();
-        assert_eq!(google.len(), 10);
+        assert_eq!(google.len(), 7);
         for c in google {
             let Auth::App { scope, env, .. } = &c.auth else {
                 panic!("Google takes no registration")
@@ -1424,8 +1389,10 @@ mod tests {
             assert_eq!(*env, "GOOGLE_CONNECTOR", "{}", c.id);
             for scope in scope.split(' ') {
                 assert!(scope.starts_with("https://www.googleapis.com/auth/"), "{}: {scope}", c.id);
-                assert!(!scope.contains("gmail") || c.id == "gmail", "{} asks for email", c.id);
-                assert!(!scope.contains("drive") || c.id == "google-drive", "{} asks for all files", c.id);
+                // These need a paid security check every year, so none may slip in.
+                for paid in ["gmail", "/drive", "/chat."] {
+                    assert!(!scope.contains(paid), "{}: {scope}", c.id);
+                }
             }
         }
         let ids: std::collections::HashSet<&str> = CATALOG.iter().map(|c| c.id).collect();

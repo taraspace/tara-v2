@@ -9,15 +9,16 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   `cargo test -p tara-connectors -- --ignored --nocapture` reads whether it lets Tara register. `Auth::App` is our own
   OAuth app: GitHub (`https://api.githubcopilot.com/mcp/`, `GITHUB_CONNECTOR_CLIENT_ID`/`_SECRET`, callback
   `{WEB_ORIGIN}/v1/connectors/callback`), which shows no Connect button until those two are set.
-- **Google** is `Auth::App` too, since it takes no registration: Colab, Gmail, Drive, Docs, Sheets, Slides, Calendar,
-  Tasks, Contacts and Chat, by Google's own MCP servers (`https://<name>.googleapis.com/mcp/v1`). All share one client
+- **Google** is `Auth::App` too, since it takes no registration: Colab, Docs, Sheets, Slides, Calendar, Tasks and
+  Contacts, by Google's own MCP servers (`https://<name>.googleapis.com/mcp/v1`). All share one client
   (`GOOGLE_CONNECTOR_CLIENT_ID`/`_SECRET`, same callback) in the Google project `tara-connectors`, kept apart from the
   website sign-in's project so that Google's limits on this one never stop anyone signing in to Tara. Each member uses
   their own Google account and connects each app by itself; an app asks only for its own scopes. A new Google app needs
   its API and its MCP API enabled in that project, and its scopes on the consent screen (Data Access).
 - Colab runs code on the member's own Colab, never on ours. Its tools get 630 seconds (`wait`); others get 60.
-- **Google's review:** Gmail's and Drive's scopes are "restricted" (a review and a security check every year), Docs' are
-  "sensitive" (a review). Until Google approves, people see an unverified-app warning and 100 people at most may connect,
+- **Google's review:** ours are "sensitive" scopes at most, a free review. **Gmail, Drive and Google Chat are left out on
+  purpose** (2026-12-28): reading them is "restricted", which needs an outside security check, paid, every year. A test
+  keeps their scopes out. Until Google approves, people see an unverified-app warning and 100 people at most may connect,
   counted over the project's life.
 - What we tell Google, the reasons for each scope and the video script: `docs/google-verification.md`. The notice in the
   app is `GoogleNote`; the privacy page has the same promises (`/privacy#google`).

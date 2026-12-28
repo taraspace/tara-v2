@@ -341,8 +341,6 @@ const KITS: &[Of] = &[
             "notion",
             "vercel",
             "gmail",
-            "email",
-            "inbox",
             "slack",
             "google",
             "drive",
@@ -352,7 +350,7 @@ const KITS: &[Of] = &[
             "integration",
             "mcp",
         ],
-        ready: &["github", "notion", "vercel", "connector", "mcp", "gmail", "colab"],
+        ready: &["github", "notion", "vercel", "connector", "mcp", "colab"],
     },
     Of {
         name: "fellows",

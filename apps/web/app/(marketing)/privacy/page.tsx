@@ -117,13 +117,10 @@ export default function PrivacyPolicyPage() {
             </p>
             <p className="mt-3">What Tara can access, only for the services you connect:</p>
             <ul className="mt-3 list-disc space-y-2 pl-6">
-              <li>Gmail: read, search, write, send, and sort your email, and manage filters.</li>
-              <li>Drive: find and read your files, and add, change, or share files used with Tara.</li>
               <li>Docs, Sheets, and Slides: read and edit your documents, spreadsheets, and presentations.</li>
               <li>Calendar: see your calendars and free times, and view and change events.</li>
               <li>Tasks: see, add, and change your tasks.</li>
               <li>Contacts: look up your contacts, your organization&apos;s directory, and your basic profile.</li>
-              <li>Chat: read and send messages, and see and manage conversations and their members.</li>
               <li>Colab: run code on your own Colab machines.</li>
             </ul>
             <p className="mt-3">
@@ -144,8 +141,8 @@ export default function PrivacyPolicyPage() {
               <span className="font-medium text-foreground">How it is stored.</span>{" "}
               Google&apos;s sign-in keys are encrypted. What Tara looks up, or a
               shortened part of it, is kept in the conversation where you asked,
-              so you can return to it. We do not copy your mailbox, Drive, or
-              calendar.
+              so you can return to it. We do not make a copy of your
+              documents, calendar, or contacts.
             </p>
             <p className="mt-3">
               <span className="font-medium text-foreground">Who can see it.</span>{" "}
