@@ -68,7 +68,9 @@ export function loadAsset(space: string, id: string, kind: MediaKind): Promise<A
   const fill = (part: Partial<Asset>) => { if (mine === round) useAssets.setState(({ assets }) => ({ assets: { ...assets, [id]: { ...assets[id], ...part } } })); };
   const open = async () => {
     // Not through the browser's cache: a player that read half of the same address can hold it for a long time.
-    const answer = await fetch((await spacesClient.about(space, id)).url, { cache: "no-store" });
+    const file = await spacesClient.about(space, id);
+    const direct = file.direct ? await fetch(file.direct, { cache: "no-store" }).catch(() => null) : null;
+    const answer = direct?.ok ? direct : await fetch(file.url, { cache: "no-store" });
     if (!answer.ok) throw new Error("That file could not be opened.");
     const whole = await answer.blob();
     const url = URL.createObjectURL(whole);
