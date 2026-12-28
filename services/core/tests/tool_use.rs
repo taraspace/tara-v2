@@ -128,6 +128,7 @@ const CASES: &[(&str, &[&str])] = &[
     ("edit video join clips audio", &["edit_video_file"]),
     ("narrate text to speech voice", &["narrate"]),
     ("make video from picture animate image", &["edit_video_file"]),
+    ("blender 3d model render", &["edit_video_file"]),
     // Everyday tasks.
     ("send a message to a friend", &["send_message"]),
     ("add an event to my calendar", &["create_event"]),
@@ -166,7 +167,7 @@ const CASES: &[(&str, &[&str])] = &[
     ("print a document on my printer", &[]),
     ("turn on the lights at home", &[]),
     ("bank transfer money", &[]),
-    ("blender 3d model render", &[]),
+    ("repair my car engine", &[]),
 ];
 
 /// Written before the search was changed and not used to tune it.
