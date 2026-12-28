@@ -130,3 +130,24 @@ async fn private_addresses_are_refused_without_allow_local() {
     let url = Url::parse("https://127.0.0.1/mcp").unwrap();
     assert!(Remote::open(url, Out::new(), Transport::Auto, false).await.is_err());
 }
+
+/// Code on a member's own machine may run for minutes, so a service can be given longer for its tools.
+#[tokio::test]
+async fn a_slow_tool_is_waited_for_as_long_as_was_said() {
+    use std::time::Duration;
+    async fn slow(axum::Json(body): axum::Json<Value>) -> axum::Json<Value> {
+        if body["method"] == "tools/call" {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+        }
+        axum::Json(json!({"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}}))
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url: reqwest::Url = format!("http://{}/mcp", listener.local_addr().unwrap()).parse().unwrap();
+    let app = axum::Router::new().route("/mcp", axum::routing::post(slow));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for (wait, works) in [(100, false), (10_000, true)] {
+        let remote = Remote::open(url.clone(), Out::new(), Transport::Http, true).await.unwrap();
+        let result = remote.waiting(Duration::from_millis(wait)).call("run", json!({})).await;
+        assert_eq!(result.is_ok(), works, "{result:?}");
+    }
+}

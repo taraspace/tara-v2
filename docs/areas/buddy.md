@@ -24,11 +24,13 @@ never look asleep by mistake.
   tagging is built. The item is `thread:newest message`, so a newer message is brought again after Later.
 - **Tara:** open questions and approvals in personal chats, a Fellow's channel included; never a team's chat or a call on
   their computer. An approval is only pointed to: the yes is given in its chat, where the whole of it can be read.
+- **What ended in the background** (`chat.md`): the reply Tara made by herself when a job ended, until its chat was looked at or
+  "Got it" pressed. Source `chat`, item `job:<reply>`.
 - **Fellows:** the newest update of each of their own Fellows, a failed run, and a Fellow that stopped itself; not while its
   page is open. Facts come from `tara_fellows::unseen`; Later and the star work as for the rest, and opening the page clears it.
 - **It cannot answer.** A `Run` names one of the app's own actions, or the answer route of the chat; the web calls that.
 - The tables hold no words anyone wrote. Logs have the account and the source.
-- Pings: `{"kind":"ask"}` when a question opens or is answered (`crates/chat`), `{"kind":"buddy"}` after Later or a star.
+- Pings: `{"kind":"ask"}` when a question opens or is answered and `{"kind":"job"}` when a background job begins, ends or was read (`crates/chat`), `{"kind":"buddy"}` after Later or a star.
 
 ## One door for Orbit apps
 

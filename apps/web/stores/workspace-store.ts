@@ -1,4 +1,4 @@
-import { isOpen, TaraError, type ActionShow, type ChatDevice, type ChatEffort, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type TaraChat, type TeamRef, type User } from "@tara/sdk";
+import { isOpen, TaraError, withStep, type ActionShow, type ChatDevice, type ChatEffort, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type TaraChat, type TeamRef, type User } from "@tara/sdk";
 import { create } from "zustand";
 
 import { chatClient } from "@/lib/chat/client";
@@ -88,6 +88,8 @@ type Options = {
   storage: () => Storage | undefined;
   /** How long to wait before watching again. */
   retryMs?: number;
+  /** How often a chat with something in the background is read again. */
+  jobMs?: number;
   upload?: typeof uploadPicture;
   /** A tool a reply used has finished well. */
   onToolDone?: (name: string) => void;
@@ -112,7 +114,7 @@ export const isBusy = (view: ChatView | undefined) => view?.turns.some((turn) =>
 
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : "Tara could not do that. Try again.");
 
-export function createWorkspaceStore({ api, models, storage, retryMs = 700, upload = uploadPicture, onToolDone, onShow, device, place, allowed, onViewer }: Options) {
+export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobMs = 4000, upload = uploadPicture, onToolDone, onShow, device, place, allowed, onViewer }: Options) {
   // A stream read again repeats its events; the person is not pulled back to what they already left.
   const shown = new Set<string>();
   let watcher: { id: string; controller: AbortController } | null = null;
@@ -178,7 +180,10 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
     async function load(id: string, signal?: AbortSignal, live?: Live) {
       const read = await api.read(id, signal);
       // A read during a reply mostly brings back what is on screen: those messages stay the same objects.
+      const before = get().chats[id]?.jobs ?? [];
       const view = keepSame(get().chats[id], read);
+      // What it changed is shown again, as after a call inside a reply.
+      for (const job of view.jobs ?? []) if (job.status === "done" && before.some((other) => other.id === job.id && other.status === "running")) onToolDone?.(job.tool);
       if (signal?.aborted) return view;
       const following = followed.get(id);
       const words = following?.words().trim();
@@ -196,7 +201,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
 
     /** Follows one reply. True once it has ended; false when the stream closed first. */
     async function follow(id: string, turn: string, signal: AbortSignal) {
-      const empty: Live = { text: "", reasoning: "", steps: [] };
+      const empty: Live = { text: "", reasoning: "", steps: [], turn };
       let live = empty;
       // Pieces come many to a millisecond; the screen takes them at most once a frame, or each piece would
       // redraw the reply (and its Markdown) on its own.
@@ -243,12 +248,8 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
           if (event.type === "text") show({ ...live, text: live.text + event.text });
           else if (event.type === "reasoning") show({ ...live, reasoning: live.reasoning + event.text });
           else if (event.type === "tool") {
-            const state: Live["steps"][number]["state"] = event.status === "started" ? "running" : event.status;
-            const steps = live.steps.some((step) => step.call === event.call)
-              ? live.steps.map((step) => (step.call === event.call ? { ...step, state } : step))
-              : [...live.steps, { call: event.call, name: event.name, state }];
-            show({ ...live, steps });
-            if (event.status === "done") onToolDone?.(event.name);
+            show({ ...live, steps: withStep(live.steps, event) });
+            if (event.status === "done" && !event.job) onToolDone?.(event.name);
             if (event.show) {
               const key = `${turn}:${event.show.action ?? ""}:${event.show.app}:${event.show.id}`;
               if (!shown.has(key)) {
@@ -282,7 +283,14 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, uplo
         try {
           const view = await load(id, signal);
           const turn = view.turns.find((other) => isOpen(other.status));
-          if (!turn || signal.aborted) return;
+          if (signal.aborted) return;
+          if (!turn) {
+            // Something runs in the background: its end starts a reply that nobody sent a message for.
+            if (!view.jobs?.some((job) => job.status === "running" || job.pending)) return;
+            failures = 0;
+            await pause(jobMs);
+            continue;
+          }
           if (!(await follow(id, turn.id, signal))) await pause(retryMs);
           failures = 0;
         } catch (problem) {

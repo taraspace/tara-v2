@@ -2,7 +2,7 @@
 
 import { memo, useMemo } from "react";
 import { ChevronRight, NotebookPen, Play } from "lucide-react";
-import { asksForMessage, isOpen, liveParts, parseScheduledRun, threadParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, callWords, isOpen, liveParts, parseScheduledRun, threadParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { AgentList } from "@tara/ui/chat/agent-list";
 import { AskCard } from "@tara/ui/chat/ask-card";
@@ -27,14 +27,16 @@ const wasSpoken = (text: string) => /^(?:\[[^\]]*\]\n\n)*\[Spoken: /.test(text);
  * The reply being made. Only this listens to the stream, so a new piece redraws the reply and not the thread,
  * the composer or every earlier message's Markdown. What shows is the style's choice (`live`).
  */
-function LiveTail({ id, look, working }: { id: string; look: ThreadStyle; working: boolean }) {
+function LiveTail({ id, look, working, movable }: { id: string; look: ThreadStyle; working: boolean; movable: boolean }) {
   const live = useWorkspaceStore((state) => state.live[id]);
   const shown = live ? liveParts(live, look) : undefined;
   return <>
-    {shown ? <LiveReply parts={shown} look={look} /> : null}
+    {shown ? <LiveReply parts={shown} look={look} turn={movable ? live?.turn : undefined} /> : null}
     <ThinkingStatus label={shown ? shown.status : "Tuning in…"} active={working} progress={live ? `${live.text.length}:${live.reasoning.length}:${live.steps.map((step) => step.state).join()}` : ""} />
   </>;
 }
+
+const JOB_END = { running: "is running in the background", done: "finished in the background", failed: "failed in the background", stopped: "was stopped", interrupted: "was interrupted" } as const;
 
 /** Opens what a reply made. For small screens: a wide one has already opened it beside the chat. */
 function OpenCard({ link }: { link: OpenLink }) {
@@ -89,7 +91,8 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
   if (message.by) parts.meta.unshift(message.by);
   // A question or approval stays at the step that asked it, not at the end of the turn.
   const asks = asksForMessage(message, siblings, turn);
-  return <ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={continues}>
+  const ended = message.after && siblings.find((other) => other.role === "assistant") === message ? message.after : undefined;
+  return <>{ended ? <p className="text-xs text-muted-foreground">{ended.map((job) => `${callWords(job.tool).label} ${JOB_END[job.status]}`).join(" · ")}</p> : null}<ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={continues}>
     {message.role === "assistant" && message.artifacts?.map((artifact) => <button
       key={artifact.id}
       type="button"
@@ -117,7 +120,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
     {/* In the team's shared Fellow a question is for whoever asked it something. */}
     {turn?.mine === false ? asks.filter((ask) => ask.state === "open").map((ask) => <p key={ask.call} className="text-sm text-muted-foreground">Waiting for {siblings.find((other) => other.by)?.by ?? "someone else"} to answer.</p>)
       : asks.map((ask) => <AskCard key={ask.call} ask={ask} onReply={(reply) => answer(chatId, message.turn, ask.call, reply)} />)}
-  </ThreadMessage>;
+  </ThreadMessage></>;
 }, sameItem);
 
 /** The words of the chat. Apart from the message box, so typing does not redraw them; a message is drawn again only
@@ -153,7 +156,7 @@ export const Thread = memo(function Thread({ chat, look, working, notice, onOpen
         />;
       })}
       <div className={`flex flex-col gap-2 empty:hidden ${messages.at(-1)?.role === "assistant" && working ? THREAD_CONTINUES[look.spacing] : ""}`}>
-        <LiveTail id={chat.id} look={look} working={working} />
+        <LiveTail id={chat.id} look={look} working={working} movable={!chat.team} />
       </div>
       <span aria-live="polite" className="sr-only">{working ? "Tara is responding" : "Tara finished responding"}</span>
       {notice ? <Notice text={notice} /> : null}

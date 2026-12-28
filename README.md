@@ -1,10 +1,10 @@
-# Tara v2
+# TaraSpace
 
 **Tara** is an AI assistant you talk to in a chat, with a panel of small apps beside it (**Orbit**) that Tara can
 open, read and use for you: notes, calendar, messages, files, code sandboxes, servers, design, data analysis and
 more. Everything runs through one public API, so the website, the terminal and the desktop app do the same things.
 
-Live at [taraspace.space](https://taraspace.space).
+In production at [taraspace.space](https://taraspace.space), with real members since December 2026.
 
 ## How it fits together
 
@@ -64,8 +64,13 @@ bun run lint && bun run test && bun run typecheck && bun run build
 
 The Rust money, gateway and chat tests run only when `TEST_DATABASE_URL` points at an empty throwaway Postgres
 (chat tests also need `TEST_REDIS_URL`); without it they are skipped locally and fail in CI. CI must finish in
-3 minutes. Pushes to `main` deploy to production (blue-green, see [`deploy/README.md`](deploy/README.md)), so
+5 minutes (10 for the Rust jobs when their cache is cold). Pushes to `main` deploy to production (blue-green, see [`deploy/README.md`](deploy/README.md)), so
 work on a branch and open a pull request.
+
+## Audit us
+
+The code that runs taraspace.space is public, so you can check what we do with your data. [SECURITY.md](SECURITY.md) says
+where to look, and [docs/google-verification.md](docs/google-verification.md) lists every Google permission and why.
 
 ## Licence
 

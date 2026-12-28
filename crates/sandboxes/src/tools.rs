@@ -310,7 +310,7 @@ pub fn worked(started: &Value) -> bool {
 const FIRST_SECONDS: u64 = 120;
 
 /// A job's name, from the call that began it: letters, digits and dashes, so it is safe in a path.
-fn job_of(once: &str) -> String {
+pub fn job_of(once: &str) -> String {
     let plain: String = once.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     plain.chars().skip(plain.chars().count().saturating_sub(80)).collect()
 }

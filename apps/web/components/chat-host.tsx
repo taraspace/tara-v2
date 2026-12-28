@@ -25,6 +25,7 @@ const host = {
     setOpen(true, isWide());
   },
   fullCall: (turn: string, call: string) => chatClient.call(turn, call),
+  toBackground: (turn: string, call: string) => chatClient.background(turn, call),
   // The speaker button under a reply uses the reader and voice chosen in Settings → Read aloud.
   readAloud: { read: (markdown: string, onDone: () => void) => unreadable(markdown) || readThen(markdown, onDone), stop: stopReading, about: reader },
 };

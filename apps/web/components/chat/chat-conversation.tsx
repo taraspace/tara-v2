@@ -21,6 +21,9 @@ import { VoiceButton } from "@/components/chat/voice-button";
 import { useVoicePrefs } from "@/lib/voice/client";
 import { read, stopReading } from "@/lib/voice/speak";
 import { Notice, Thread } from "@/components/chat/thread";
+import { JobList } from "@tara/ui/chat/job-list";
+import { chatClient } from "@/lib/chat/client";
+import { useReadJobs } from "@/hooks/use-read-jobs";
 import { ModelPicker } from "@/components/chat/model-picker";
 import { SignInCard } from "@/components/chat/sign-in-card";
 import { Bubble } from "@tara/ui/chat/thread-message";
@@ -83,6 +86,7 @@ export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = f
   const id = sessionId ?? createdId;
   const chat = useWorkspaceStore((state) => (id ? state.chats[id] : undefined));
   const working = isBusy(chat);
+  useReadJobs(chat);
   const mayStop = manages || !chat?.turns.some((turn) => turn.mine === false && isOpen(turn.status));
   const readAloud = useVoicePrefs().readAloud !== false;
   const signedIn = viewer.status === "user";
@@ -479,7 +483,7 @@ ${said.text}` : said.text));
     main = <>
         <Thread chat={chat} look={look} working={working} notice={notice} onOpenSession={onOpenSession} />
         <div className="w-full shrink-0 px-[clamp(1rem,4%,2rem)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}>{composerBox}</div>
+          <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}><JobList jobs={chat.jobs} onStop={chatClient.stopJob} />{composerBox}</div>
         </div>
     </>;
   }

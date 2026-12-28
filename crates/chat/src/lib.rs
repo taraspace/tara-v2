@@ -1,17 +1,19 @@
 //! Chats that finish whether or not anyone is watching. This crate owns `core.chat`, `core.turn`,
-//! `core.message`, `core.tool_run`, `core.ask` and `core.chat_style`.
+//! `core.message`, `core.tool_run`, `core.ask`, `core.background_job` and `core.chat_style`.
 //!
 //! A message becomes a row (a turn). Workers in any copy of the core take turns from Postgres, call the model
 //! through the gateway and the tools through [`Tools`], and save each step. Redis carries the reply to whoever
 //! is watching right now; it is never the record. Nothing about a chat lives only in a process's memory.
 #![forbid(unsafe_code)]
 
+mod background;
 mod brainnote;
 mod context;
 mod device;
 mod genius;
 mod live;
 mod profile;
+mod progress;
 mod report;
 mod routes;
 mod selfview;
@@ -21,7 +23,12 @@ pub mod tool_catalog;
 mod upstream;
 mod worker;
 
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{Arc, atomic::AtomicUsize},
+    time::Duration,
+};
 
 use serde_json::Value;
 use sqlx::PgPool;
@@ -45,6 +52,7 @@ pub async fn genius_watch(db: PgPool) {
         tokio::time::sleep(Duration::from_secs(genius::REFEREE_EVERY_SECS)).await;
     }
 }
+pub use background::{News as JobNews, unseen_jobs, was_job_news};
 pub use brainnote::{note as brain_note, watch as brain_watch};
 pub use profile::report;
 pub use report::{chat_context, chat_context_history, continue_chat};
@@ -122,6 +130,24 @@ pub trait Tools: Send + Sync {
         Vec::new()
     }
     fn call<'a>(&'a self, account: Uuid, name: &'a str, arguments: Value, once: &'a str) -> ToolFuture<'a>;
+    /// Whether a call of this tool may take minutes: Tara is then offered to start it in the background.
+    fn slow(&self, _name: &str) -> bool {
+        false
+    }
+    /// For a job in the background: the call that waits for the rest of work that goes on elsewhere, when this result
+    /// says it has not ended.
+    fn rest(&self, _name: &str, _arguments: &Value, _result: &Value) -> Option<(String, Value)> {
+        None
+    }
+    /// For a job in the background: the call that ends its work where it runs, once the person stops it.
+    fn stopping(&self, _name: &str, _arguments: &Value, _once: &str) -> Option<(String, Value)> {
+        None
+    }
+    /// Whether this very call, made again with the same `once`, only joins the work it began, though the tool as a whole is
+    /// not `repeatable`. A job whose core went away is then carried on.
+    fn again(&self, _name: &str, _arguments: &Value) -> bool {
+        false
+    }
     /// What the model is told before a chat's messages: how to work with these tools.
     fn brief(&self) -> Option<String> {
         None
@@ -215,6 +241,8 @@ pub struct Chat {
     /// Wakes this copy's worker when a message arrives here, ahead of its next look.
     wake: Arc<Notify>,
     stopping: Arc<watch::Sender<bool>>,
+    /// Background jobs of this copy that would be lost with it.
+    jobs: Arc<AtomicUsize>,
 }
 
 impl Chat {
@@ -231,6 +259,7 @@ impl Chat {
             gateway_url: None,
             wake: Arc::default(),
             stopping: Arc::new(watch::Sender::new(false)),
+            jobs: Arc::default(),
         }
     }
 

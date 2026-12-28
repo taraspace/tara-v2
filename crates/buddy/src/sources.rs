@@ -100,6 +100,39 @@ pub(crate) async fn chat(db: &PgPool, account: Uuid, open: Option<Uuid>, soon_mi
         .collect())
 }
 
+const JOB: &str = "job";
+
+/// Replies Tara made by herself when something this person left in the background ended.
+pub(crate) async fn jobs(db: &PgPool, account: Uuid, open: Option<Uuid>) -> Result<Vec<Need>> {
+    Ok(tara_chat::unseen_jobs(db, account, open)
+        .await?
+        .into_iter()
+        .map(|news| Need {
+            source: "chat",
+            item: format!("{JOB}:{}", news.reply),
+            kind: "update",
+            from: "Tara".into(),
+            image: None,
+            text: vec![if news.text.is_empty() {
+                "What you left running has ended.".into()
+            } else {
+                news.text
+            }],
+            more: false,
+            about: news.title,
+            choices: vec![Choice {
+                label: "Got it".into(),
+                run: Run::Job { job: news.job },
+            }],
+            words: None,
+            place: news.chat,
+            until: None,
+            soon: false,
+            since: news.since,
+        })
+        .collect())
+}
+
 const FAILED: &str = "failed-";
 const STOPPED: &str = "stopped-";
 
@@ -196,8 +229,14 @@ pub(crate) async fn own_message(db: &PgPool, account: Uuid, item: &str) -> Resul
     .await?)
 }
 
-/// Whether `turn:call` is a question put to this person that they answered.
+/// Whether `turn:call` is a question put to this person that they answered, or `job:reply` told them how a job ended.
 pub(crate) async fn own_answer(db: &PgPool, account: Uuid, item: &str) -> Result<bool> {
+    if let Some(("job", reply)) = item.split_once(':') {
+        return match Uuid::parse_str(reply) {
+            Ok(reply) => tara_chat::was_job_news(db, account, reply).await,
+            Err(_) => Ok(false),
+        };
+    }
     let Some((turn, call)) = item.split_once(':').and_then(|(turn, call)| Some((Uuid::parse_str(turn).ok()?, call))) else {
         return Ok(false);
     };
