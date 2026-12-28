@@ -27,15 +27,10 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-xl font-semibold text-foreground">Overview</h2>
             <p className="mt-3">
-              Tara Workspace is a study and project workspace for conversations,
-              notes, questions, and plans. This Privacy Policy explains what
-              information we collect, how we use it, when we share it, and the
-              choices you have.
-            </p>
-            <p className="mt-3">
-              This policy is a product policy, not legal advice. If Tara is used
-              in a regulated setting or at larger scale, this policy should be
-              reviewed by qualified counsel.
+              TaraSpace is an AI workspace. You chat with Tara, an AI assistant,
+              and use apps beside the chat, such as notes, calendar, messages,
+              files, and code. This Privacy Policy explains what information we
+              collect, how we use it, when we share it, and the choices you have.
             </p>
           </section>
 
@@ -48,8 +43,17 @@ export default function PrivacyPolicyPage() {
                 your name, email address, role, account status, and profile image.
               </li>
               <li>
-                Chat prompts and responses, plus files or images you
-                choose to upload.
+                Chat prompts and responses, what you make and keep in the apps,
+                and files or images you choose to upload.
+              </li>
+              <li>
+                Purchase records when you buy credit, such as the amount and
+                order number. Payment is made on the page of our payment
+                provider, Polar, so we do not receive your card number.
+              </li>
+              <li>
+                Information from services you connect, such as Google, GitHub, or
+                Notion, when Tara uses them for you.
               </li>
               <li>
                 Authentication and security data, such as session information,
@@ -76,7 +80,7 @@ export default function PrivacyPolicyPage() {
             <ul className="mt-3 list-disc space-y-2 pl-6">
               <li>Provide, secure, and maintain your Tara account.</li>
               <li>Save and show your conversations and uploaded files.</li>
-              <li>Enforce plan limits and manage Free or Pro access.</li>
+              <li>Keep your credit balance and charge for what you use.</li>
               <li>Respond to feedback, support requests, and bug reports.</li>
               <li>Improve product reliability, usability, and security.</li>
               <li>Prevent abuse, unauthorized access, fraud, and data loss.</li>
@@ -97,6 +101,7 @@ export default function PrivacyPolicyPage() {
                 Tara looks up for you, so that Tara can answer.
               </li>
               <li>Authentication, security, rate-limiting, and analytics providers.</li>
+              <li>Payment providers, when you buy credit.</li>
               <li>Issue tracking or support tools when you submit feedback.</li>
               <li>Legal authorities when required by law or to protect rights and safety.</li>
             </ul>
@@ -189,8 +194,8 @@ export default function PrivacyPolicyPage() {
             <p className="mt-3">
               We use reasonable technical and organizational safeguards,
               including authenticated sessions, authorization checks, rate
-              limiting where configured, and permission checks on uploaded
-              files. Tara uses Google sign-in, so protect access to your
+              limiting, encryption of saved sign-in keys, and permission checks
+              on uploaded files. Tara uses Google sign-in, so protect access to your
               Google account and devices. No system is perfectly secure.
             </p>
           </section>
@@ -231,8 +236,7 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="text-xl font-semibold text-foreground">Contact</h2>
             <p className="mt-3">
-              For privacy questions or requests, contact the Tara Workspace
-              operator at{" "}
+              For privacy questions or requests, contact TaraSpace at{" "}
               <a className="text-accent hover:underline" href="mailto:contact@taraspace.space">
                 contact@taraspace.space
               </a>

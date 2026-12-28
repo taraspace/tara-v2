@@ -10,7 +10,7 @@ export const metadata: Metadata = createPageMetadata({
   path: "/usage-policy",
 });
 
-const updatedAt = "October 19, 2026";
+const updatedAt = "December 28, 2026";
 
 export default function UsagePolicyPage() {
   return (
@@ -27,7 +27,7 @@ export default function UsagePolicyPage() {
           <section>
             <h2 className="text-xl font-semibold text-foreground">Purpose</h2>
             <p className="mt-3">
-              Tara Workspace is for constructive study, research, and project work:
+              TaraSpace is for constructive study, research, and project work:
               questions, notes, practice, plans, and follow-through.
               This Usage Policy explains what is allowed and what is not allowed
               when using Tara.
@@ -54,7 +54,7 @@ export default function UsagePolicyPage() {
               <li>Collection or exposure of private information without consent.</li>
               <li>Impersonation, deceptive activity, spam, or manipulation.</li>
               <li>Infringing, misusing, or distributing content without rights.</li>
-              <li>Attempts to bypass Tara plan limits, payment verification, authorization checks, or account controls.</li>
+              <li>Attempts to bypass credit limits, payment checks, authorization checks, or account controls.</li>
               <li>Attempts to override system rules, security rules, or safety protections.</li>
             </ul>
           </section>
@@ -62,8 +62,8 @@ export default function UsagePolicyPage() {
           <section>
             <h2 className="text-xl font-semibold text-foreground">Payments And Account Access</h2>
             <ul className="mt-3 list-disc space-y-2 pl-6">
-              <li>Do not submit altered or fraudulent payment receipts or references.</li>
-              <li>Do not abuse account controls, role management, or plan-limit checks.</li>
+              <li>Do not use stolen payment details, make false payment claims, or misuse vouchers or promotions.</li>
+              <li>Do not abuse account controls, team roles, or credit limits.</li>
             </ul>
           </section>
 
