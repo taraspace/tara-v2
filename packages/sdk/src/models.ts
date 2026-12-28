@@ -7,8 +7,8 @@ export type ModelKind = "chat" | "embedding" | "rerank" | "image" | "speech" | "
 export type ModelPricing =
   | { per: "million"; unit: string; input_usd: string; output_usd: string }
   | { per: "request"; unit: string; usd: string };
-/** `efforts` (chat models): the `reasoning_effort` levels the model is known to honour. Empty: it has no thinking switch. */
-export type ModelCard = { id: string; owned_by: string; kind: ModelKind; pricing: ModelPricing; voices?: string[]; efforts?: ChatEffort[] };
+/** `efforts` (chat models): the `reasoning_effort` levels the model is known to honour. Empty: it has no thinking switch. `trains`: its maker trains on what it is sent. */
+export type ModelCard = { id: string; owned_by: string; kind: ModelKind; pricing: ModelPricing; voices?: string[]; efforts?: ChatEffort[]; trains?: boolean };
 export type SearchAnswer = {
   results: { title: string | null; url: string | null; content: string | null }[];
   /** Wallet units: 1000 = $1. */

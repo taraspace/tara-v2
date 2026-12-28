@@ -11,12 +11,15 @@ screen is the Gateway section of the Models app. Gaps: search, recs, the model l
 the gateway in-process, so `tara-chat` still depends on `tara-gateway`; `platform` keys are not made yet; the CLI
 cannot set another gateway; a chat on another gateway still offers Tara's model and effort pickers; no tests.
 
-**OpenCode Go (provider `opencode`, 2026-12-29):** one flat monthly plan serves MiMo V2.6 Flash (Xiaomi) and Muse Ember 1.1 (Meta) at
-`opencode.ai/inference/go/openai/v1`. Every call carries `x-opencode-session`, a hash made in `crates/gateway/src/opencode.rs`, else it is refused. Members
-pay twice the makers' list price. The plan has limits for all of TaraSpace together (5 hours, a week, a month): past one the model answers "unavailable" and
-nobody is charged. The plan is meant for one buyer's own coding tools and its terms forbid passing it on without OpenCode's written yes; the owner said on
-2026-12-29 that OpenCode agreed. **Never add `beam-contributor` or `iceman-contributor-free`:** they are free because they train on what they are sent, which
-we promised never happens; a test refuses them. Muse Ember keeps requests 30 days and Meta refuses some regions.
+**OpenCode Go (provider `opencode`, 2026-12-29):** one flat monthly plan serves small models of several makers (MiMo, Muse Ember, Hy4.1 flash, GPT 6 Luna,
+and the Flash models of Qwen, GLM, DeepSeek and MiniMax) at `opencode.ai/inference/go/openai/v1`. Every call carries `x-opencode-session`, a hash made in
+`crates/gateway/src/opencode.rs`, else it is refused. Members pay twice the list price. The plan has limits for all of TaraSpace together (5 hours, a week, a month;
+GPT 6 Luna and MiniMax have the smallest): past one the model answers "unavailable" and nobody is charged. The plan is meant for one buyer's own coding tools and its
+terms forbid passing it on without OpenCode's written yes; the owner said on 2026-12-29 that OpenCode agreed. Muse Ember and GPT 6 Luna keep requests 30 days and refuse some regions.
+
+**Models that train on chats:** `beam-contributor` and `iceman-contributor-free` are free because their makers train on what they are sent. The owner chose to offer them
+with a notice (2026-12-29): `trains` in `/v1/models`, shown in Settings, Models, and named on the privacy page. Gaps: the picker, the CLI and desktop do not say it, and
+**nothing keeps connected apps' data away from them**. We told Google its data never trains AI, so block that before `GOOGLE_CONNECTORS=on` (`docs/google-verification.md`).
 
 **Hidden models (Settings, Models):** a person turns makers or single models off in their picker. Saved per account (`core.hidden_model`, `GET`/`PUT
 /v1/hidden-models`, `crates/chat/src/hidden.rs`; a session or Taraspace key, never a Gateway key). It changes the picker only: a hidden model still answers

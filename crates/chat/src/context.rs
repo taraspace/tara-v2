@@ -43,13 +43,15 @@ const HARD_RESULT_CHARS: usize = 8_000;
 ///   Underlying models: Fireworks `/v1/models` lists DeepSeek V4.1 Flash and GLM 5.3/Flash/Fast at 1,048,576
 ///   (the CLI spec has Kimi K3 at 1,040,000); the Nexus Codex catalog's OpenAI fallback is 1,050,000; the
 ///   Claude 5 family is 1M. All are far above the 400k budget ceiling, so the router's figure is used.
-/// - MiMo V2.6 Flash and Muse Ember 1.1 on OpenCode Go: 1,048,576 (opencode.ai/inference/go/v1/models, read 2026-12-29).
+/// - OpenCode Go: 1,048,576, but GPT 6 Luna 1,050,000 and DeepSeek, GLM, MiniMax and Qwen Flash 1,000,000 (opencode.ai/inference/go/v1/models, read 2026-12-29).
 pub fn window(model: &str) -> u64 {
     match model {
         "kimi-k3.1" => 1_000_000,
         "nemotron-3-ultra-550b" => 262_144,
         "nexus-auto" => 1_048_575,
-        "mimo-v2.6-flash" | "muse-ember-1.1" => 1_048_576,
+        "mimo-v2.6-flash" | "muse-ember-1.1" | "hy4.1-flash" | "beam-contributor" | "iceman-contributor-free" => 1_048_576,
+        "gpt-6-luna" => 1_050_000,
+        "deepseek-v4.1-flash" | "glm-5.3-flash" | "minimax-m3.1-flash" | "qwen3.8-flash" => 1_000_000,
         _ => 128_000,
     }
 }

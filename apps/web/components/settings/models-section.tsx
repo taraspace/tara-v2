@@ -12,10 +12,10 @@ import { Skeleton } from "@tara/ui/ui/skeleton";
 
 const STATUS = { idle: "Saved to your account", saving: "Saving…", saved: "Saved", failed: "Not saved. Check your connection and try again." };
 
-function Switch({ label, on, locked, onChange, strong }: { label: string; on: boolean; locked: boolean; onChange: (on: boolean) => void; strong?: boolean }) {
+function Switch({ label, note, on, locked, onChange, strong }: { label: string; note?: string; on: boolean; locked: boolean; onChange: (on: boolean) => void; strong?: boolean }) {
   return <button type="button" role="switch" aria-checked={on} disabled={locked} title={locked ? "At least one model has to stay" : undefined} onClick={() => onChange(!on)}
     className={`flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset enabled:hover:bg-muted/50 disabled:cursor-not-allowed ${strong ? "font-medium" : on ? "" : "text-muted-foreground"}`}>
-    <span className="min-w-0 truncate">{label}</span>
+    <span className="min-w-0 py-1.5"><span className="block truncate">{label}</span>{note ? <span className="block text-xs text-muted-foreground">{note}</span> : null}</span>
     <span aria-hidden="true" className={`flex h-6 w-10 shrink-0 items-center rounded-pill border p-0.5 ${on ? "justify-end border-accent bg-accent" : "border-border bg-muted"} ${locked ? "opacity-50" : ""}`}><span className={`size-4.5 rounded-pill ${on ? "bg-accent-foreground" : "bg-muted-foreground"}`} /></span>
   </button>;
 }
@@ -63,13 +63,16 @@ export function ModelsSection() {
         </label>
         <Button type="button" variant="outline" className="h-10" disabled={!hidden.makers.length && !hidden.models.length} onClick={() => void change({ makers: [], models: [] })}>Show all</Button>
       </div>
+      {models.some((model) => model.trains) ? <p role="note" className="rounded-xl border border-border bg-muted/50 p-3 text-sm">
+        <span className="font-medium">Some models train on your chats.</span> Models marked &ldquo;Trains on your chats&rdquo; are free because their makers keep what you write, and what Tara looks up for you in that chat, to train AI. Don&apos;t use them for anything private.
+      </p> : null}
       {groups.map(({ maker, models: all, found }) => {
         const on = all.filter((model) => shown.includes(model));
         return <div key={maker} role="group" aria-label={maker} className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           <Switch strong label={maker} on={on.length > 0} locked={on.length > 0 && on.length === shown.length} onChange={(show) => void change(withMaker(hidden, models, maker, show))} />
           {found.map((model) => {
             const seen = shown.includes(model);
-            return <div key={model.id} className="pl-4"><Switch label={model.id} on={seen} locked={seen && shown.length === 1} onChange={(show) => void change(withModel(hidden, models, model, show))} /></div>;
+            return <div key={model.id} className="pl-4"><Switch label={model.id} note={model.trains ? "Free. Trains on your chats" : undefined} on={seen} locked={seen && shown.length === 1} onChange={(show) => void change(withModel(hidden, models, model, show))} /></div>;
           })}
         </div>;
       })}

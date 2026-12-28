@@ -223,6 +223,46 @@
       "output_usd_per_million": "8.0000",
       "request_millicredits": null
     },
+    "hy4.1-flash": {
+      "input_usd_per_million": "0.1400",
+      "output_usd_per_million": "0.5620",
+      "request_millicredits": null
+    },
+    "gpt-6-luna": {
+      "input_usd_per_million": "0.2000",
+      "output_usd_per_million": "1.0000",
+      "request_millicredits": null
+    },
+    "qwen3.8-flash": {
+      "input_usd_per_million": "0.3000",
+      "output_usd_per_million": "0.9400",
+      "request_millicredits": null
+    },
+    "glm-5.3-flash": {
+      "input_usd_per_million": "0.3000",
+      "output_usd_per_million": "1.0000",
+      "request_millicredits": null
+    },
+    "deepseek-v4.1-flash": {
+      "input_usd_per_million": "0.3000",
+      "output_usd_per_million": "1.2000",
+      "request_millicredits": null
+    },
+    "minimax-m3.1-flash": {
+      "input_usd_per_million": "0.3000",
+      "output_usd_per_million": "1.2000",
+      "request_millicredits": null
+    },
+    "beam-contributor": {
+      "input_usd_per_million": "0.0000",
+      "output_usd_per_million": "0.0000",
+      "request_millicredits": null
+    },
+    "iceman-contributor-free": {
+      "input_usd_per_million": "0.0000",
+      "output_usd_per_million": "0.0000",
+      "request_millicredits": null
+    },
     "mimo-v2.6-flash": {
       "input_usd_per_million": "0.2800",
       "output_usd_per_million": "0.5600",
@@ -812,6 +852,118 @@
       "provider_costs": [
         {
           "label": "Google Gemini API: about $0.0336 per 1K image (1,120 image tokens at $30 per million; third-party price lists, 2026-12-12, check ai.google.dev/pricing)",
+          "input": "0",
+          "output": "0"
+        }
+      ]
+    },
+    {
+      "alias": "hy4.1-flash",
+      "provider": "opencode",
+      "upstream_model": "hy4-flash",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Tencent Hy4.1 flash, nothing kept, no training",
+          "input": "0.07",
+          "output": "0.281"
+        }
+      ]
+    },
+    {
+      "alias": "gpt-6-luna",
+      "provider": "opencode",
+      "upstream_model": "gpt-6-luna",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); OpenAI GPT 6 Luna, kept 30 days, no training, some regions refused; past 272K tokens input costs twice and output 1.5 times as much",
+          "input": "0.10",
+          "output": "0.50"
+        }
+      ]
+    },
+    {
+      "alias": "qwen3.8-flash",
+      "provider": "opencode",
+      "upstream_model": "qwen3.8-flash",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Qwen3.8 Flash, nothing kept, no training",
+          "input": "0.15",
+          "output": "0.47"
+        }
+      ]
+    },
+    {
+      "alias": "glm-5.3-flash",
+      "provider": "opencode",
+      "upstream_model": "glm-5.3-flash",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Z.ai GLM-5.3-Flash, nothing kept, no training",
+          "input": "0.15",
+          "output": "0.50"
+        }
+      ]
+    },
+    {
+      "alias": "deepseek-v4.1-flash",
+      "provider": "opencode",
+      "upstream_model": "deepseek-v4.1-flash",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); DeepSeek V4.1 Flash 1214, nothing kept, no training; twice this on weekdays 01-04 and 06-10 UTC",
+          "input": "0.15",
+          "output": "0.60"
+        }
+      ]
+    },
+    {
+      "alias": "minimax-m3.1-flash",
+      "provider": "opencode",
+      "upstream_model": "minimax-m3.1-flash",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); MiniMax M3.1 Flash, nothing kept, no training",
+          "input": "0.15",
+          "output": "0.60"
+        }
+      ]
+    },
+    {
+      "alias": "beam-contributor",
+      "provider": "opencode",
+      "upstream_model": "beam-contributor",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Beam Contributor, free because it TRAINS on what it is sent, kept 30 days, some regions refused",
+          "input": "0",
+          "output": "0"
+        }
+      ]
+    },
+    {
+      "alias": "iceman-contributor-free",
+      "provider": "opencode",
+      "upstream_model": "iceman-contributor-free",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Iceman Contributor Free, free for a limited time because it TRAINS on what it is sent",
           "input": "0",
           "output": "0"
         }

@@ -98,7 +98,10 @@ export default function PrivacyPolicyPage() {
               <li>Hosting and database providers.</li>
               <li>
                 AI model providers, which process your messages, files, and what
-                Tara looks up for you, so that Tara can answer.
+                Tara looks up for you, so that Tara can answer. A few free models,
+                marked &ldquo;Trains on your chats&rdquo; in Settings, Models, also use
+                all of this to train AI. That happens only in chats where you
+                choose one of them.
               </li>
               <li>Authentication, security, rate-limiting, and analytics providers.</li>
               <li>Payment providers, when you buy credit.</li>
