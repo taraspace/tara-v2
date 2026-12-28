@@ -11,8 +11,12 @@
  *  - `tara-ask`, a small curl script that asks one Tara model through the sandbox's own key (`. ~/.tara/env` is
  *    written by the core when Tara runs enable_sandbox_ai). It needs `curl` and `python3`, both in the base image.
  *  - `pdftotext` (poppler-utils) and the Python packages `pypdf` and `pymupdf`, so Tara can read a PDF book that a
- *    person attached (`attach_to_sandbox`) without installing anything first. Never built or run yet.
+ *    person attached (`attach_to_sandbox`) without installing anything first.
+ *
+ * Medium and large also carry `tara-render3d` (`scripts/e2b/render3d.mjs`): Chromium, ffmpeg and three.js, to draw a 3D
+ * scene to an MP4 with no graphics card. Small has too little memory for it.
  */
+import { readFileSync } from "node:fs";
 import { Template, defaultBuildLogger } from "e2b";
 
 const SIZES = [
@@ -34,14 +38,24 @@ body=$(python3 -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "mes
 curl -sS --fail-with-body "$TARA_URL/chat/completions" -H "Authorization: Bearer $TARA_API_KEY" -H "Content-Type: application/json" -d "$body" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["choices"][0]["message"]["content"])'
 `;
-const template = Template()
+const RENDER = readFileSync(new URL("./e2b/render3d.mjs", import.meta.url));
+/** The three.js artifacts use too (`THREE_ROOT` in `packages/ui/src/artifacts/runner.ts`), so a scene looks the same in both. */
+const THREE = "0.170.0";
+const base = () => Template()
   .fromBaseImage()
   .setUser("root")
   .runCmd(`echo ${Buffer.from(ASK).toString("base64")} | base64 -d > /usr/local/bin/tara-ask && chmod 0755 /usr/local/bin/tara-ask`)
   .runCmd("apt-get update && apt-get install -y --no-install-recommends poppler-utils python3-pip && rm -rf /var/lib/apt/lists/*")
-  .runCmd("pip3 install --break-system-packages pypdf pymupdf")
+  .runCmd("pip3 install --break-system-packages pypdf pymupdf");
+const plain = base().setUser("user");
+const render = base()
+  .runCmd("apt-get update && apt-get install -y --no-install-recommends chromium ffmpeg fonts-noto-core && rm -rf /var/lib/apt/lists/*")
+  .runCmd(`mkdir -p /opt/tara-render3d && cd /opt/tara-render3d && npm init -y > /dev/null && npm install --ignore-scripts three@${THREE}`)
+  .runCmd(`echo ${RENDER.toString("base64")} | base64 -d > /opt/tara-render3d/render3d.mjs && chmod 0755 /opt/tara-render3d/render3d.mjs && ln -s /opt/tara-render3d/render3d.mjs /usr/local/bin/tara-render3d`)
   .setUser("user");
-for (const size of SIZES) {
-  const built = await Template.build(template, size.name, { cpuCount: size.cpuCount, memoryMB: size.memoryMB, onBuildLogs: defaultBuildLogger() });
+// Name sizes to build only those: `... scripts/e2b-templates.ts tara-medium`.
+const only = process.argv.slice(2);
+for (const size of SIZES.filter(({ name }) => !only.length || only.includes(name))) {
+  const built = await Template.build(size.name === "tara-small" ? plain : render, size.name, { cpuCount: size.cpuCount, memoryMB: size.memoryMB, onBuildLogs: defaultBuildLogger() });
   console.log(`${size.env}=${built.name}`);
 }
