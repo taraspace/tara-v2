@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
-import { ConnectButton, ConnectorPage, SearchField, ServiceIcon, Status } from "@/components/panel/connector-page";
+import { ConnectButton, ConnectorPage, GoogleNote, SearchField, ServiceIcon, Status } from "@/components/panel/connector-page";
 import { AddServer, ServerCards, ServerPage } from "@/components/panel/connector-servers";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -144,6 +144,7 @@ export function ConnectorsApp({ bar }: { bar: HTMLElement | null }) {
         {groups.length ? null : <p className="text-sm text-muted-foreground">No service matches.</p>}
         {groups.map(([title, items]) => <section key={title} aria-label={title} className="space-y-2">
           <h3 className="text-sm font-medium">{title}</h3>
+          {title === "Google" ? <GoogleNote /> : null}
           <Cards items={items} busy={busy} onOpen={setOpenId} onSignIn={connect} />
         </section>)}
         {own ? <section aria-label="Your own" className="space-y-2">

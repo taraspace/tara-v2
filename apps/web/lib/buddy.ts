@@ -5,7 +5,7 @@ import type { Appearance } from "@/lib/appearance";
 import { BUDDIES, type BuddyKind } from "@/lib/one-look";
 
 /** What it can bring, by source (`SOURCES` in `crates/buddy`), as Settings lists them. */
-export const BUDDY_SOURCES = [{ id: "messages", label: "Messages from people" }, { id: "chat", label: "Questions from Tara and your Fellows" }, { id: "fellows", label: "What your Fellows finished, or could not" }] as const;
+export const BUDDY_SOURCES = [{ id: "messages", label: "Messages from people" }, { id: "chat", label: "Questions from Tara and your Fellows, and what ended in the background" }, { id: "fellows", label: "What your Fellows finished, or could not" }] as const;
 
 /** As many as `STARS_IN_A_DRAWING` in the core. */
 export const STARS = 7;

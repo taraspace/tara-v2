@@ -14,7 +14,7 @@ way by GitHub Actions (`docs/deployment-notes.md`); this page is the machine's s
 | `switch.sh` | Starts the colour that is not live, runs migrations, waits until web, API and core are healthy, points Caddy at it (a reload, which drops no connection), waits 20 seconds for requests on the old colour to finish, and stops the old colour. Nothing serves the new code before it is healthy; a colour that never becomes healthy is stopped and traffic stays where it was. |
 | `backup.sh` | Dumps Postgres, checks the dump, keeps the last 7 on the machine and copies each to R2. |
 
-Measured on the beta: 499 requests during a switch, 499 answered 200.
+Measured before the move to production: 499 requests during a switch, 499 answered 200.
 
 Because the old code keeps running while the new migrations apply, **every migration must work with the code
 before it** (add a column, never rename or drop it in the same release; AGENTS.md, Database).

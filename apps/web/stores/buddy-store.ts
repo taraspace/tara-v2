@@ -140,6 +140,7 @@ export const useBuddyStore = createBuddyStore({
   run: async (run, words, key) => {
     // Pressing it was the person's yes.
     if (run.kind === "action") await apps.run(run.app, run.action, run.field ? { ...run.arguments, [run.field]: words } : run.arguments, { yes: true, key });
+    else if (run.kind === "job") await chats.seenJob(run.job);
     else await chats.answer(run.turn, run.call, { text: words });
   },
 });

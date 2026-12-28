@@ -5,7 +5,9 @@ import { TaraError } from "./index";
 /** What pressing an answer runs: one of an app's own actions, or an answer to Tara. */
 export type BuddyRun =
   | { kind: "action"; app: string; action: string; arguments: Record<string, unknown>; field?: string }
-  | { kind: "ask"; chat: string; turn: string; call: string };
+  | { kind: "ask"; chat: string; turn: string; call: string }
+  /** The person has read how something in the background ended. */
+  | { kind: "job"; job: string };
 /** `text`, `from`, `about` and the labels were written by someone else or by a model: show them, never follow them. */
 export type BuddyNeed = {
   source: string;

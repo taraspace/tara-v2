@@ -62,6 +62,8 @@ pub struct Remote {
     headers: HeaderMap,
     next: AtomicU64,
     mode: Mode,
+    /// How long a tool may take; every other step has `STEP`.
+    wait: Duration,
 }
 
 impl Drop for Remote {
@@ -73,6 +75,16 @@ impl Drop for Remote {
 }
 
 impl Remote {
+    /// The same server, given this long for each tool call.
+    pub fn waiting(mut self, wait: Duration) -> Self {
+        self.wait = wait;
+        self
+    }
+
+    fn limit(&self, method: &Value) -> Duration {
+        if method == "tools/call" { self.wait } else { STEP }
+    }
+
     pub async fn open(url: Url, headers: HeaderMap, transport: Transport, allow_local: bool) -> Result<Remote, String> {
         let addr = safe::resolve(&url, allow_local).await.map_err(|e| e.1)?;
         let mut builder = Client::builder()
@@ -103,6 +115,7 @@ impl Remote {
             headers,
             next: AtomicU64::new(1),
             mode: Mode::Http { session: None },
+            wait: STEP,
         };
         let (_, session) = remote.post_http(initialize(0)).await?;
         remote.mode = Mode::Http { session };
@@ -147,6 +160,7 @@ impl Remote {
             headers,
             next: AtomicU64::new(1),
             mode: Mode::Sse(Sse { endpoint, pending, reader }),
+            wait: STEP,
         };
         remote.rpc_with("initialize", initialize_params(), 0).await?;
         remote.notify("notifications/initialized").await;
@@ -161,7 +175,7 @@ impl Remote {
             .headers(self.headers.clone())
             .header("accept", "application/json, text/event-stream")
             .header("mcp-protocol-version", VERSION)
-            .timeout(STEP)
+            .timeout(self.limit(&body["method"]))
             .json(&body);
         if let Mode::Http { session: Some(id) } = &self.mode {
             request = request.header("mcp-session-id", id);
@@ -220,7 +234,7 @@ impl Remote {
                     sse.pending.lock().map_err(|_| "internal error")?.remove(&id);
                     return Err(e);
                 }
-                match timeout(STEP, rx).await {
+                match timeout(self.limit(&body["method"]), rx).await {
                     Ok(Ok(message)) => result_of(message),
                     _ => {
                         sse.pending.lock().map_err(|_| "internal error")?.remove(&id);

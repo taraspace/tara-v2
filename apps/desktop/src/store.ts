@@ -1,4 +1,4 @@
-import { DEFAULT_THREAD_STYLE, isOpen, TaraError, type ChatAsk, type ChatComputer, type ChatDevice, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type ThreadStyle, type User } from "@tara/sdk";
+import { DEFAULT_THREAD_STYLE, isOpen, TaraError, withStep, type ChatAsk, type ChatComputer, type ChatDevice, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type ThreadStyle, type User } from "@tara/sdk";
 import { create } from "zustand";
 
 import { api, chat, errorText, setSession } from "./host";
@@ -199,11 +199,7 @@ export const useStore = create<State>()((set, get) => {
         if (event.type === "text") show({ ...live, text: live.text + event.text });
         else if (event.type === "reasoning") show({ ...live, reasoning: live.reasoning + event.text });
         else if (event.type === "tool") {
-          const state: "running" | "done" | "failed" = event.status === "started" ? "running" : event.status === "failed" ? "failed" : "done";
-          const steps = live.steps.some((step) => step.call === event.call)
-            ? live.steps.map((step) => (step.call === event.call ? { ...step, state } : step))
-            : [...live.steps, { call: event.call, name: event.name, state } as const];
-          show({ ...live, steps });
+          show({ ...live, steps: withStep(live.steps, event) });
         } else if (event.type === "step") show(empty, true);
         else {
           cancel();

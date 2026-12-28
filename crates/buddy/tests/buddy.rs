@@ -500,3 +500,46 @@ async fn a_teams_fellow_is_not_brought() {
     world.sql("UPDATE core.fellow SET member_id = $2 WHERE id = $1", &[bao.fellow, me.id]).await;
     assert_eq!(world.now(&me).await["next"], Value::Null);
 }
+
+#[tokio::test]
+async fn what_ended_in_the_background_is_brought_to_its_person_until_they_read_it() {
+    let Some(world) = world(Open::Everyone).await else { return };
+    let (who, other) = (world.member().await, world.member().await);
+    let (chat, first, reply) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    world
+        .sql("INSERT INTO core.chat (id, account_id, title) VALUES ($1, $2, 'Training')", &[chat, who.id])
+        .await;
+    for turn in [first, reply] {
+        world
+            .sql(
+                "INSERT INTO core.turn (id, chat_id, account_id, model, status, finished_at) VALUES ($1, $2, $3, 'm', 'done', now())",
+                &[turn, chat, who.id],
+            )
+            .await;
+    }
+    world
+        .sql(
+            "INSERT INTO core.message (turn_id, body) VALUES ($1, '{\"role\": \"assistant\", \"content\": \"It is trained.\"}')",
+            &[reply],
+        )
+        .await;
+    world.sql("INSERT INTO core.background_job (account_id, chat_id, turn_id, call_id, tool, status, ended_at, woken, wake_turn) VALUES ($1, $2, $3, 'c', 'run_command', 'done', now(), true, $4)", &[who.id, chat, first, reply]).await;
+    let next = |who: &Who, query: String| {
+        let (app, token) = (world.app.clone(), who.token.clone());
+        async move { request(&app, Some(&token), "GET", &format!("/v1/buddy{query}"), None).await.1["now"]["next"].clone() }
+    };
+    let need = next(&who, String::new()).await;
+    assert_eq!(
+        (need["kind"].as_str(), need["from"].as_str(), need["text"][0].as_str()),
+        (Some("update"), Some("Tara"), Some("It is trained.")),
+        "{need}"
+    );
+    assert_eq!(need["choices"][0]["run"]["kind"], "job");
+    assert!(next(&other, String::new()).await.is_null(), "it is not theirs");
+    assert!(next(&who, format!("?chat={chat}")).await.is_null(), "it is in front of them");
+    assert_eq!(world.post(&who, "done", &need).await, StatusCode::CONFLICT);
+    world.sql("UPDATE core.background_job SET seen_at = now() WHERE chat_id = $1", &[chat]).await;
+    assert!(next(&who, String::new()).await.is_null());
+    assert_eq!(world.post(&other, "done", &need).await, StatusCode::NOT_FOUND);
+    assert_eq!(world.post(&who, "done", &need).await, StatusCode::NO_CONTENT);
+}

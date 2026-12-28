@@ -2,7 +2,7 @@
 
 /** One service in the Connectors app: what it is for, whether it is connected, and everything Tara can do with it. */
 import { useEffect, useState, type ReactNode } from "react";
-import { Bug, Cable, ChevronDown, Cloud, Database, FileText, GitBranch, ListTodo, Search, SquareKanban, Triangle, type LucideIcon } from "lucide-react";
+import { Bug, Cable, CalendarDays, ChevronDown, CircleCheck, Cloud, Contact, Database, FilePenLine, FileText, GitBranch, ListTodo, NotebookPen, Presentation, Search, SquareKanban, Table, Triangle, type LucideIcon } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
@@ -12,8 +12,11 @@ import { inShort, send, splitTools, toolName, type Connector, type ConnectorTool
 import { isWide, usePanelStore } from "@/stores/panel-store";
 
 const ICONS: Record<string, LucideIcon> = {
-  github: GitBranch, vercel: Triangle, notion: FileText, linear: ListTodo, atlassian: SquareKanban, sentry: Bug, neon: Database, cloudflare: Cloud,
+  github: GitBranch, vercel: Triangle, notion: FileText, linear: ListTodo, atlassian: SquareKanban, sentry: Bug, neon: Database, cloudflare: Cloud, colab: NotebookPen,
+  "google-docs": FilePenLine, "google-sheets": Table, "google-slides": Presentation, "google-calendar": CalendarDays, "google-tasks": CircleCheck, "google-contacts": Contact,
 };
+
+const isGoogle = (id: string) => id === "colab" || id.startsWith("google-");
 
 export function ServiceIcon({ id, large }: { id: string; large?: boolean }) {
   const Icon = ICONS[id] ?? Cable;
@@ -67,6 +70,7 @@ export function ConnectorPage({ connector, busy, onSignIn, onDisconnect, onEnded
       </div>
     </header>
     <p className="text-sm">{connector.description}. {ready ? "Tara can look things up in it, and change things there with your permission." : "You sign in on their own page; Tara never sees your password."}</p>
+    {isGoogle(connector.id) ? <GoogleNote /> : null}
 
     {connector.examples.length ? <section aria-label="Try asking" className="space-y-2">
       <h4 className="text-sm font-medium">Try asking</h4>
@@ -99,6 +103,14 @@ export function ConnectorPage({ connector, busy, onSignIn, onDisconnect, onEnded
       </DialogContent>
     </Dialog>
   </div>;
+}
+
+/** Google asks that this is said in the app itself, not only on the privacy page. */
+export function GoogleNote() {
+  return <p className="text-sm text-muted-foreground">
+    Tara uses what is in a Google app only to answer you, and asks before changing anything. What it looks up goes to the AI model that writes the reply and stays in your chat. It is never sold, used for ads, or used to train general AI models.{" "}
+    <a href="/privacy#google" target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">How we handle Google data</a>
+  </p>;
 }
 
 /** Everything a service or a person's own server lets Tara do, asked of it each time. `asksAlways` is for an own server

@@ -2,7 +2,7 @@
 //! from the saved messages, so a turn picked up after a crash carries on from its last finished step.
 use std::{
     collections::{BTreeMap, HashSet},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -19,11 +19,11 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::{
-    Chat, FELLOWS_AREA, ToolSpec, context,
+    Chat, FELLOWS_AREA, ToolSpec, background, context,
     device::is_device,
     live::Publisher,
     profile::{self, Profile},
-    selfview,
+    progress, selfview,
     store::{self, Asked, Call, Claimed, INTERRUPTED, MAX_AGENTS, MAX_ASKS, NewAsk},
     tool_catalog,
 };
@@ -36,13 +36,10 @@ const NOT_IN_TEAM: &str = "You are not in this team any more, or it was closed."
 const EXPIRED: &str = "The person did not answer in time. Nothing was done.";
 const SUPERSEDED: &str = "The person sent a new message instead of answering. Nothing was done.";
 const CANNOT_ASK: &str = "This needs the person's approval, which cannot be asked for here. It was not done.";
-/// Steps one reply (or one subagent) may take. Auto context keeps each step's input inside its budget, so the
-/// limit is about runaway loops and credit, not about the model's window.
-const MAX_STEPS: usize = 100;
 /// The answer asked for when summarising earlier work.
 const DIGEST_TOKENS: u64 = 4_096;
 /// Room for a whole file in one tool call: a reply cut off inside a call loses it.
-const MAX_RESULT_CHARS: usize = 100_000;
+pub(crate) const MAX_RESULT_CHARS: usize = 100_000;
 const MAX_ANSWER_BYTES: usize = 2 * 1024 * 1024;
 /// A model that stays busy this long after the message was sent is given up on.
 const MAX_BUSY_AGE: f64 = 30.0 * 60.0;
@@ -53,6 +50,9 @@ pub async fn work(chat: Chat) {
     let hand_back = watch::Sender::new(false);
     let mut stopping = chat.stopping.subscribe();
     let mut running = JoinSet::new();
+    // Ends with this function.
+    let mut beside = JoinSet::new();
+    beside.spawn(background::watch(chat.clone()));
     while !*stopping.borrow_and_update() {
         while running.try_join_next().is_some() {}
         let claimed = match slots.clone().try_acquire_owned() {
@@ -80,7 +80,14 @@ pub async fn work(chat: Chat) {
             },
         }
     }
-    let drained = tokio::time::timeout(chat.limits.drain, async { while running.join_next().await.is_some() {} }).await;
+    let drained = tokio::time::timeout(chat.limits.drain, async {
+        while running.join_next().await.is_some() {}
+        // A job that cannot be carried on elsewhere gets the same moment to end.
+        while chat.jobs.load(Ordering::SeqCst) > 0 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await;
     if drained.is_err() {
         tracing::info!(turns = running.len(), "handing unfinished turns back");
         hand_back.send_replace(true);
@@ -289,6 +296,15 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
         run.profile.mark("messages", json!({"n": messages.len()}));
         let calls = store::unanswered(&messages);
         if !calls.is_empty() {
+            // Stuck and told to answer: nothing more is run for this reply.
+            if progress::finishing(&messages) {
+                for call in &calls {
+                    if !answer(chat, claimed, run, call, false, progress::REFUSED).await? {
+                        return Ok(Outcome::Lost);
+                    }
+                }
+                continue;
+            }
             if let Some(outcome) = run_tools(chat, claimed, place.as_ref(), run, calls, &messages).await? {
                 return Ok(outcome);
             }
@@ -318,8 +334,22 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
                 return Ok(Outcome::Stopped);
             }
         }
-        if messages.iter().filter(|m| m["role"] == "assistant").count() >= MAX_STEPS {
-            return Ok(Outcome::Failed("The reply took too many steps.".into()));
+        // No step limit: a reply that goes round in circles is told so, and in the end made to answer with what it has.
+        if progress::deaf(&messages) {
+            run.out.say(&json!({"type": "step"}));
+            run.out.say(&json!({"type": "text", "text": progress::GAVE_UP}));
+            if !claimed.save(&chat.db, &json!({"role": "assistant", "content": progress::GAVE_UP})).await? {
+                return Ok(Outcome::Lost);
+            }
+            run.out.say(&json!({"type": "saved"}));
+            continue;
+        }
+        if let Some((marker, note)) = progress::note(&messages) {
+            tracing::info!(turn = %claimed.turn, account = %claimed.account, warning = %note["tara_warning"], steps = messages.iter().filter(|m| m["role"] == "assistant").count(), "reply told to look at its progress");
+            if !claimed.save_once(&chat.db, &marker, &note).await? {
+                return Ok(Outcome::Lost);
+            }
+            continue;
         }
         if let Some(place) = &place
             && !place.controls.allows_model(&claimed.model)
@@ -715,6 +745,15 @@ fn function(tool: &ToolSpec) -> Value {
     json!({"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema}})
 }
 
+/// `function`, with the choice to run it in the background where that can be done.
+fn personal(chat: &Chat, claimed: &Claimed, tool: &ToolSpec) -> Value {
+    let mut shown = function(tool);
+    if background::may(claimed) && chat.tools.slow(&tool.name) {
+        background::offer(&mut shown["function"]["parameters"]);
+    }
+    shown
+}
+
 /// The tools that make a reply work, added after the app catalog: ask, helpers, the person's computer and her own
 /// context. They are never the ones left out by the provider's tool cap.
 fn ask_tool() -> Value {
@@ -862,7 +901,7 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
         let mut allowed = HashSet::new();
         for name in &pinned {
             if let Some(spec) = catalog.iter().find(|tool| tool.name == *name) {
-                tools.push(function(spec));
+                tools.push(personal(chat, claimed, spec));
                 allowed.insert(name.clone());
             }
         }
@@ -872,7 +911,7 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
         let mut loaded_tools = Vec::new();
         for name in &loaded {
             if let Some(spec) = catalog.iter().find(|tool| tool.name == *name) {
-                loaded_tools.push((name.clone(), function(spec)));
+                loaded_tools.push((name.clone(), personal(chat, claimed, spec)));
             }
         }
         // Loaded tools go at the end, never displacing the fixed tools or the pinned prefix.
@@ -890,7 +929,7 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
     let mut tools: Vec<Value> = catalog
         .iter()
         .filter(|tool| tool.name != SPAWN && tool.name != ASK && (offered || !tool.ask_first))
-        .map(function)
+        .map(|tool| personal(chat, claimed, tool))
         .collect();
     let apps = tools.len();
     add_worker_tools(&mut tools, claimed);
@@ -1529,6 +1568,12 @@ async fn run_meta(chat: &Chat, claimed: &Claimed, name: &str, arguments: &Value,
 
 const NOT_LOADED: &str = "That tool is not loaded for this chat. Call load_tools with its exact name, or its kit, and call it on the next step.";
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
+}
+
 /// False when the turn is no longer this worker's.
 async fn run_tool(
     chat: &Chat,
@@ -1555,6 +1600,12 @@ async fn run_tool(
     };
     let spec = listed.into_iter().find(|tool| tool.name == call.name);
     let started = Instant::now();
+    // A worker that took over finds the call already gone to the background.
+    let mut job = if first {
+        None
+    } else {
+        background::already(&chat.db, claimed.turn, &call.id).await?
+    };
     let mut show = None;
     let mut attached: Option<(String, String)> = None;
     let meta = place.is_none() && tool_catalog::is_meta(&call.name) && scope != ToolScope::FellowChannel;
@@ -1565,7 +1616,7 @@ async fn run_tool(
             let arguments = arguments.unwrap_or_else(|_| json!({}));
             let (given, cut) = store::preview(&call.arguments);
             run.out
-                .say(&json!({"type": "tool", "name": call.name, "call": call.id, "status": "started", "arguments": given, "cut": cut}));
+                .say(&json!({"type": "tool", "name": call.name, "call": call.id, "status": "started", "arguments": given, "cut": cut, "at": now_ms()}));
             run.profile.mark("tool", json!({"name": call.name}));
             let outcome = if meta {
                 run_meta(chat, claimed, &call.name, &arguments, &call.id).await
@@ -1577,6 +1628,7 @@ async fn run_tool(
                 Err(why) => (false, why),
             }
         }
+        _ if job.is_some() => (true, job.map(background::moved_note).unwrap_or_default().to_string()),
         (None, _) => (false, "There is no such tool.".to_owned()),
         (Some(_), _) if allowed.is_some_and(|allowed| !allowed.contains(&call.name)) => (
             false,
@@ -1591,11 +1643,20 @@ async fn run_tool(
         (_, Ok(arguments)) => {
             let (given, cut) = store::preview(&call.arguments);
             run.out
-                .say(&json!({"type": "tool", "name": call.name, "call": call.id, "status": "started", "arguments": given, "cut": cut}));
+                .say(&json!({"type": "tool", "name": call.name, "call": call.id, "status": "started", "arguments": given, "cut": cut, "at": now_ms()}));
             run.profile.mark("tool", json!({"name": call.name}));
             let once = format!("{}:{}", claimed.turn, call.id);
             let done = match &now {
                 Some(now) => chat.tools.call_in(now, claimed.chat, &call.name, arguments.clone(), &once).await,
+                None if background::may(claimed) && scope != ToolScope::FellowChannel => {
+                    match background::run(chat, claimed, call, arguments.clone(), once).await {
+                        background::Ended::Now(answer) => answer,
+                        background::Ended::Later(id) => {
+                            job = Some(id);
+                            Ok(background::moved_note(id))
+                        }
+                    }
+                }
                 None => chat.tools.call(claimed.account, &call.name, arguments.clone(), &once).await,
             };
             match done {
@@ -1604,6 +1665,8 @@ async fn run_tool(
                         tara_teams::ping(&chat.db, &chat.realtime, now.team, what).await;
                     }
                     show = match &now {
+                        // Nothing to open yet.
+                        _ if job.is_some() => None,
                         Some(now) => chat.tools.show_in(now, &call.name, &arguments, &result),
                         None => chat.tools.show(&call.name, &arguments, &result),
                     };
@@ -1645,12 +1708,18 @@ async fn run_tool(
     if let Some(show) = show {
         event["show"] = show;
     }
+    if let Some(job) = job {
+        event["job"] = json!(job);
+    }
     run.out.say(&event);
     Ok(saved)
 }
 
-/// Whether this reply has called a tool that reads the person's teams.
-fn read_team(messages: &[Value]) -> bool {
+/// Whether this reply has called a tool that reads the person's teams, or carries on from one that had.
+pub(crate) fn read_team(messages: &[Value]) -> bool {
+    if messages.iter().any(|message| message["tara_job"]["team"] == true) {
+        return true;
+    }
     messages
         .iter()
         .filter_map(|message| message["tool_calls"].as_array())

@@ -1,6 +1,6 @@
 # Deploying TaraSpace: a proposal
 
-Status: proposal, 2026-12-06. Nothing here is built yet. It covers the core, the API, the web, HQ, and everything
+Status: a proposal from 2026-12-06 for growing. What runs in production today is in `docs/deployment-notes.md`. It covers the core, the API, the web, HQ, and everything
 they lean on, from one machine to a billion members, on AWS (we have AWS credits). Numbers marked *assumed* are
 planning guesses, not measurements; the only measured figures are in `docs/benchmarks/2026-12-06-core-capacity.md`.
 
@@ -115,9 +115,8 @@ from it.
 - Backups: Neon's restore window, plus a nightly `pg_dump` to S3 that we restore into a scratch database once a
   month to prove it works.
 - Cost: roughly $60 to $100 a month before models and outside services.
-- What breaks it: the one machine. A reboot is a short outage. Acceptable for a beta, not after,
-  and taraspace.space is past that: real members are on it since 2026-12-12, on one machine (what runs now is in
-  `docs/deployment-notes.md`, not this proposal).
+- What breaks it: the one machine. A reboot is a short outage. taraspace.space has had real
+  members since 2026-12-12 and still runs on one machine (`docs/deployment-notes.md`), so this is the next thing to fix.
 
 ### Stage 1: 1,000 to 10,000 members. No single machine.
 

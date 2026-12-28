@@ -23,7 +23,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{Chat, live, profile, store, style};
+use crate::{Chat, background, live, profile, store, style};
 
 /// A watcher reconnects after this, which also checks their session again.
 const STREAM_FOR: Duration = Duration::from_secs(600);
@@ -49,6 +49,10 @@ pub fn router(chat: Chat) -> Router {
         .route("/v1/turns/{id}/profile", post(save_profile))
         .route("/v1/turns/{id}/pin", post(pin))
         .route("/v1/turns/{id}/calls/{call}", get(call).post(reply))
+        .route("/v1/turns/{id}/calls/{call}/background", post(to_background))
+        .route("/v1/background-jobs", get(jobs))
+        .route("/v1/background-jobs/{id}/stop", post(stop_job))
+        .route("/v1/background-jobs/{id}/seen", post(seen_job))
         // Chat messages may carry images as data URIs, like the gateway itself accepts.
         .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
         .with_state(chat)
@@ -344,6 +348,36 @@ async fn stop(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
 async fn call(State(chat): State<Chat>, headers: HeaderMap, Path((turn, call)): Path<(Uuid, String)>) -> Result<Json<Value>> {
     let user = turn_caller(&chat, &headers, turn).await?;
     Ok(Json(store::call(&chat.db, user.id, turn, &call).await?))
+}
+
+/// Lets a call that is running go on in the background, for whoever asked for the reply, in their own chat.
+async fn to_background(State(chat): State<Chat>, headers: HeaderMap, Path((turn, call)): Path<(Uuid, String)>) -> Result<StatusCode> {
+    let user = turn_caller(&chat, &headers, turn).await?;
+    background::ask(&chat.db, user.id, turn, &call).await?;
+    tracing::info!(turn = %turn, account = %user.id, "background asked");
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// The caller's own jobs, and nobody else's.
+async fn jobs(State(chat): State<Chat>, headers: HeaderMap) -> Result<Json<Value>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(json!({"jobs": background::list(&chat.db, user.id, None).await?})))
+}
+
+/// Stops one of the caller's own jobs.
+async fn stop_job(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let user = chat.auth.control_caller(&headers).await?;
+    background::stop(&chat.db, user.id, id).await?;
+    tracing::info!(job = %id, account = %user.id, "job stop asked");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The caller has read how one of their own jobs ended, so their buddy does not bring it.
+async fn seen_job(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let user = chat.auth.control_caller(&headers).await?;
+    background::seen(&chat.db, user.id, id).await?;
+    chat.realtime.ping([user.id], json!({"kind": "job"}));
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A subagent's own work so far, for whoever may open its chat. What it is doing now comes from its `events`.

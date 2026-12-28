@@ -11,14 +11,14 @@ The full list of what must be carried over, and the one-credit design: [features
 ## Shape
 
 ```
-apps/web          Next.js (screens only)                     skeleton done
-apps/cli          Bun CLI, TUI inside                        sign-in and booking
-apps/desktop      Tauri                                      sign-in and booking
+apps/web          Next.js (screens only)                     live
+apps/cli          Bun CLI, TUI inside                        chat, apps, files
+apps/desktop      Tauri                                      chat, Lab
 apps/mobile       Expo (Android, iOS)                        later
-services/api      TypeScript: sign-in and product features   accounts and booking
-services/core     Rust (Axum): money, keys, gateway, tools   skeleton done
+services/api      TypeScript: sign-in and booking            live
+services/core     Rust (Axum): every product area            live
 services/agent    Tara on eve, run as its own service        later
-packages/sdk      TypeScript client used by every app        skeleton done
+packages/sdk      TypeScript client used by every app        live
 ```
 
 Rule: **apps show things, the core decides things.** Accounts, money, tools and servers live behind the core's API.
@@ -27,9 +27,8 @@ New work is Bun + TypeScript unless it touches money, machines or secrets.
 ## Carried over from v1
 
 Design tokens, shadcn components, brand, chat message elements, the landing page, privacy and usage policy.
-Still to do: links on the landing page (`/chat`, `/spaces`, `/reviews`, Shop and others) answer 404 until those
-features exist; its text describes v1 features; the two policies describe v1 data handling and need review
-before launch; no contact page (it needs a backend); the sidebar shell waits for chat and accounts.
+All of it is live. The two policies were rewritten for what v2 does on 2026-12-28 (credit, connected services, AI
+providers).
 
 ## Connecting your other projects
 

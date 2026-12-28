@@ -29,6 +29,26 @@ export type ChatToolCall = {
   finished_at?: string | null;
   cut?: boolean;
 };
+/** A tool call that goes on in the background. When it ends, Tara reads the result in a reply of its own (`reply`). */
+export type ChatJob = {
+  id: string;
+  chat: string;
+  title: string;
+  turn: string;
+  call: string;
+  tool: string;
+  /** Only its start when long, so it may not parse. */
+  arguments: string;
+  status: "running" | "done" | "failed" | "stopped" | "interrupted";
+  stopping: boolean;
+  /** Tara has not been given the result yet, so a reply is still coming. */
+  pending: boolean;
+  reply: string | null;
+  seen: boolean;
+  result: string | null;
+  started_at: string;
+  ended_at: string | null;
+};
 export type ChatUsage = {
   prompt_tokens?: number;
   completion_tokens?: number;
@@ -52,6 +72,8 @@ export type ChatMessage = {
   opens?: ActionShow[];
   /** Set on an assistant message the core posted in a Fellow channel after a task run finished. */
   fellowUpdate?: FellowTaskUpdate;
+  /** The background jobs whose end this reply is about: nobody wrote the message it answers. */
+  after?: Pick<ChatJob, "id" | "tool" | "status">[];
   /** ISO time it was saved. */
   at: string;
   // The rest is on replies only, and absent where the model or an older reply did not give it.
@@ -111,7 +133,7 @@ export type ChatTurn = {
   finished_at: string | null;
 };
 /** `team`: the team the session is in; null is a personal one. */
-export type ChatView = { id: string; title: string; messages: ChatMessage[]; turns: ChatTurn[]; team?: TeamRef | null };
+export type ChatView = { id: string; title: string; messages: ChatMessage[]; turns: ChatTurn[]; team?: TeamRef | null; /** What runs in the background, and what ended there within a day. The newest first. */ jobs?: ChatJob[] };
 /** A message the Fellow clock sent, not a person. */
 export type ScheduledRun = { fellow: string; run: number; task: string };
 const SCHEDULED_RUN = /^\[Scheduled run of your fellow "(.*?)", started by the clock, not by a person\. Anything you post is from an AI\. Nobody can answer questions in this run\. Task run number (\d+)\.\]\r?\n\r?\n([\s\S]*)$/;
@@ -138,7 +160,11 @@ export type ChatEvent =
       result?: string;
       cut?: boolean;
       ms?: number;
+      /** When it started, in milliseconds since 1970. */
+      at?: number;
       show?: ActionShow;
+      /** It is not over: it goes on as this background job. */
+      job?: string;
     }
   /** Subagents were started. */
   | { type: "agents" }
@@ -223,6 +249,14 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
       (await (await request(`/v1/turns/${encodeURIComponent(turn)}/calls/${encodeURIComponent(call)}`)).json()) as ChatToolCall & {
         arguments: string | null;
       },
+    /** Lets a running call go on in the background: the reply carries on without it. 409 when it is over or cannot. */
+    background: async (turn: string, call: string) =>
+      void (await request(`/v1/turns/${encodeURIComponent(turn)}/calls/${encodeURIComponent(call)}/background`, "POST")),
+    /** This person's background jobs in every chat. */
+    jobs: async (signal?: AbortSignal) => ((await (await request("/v1/background-jobs", "GET", undefined, signal)).json()) as { jobs: ChatJob[] }).jobs,
+    stopJob: async (id: string) => void (await request(`/v1/background-jobs/${encodeURIComponent(id)}/stop`, "POST")),
+    /** The person has read how it ended, so their buddy does not bring it. */
+    seenJob: async (id: string) => void (await request(`/v1/background-jobs/${encodeURIComponent(id)}/seen`, "POST")),
     /** A subagent's saved work. What it is doing now comes from `events` with its id. */
     agent: async (id: string, signal?: AbortSignal) => (await (await request(`/v1/turns/${encodeURIComponent(id)}/agent`, "GET", undefined, signal)).json()) as ChatAgentView,
     /** A reply as it is made, from its start. It can end without an `end` event; read the chat and watch again. */

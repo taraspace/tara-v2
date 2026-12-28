@@ -23,7 +23,7 @@ use uuid::Uuid;
 pub use e2b::Output;
 pub use jobs::Job;
 pub use routes::router;
-pub use tools::{Spec, quote, worked};
+pub use tools::{Spec, job_of, quote, worked};
 
 /// The smallest machine, E2B's own `base` template.
 pub const CPU_COUNT: i64 = 2;
