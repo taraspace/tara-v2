@@ -125,6 +125,10 @@ struct World {
 }
 
 async fn world(secret_only: bool) -> Option<World> {
+    named("stand-in", secret_only).await
+}
+
+async fn named(name: &str, secret_only: bool) -> Option<World> {
     let db = tara_db::testing::pool().await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -142,7 +146,7 @@ async fn world(secret_only: bool) -> Option<World> {
     tokio::spawn(async move { axum::serve(listener, outside).await.unwrap() });
 
     // Its own name, since the database is shared with the other tests.
-    let id: &'static str = format!("stand-in-{}", Uuid::new_v4().simple()).leak();
+    let id: &'static str = format!("{name}-{}", Uuid::new_v4().simple()).leak();
     let catalog: &'static [Connector] = vec![Connector {
         id,
         kind: Kind::Mcp,
@@ -301,6 +305,32 @@ async fn only_the_browser_that_started_may_finish() {
     assert_eq!(body["tools"][1]["readOnly"], false);
     let theirs = format!("Bearer {}", person(&w.db).await.1);
     assert_eq!(w.send("GET", &tools, &[("authorization", &theirs)]).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn googles_apps_are_for_staff_until_google_approves() {
+    let Some(w) = named("google-test", false).await else { return };
+    let bearer = format!("Bearer {}", w.bearer);
+    let connect = format!("/v1/connectors/{}/connect", w.id);
+    let headers = [("authorization", bearer.as_str())];
+    // Anyone else neither sees it nor gets in, by its address or through Tara.
+    assert_eq!(w.connectors.list(w.user).await.unwrap(), Vec::<Value>::new());
+    assert_eq!(w.send("POST", &connect, &headers).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        w.send("GET", &format!("/v1/connectors/{}/tools", w.id), &headers).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(w.look().await.unwrap_err(), "There is no such connector");
+
+    sqlx::query("INSERT INTO core.staff (email, user_id) VALUES ($1, $2)")
+        .bind(format!("{}@test.local", w.user))
+        .bind(w.user)
+        .execute(&w.db)
+        .await
+        .unwrap();
+    assert_eq!(w.connectors.list(w.user).await.unwrap().len(), 1);
+    w.sign_in().await;
+    w.look().await.unwrap();
 }
 
 #[tokio::test]

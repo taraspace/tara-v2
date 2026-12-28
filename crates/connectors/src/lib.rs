@@ -303,6 +303,8 @@ pub struct Connectors {
     /// Development and tests only: services on this machine may be called.
     allow_local: bool,
     catalog: &'static [Connector],
+    /// Google approved our Workspace apps (`GOOGLE_CONNECTORS=on`), so everyone sees them.
+    google_open: bool,
 }
 
 /// A member's saved sign-in, opened.
@@ -354,6 +356,7 @@ impl Connectors {
             web,
             allow_local,
             catalog: CATALOG,
+            google_open: var("GOOGLE_CONNECTORS").is_some_and(|v| v.trim() == "on"),
         }
     }
 
@@ -368,6 +371,28 @@ impl Connectors {
             .iter()
             .find(|c| c.id == id)
             .ok_or_else(|| Error(StatusCode::NOT_FOUND, "There is no such connector".into()))
+    }
+
+    /// Whether this person may use it. Google lets at most 100 people, ever, connect an app it has not approved, and asks
+    /// that others are not shown it: until then its Workspace apps are for active staff, who also film the review's
+    /// video. `GOOGLE_CONNECTORS=on` opens them to everyone. Colab needs no approval.
+    async fn staff_only(&self, account: Uuid) -> Result<bool> {
+        if self.google_open {
+            return Ok(false);
+        }
+        let staff: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM core.staff WHERE user_id = $1 AND active)")
+            .bind(account)
+            .fetch_one(&self.db)
+            .await?;
+        Ok(!staff)
+    }
+
+    async fn find_for(&self, account: Uuid, id: &str) -> Result<&'static Connector> {
+        let c = self.find(id)?;
+        if waits_for_google(c) && self.staff_only(account).await? {
+            return Err(Error(StatusCode::NOT_FOUND, "There is no such connector".into()));
+        }
+        Ok(c)
     }
 
     fn client_id_url(&self) -> String {
@@ -431,9 +456,11 @@ impl Connectors {
             .bind(account)
             .fetch_all(&self.db)
             .await?;
+        let hidden = self.staff_only(account).await?;
         Ok(self
             .catalog
             .iter()
+            .filter(|c| !(hidden && waits_for_google(c)))
             .map(|c| {
                 let row = rows.iter().find(|r| r.get::<String, _>("connector") == c.id);
                 json!({
@@ -495,7 +522,7 @@ impl Connectors {
 
     /// Where to send the browser. `return_to` is a path in the web app; `browser` is the hash from `oauth::remember`.
     pub async fn start(&self, account: Uuid, connector: &str, return_to: &str, browser: &str) -> Result<String> {
-        let c = self.find(connector)?;
+        let c = self.find_for(account, connector).await?;
         self.key.as_ref().ok_or_else(off)?;
         let return_to = if return_to.starts_with('/') && !return_to.starts_with("//") {
             return_to
@@ -1121,7 +1148,7 @@ impl Connectors {
 
     /// What a connected service lets Tara do, for its page in the Connectors app. The names and words are the service's.
     pub async fn tools(&self, account: Uuid, connector: &str) -> Result<Value> {
-        let c = self.find(connector)?;
+        let c = self.find_for(account, connector).await?;
         self.key.as_ref().ok_or_else(off)?;
         let (_, tools, _) = self.session(account, c).await?;
         let tools: Vec<Value> = tools
@@ -1139,7 +1166,7 @@ impl Connectors {
         if name == "list_connectors" {
             return Ok(json!({"connectors": self.list(account).await?}));
         }
-        let c = self.find(args["connector"].as_str().unwrap_or_default())?;
+        let c = self.find_for(account, args["connector"].as_str().unwrap_or_default()).await?;
         let (session, tools, token) = self.session(account, c).await?;
         match name {
             "connector_tools" => {
@@ -1192,6 +1219,10 @@ impl Connectors {
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such tool".into())),
         }
     }
+}
+
+fn waits_for_google(c: &Connector) -> bool {
+    c.id.starts_with("google-")
 }
 
 /// Tools as Tara is told of them, a long list in short.

@@ -22,6 +22,8 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   counted over the project's life.
 - What we tell Google, the reasons for each scope and the video script: `docs/google-verification.md`. The notice in the
   app is `GoogleNote`; the privacy page has the same promises (`/privacy#google`).
+- **Only active staff see Google's Workspace apps until Google approves them** (`find_for`, `list`): Google asks for this of
+  a public app. Then set the variable `GOOGLE_CONNECTORS=on` in the GitHub environment and deploy. Colab is open to all.
 - **Long tool lists** (over `LONG_LIST` characters) reach Tara as names and short descriptions; she asks again with a
   tool's exact name for its inputs.
 - **Tara as a client:** our client metadata document (`/v1/connectors/client.json`) where the service reads one and the
