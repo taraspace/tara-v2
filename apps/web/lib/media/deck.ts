@@ -25,15 +25,18 @@ let context: AudioContext | null = null;
 let analyser: AnalyserNode | null = null;
 let other: HTMLMediaElement | null = null;
 
-const urlOf = async (track: Track) => (await spacesClient.about(track.space, track.id)).url;
+const urlOf = async (track: Track, direct = true) => {
+  const file = await spacesClient.about(track.space, track.id);
+  return (direct && file.direct) || file.url;
+};
 
 /** An iPhone stops sound that goes through Web Audio when its screen locks, so there the picture stays still. */
 const mayListen = () => !/iP(hone|ad|od)/.test(navigator.userAgent) && !(navigator.userAgent.includes("Mac") && navigator.maxTouchPoints > 1);
 
-/** What the visualizer reads. Sound from another address would come out silent, so only our own goes through. */
+/** What the visualizer reads. The player asks for every sound with `crossOrigin`, so one straight from storage is heard too. */
 export const listening = () => analyser;
-function listen(audio: HTMLAudioElement, url: string) {
-  if (!context && mayListen() && new URL(url, location.href).origin === location.origin) {
+function listen(audio: HTMLAudioElement) {
+  if (!context && mayListen()) {
     try {
       context = new AudioContext();
       const from = context.createMediaElementSource(audio);
@@ -51,6 +54,8 @@ function player(): HTMLAudioElement {
   if (audio) return audio;
   const made = new Audio();
   made.preload = "auto";
+  // Sound from another address that was not asked for this way would come out of Web Audio silent.
+  made.crossOrigin = "anonymous";
   made.addEventListener("play", () => {
     other?.pause();
     if (context && context.state !== "running") void context.resume().catch(() => undefined);
@@ -82,8 +87,8 @@ export async function play(track: Track, list: Track[] = useDeck.getState().list
   try {
     const address = url ?? await urlOf(track);
     if (mine !== turn) return;
-    listen(audio, address);
-    stop = keepPlaying(audio, address, () => urlOf(track), (problem) => { if (mine === turn) useDeck.setState({ problem }); });
+    listen(audio);
+    stop = keepPlaying(audio, address, (direct) => urlOf(track, direct), (problem) => { if (mine === turn) useDeck.setState({ problem }); });
     // A new file starts at normal speed otherwise.
     audio.defaultPlaybackRate = playbackRate;
     if ("mediaSession" in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: track.name.replace(/\.[^.]+$/, ""), artist: "Tara" });

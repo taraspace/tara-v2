@@ -274,7 +274,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
               <button type="button" onClick={() => tap(file)} aria-label={file.name} aria-pressed={picking ? picking.has(file.id) : undefined} disabled={!!picking && (!!busy || !mayDelete(file))} className="relative block aspect-square w-full overflow-hidden rounded-lg border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent">
                 {/* A short-lived address on the core, which `next/image` would only copy and outlive. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={file.url} alt="" loading="lazy" className={`size-full object-cover ${noteFor(file) ? "opacity-50" : ""}`} />
+                <img src={`${file.url}&small=1`} alt="" loading="lazy" decoding="async" className={`size-full object-cover ${noteFor(file) ? "opacity-50" : ""}`} />
                 {noteFor(file) ? <span className="absolute inset-x-0 bottom-0 truncate bg-background/85 px-1 py-0.5 text-xs">{noteFor(file)}</span> : null}
                 {picking && mayDelete(file) ? <Tick on={picking.has(file.id)} className="absolute top-1.5 right-1.5" /> : null}
               </button>
@@ -352,14 +352,19 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   const owner = space.role === "owner";
   const slug = space.slug;
 
+  // The list's own address, so opening waits for nothing. If it has ended, the players and the picture ask for another.
+  const listed = useRef(file);
+  useEffect(() => { listed.current = file; });
   useEffect(() => {
     let stale = false;
     let url = "";
     const open = async () => {
+      const known = listed.current;
+      if (known?.id === looking.id && (isMedia(known.type) || known.type.startsWith("image/"))) return { url: known.direct ?? known.url, type: known.type, text: "" };
       // Sound and video are not fetched here: the player does that, part by part.
       if (looking.type && !isMedia(looking.type)) return read(looking.id);
       const about = await spacesClient.about(slug, looking.id);
-      return isMedia(about.type) ? { url: about.url, type: about.type, text: "" } : read(looking.id);
+      return isMedia(about.type) ? { url: about.direct ?? about.url, type: about.type, text: "" } : read(looking.id);
     };
     open().then(
       (buffer) => {
@@ -393,12 +398,15 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     if (useDeck.getState().track?.id === looking.id) closeDeck();
     onGone();
   });
-  const fresh = async () => (await spacesClient.about(slug, looking.id)).url;
+  const fresh = async (direct = false) => {
+    const about = await spacesClient.about(slug, looking.id);
+    return (direct && about.direct) || about.url;
+  };
   const download = async () => {
     if (!content) return;
     const link = document.createElement("a");
     try {
-      link.href = isMedia(content.type) ? await fresh() : content.url;
+      link.href = content.url.startsWith("blob:") ? content.url : await fresh();
     } catch (failure) {
       setProblem(errorText(failure));
       return;
@@ -406,6 +414,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     link.download = name;
     link.click();
   };
+  const retried = useRef(false);
   const [log, setLog] = useState(false);
   const menu: AppAction[] = [];
   if (content) menu.push({ label: "Download", icon: Download, onSelect: () => void download() });
@@ -427,7 +436,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     if (content.type !== "text/plain") {
       // Bytes already in the page, which `next/image` cannot load.
       // eslint-disable-next-line @next/next/no-img-element
-      return <img src={content.url} alt={name} className="mx-auto max-w-full rounded-lg" />;
+      return <img src={content.url} alt={name} onError={() => { if (!content.url.startsWith("blob:") && !retried.current) { retried.current = true; fresh().then((url) => setContent({ ...content, url }), (failure) => setProblem(errorText(failure))); } }} className="mx-auto max-w-full rounded-lg" />;
     }
     if (/\.(txt|csv|json|srt|vtt|log)$/i.test(name)) return <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{content.text}</pre>;
     return <Markdown text={content.text} />;

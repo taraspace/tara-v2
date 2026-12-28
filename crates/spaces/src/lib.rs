@@ -5,6 +5,7 @@
 
 mod data;
 mod media;
+mod preview;
 mod routes;
 pub mod rules;
 mod storage;
@@ -31,6 +32,7 @@ pub struct Spaces {
     /// Signs the short-lived file addresses, which a picture tag can load without a sign-in header.
     secret: Arc<[u8]>,
     uploads: Arc<Semaphore>,
+    previews: Arc<Semaphore>,
 }
 
 impl Spaces {
@@ -42,6 +44,7 @@ impl Spaces {
             storage,
             secret: secret.into(),
             uploads: Arc::new(Semaphore::new(UPLOADS_AT_ONCE)),
+            previews: Arc::new(Semaphore::new(preview::AT_ONCE)),
         }
     }
 

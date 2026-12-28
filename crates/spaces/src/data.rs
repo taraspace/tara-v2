@@ -699,7 +699,11 @@ impl Spaces {
             let mut deletes = tokio::task::JoinSet::new();
             for &id in some {
                 let (storage, key) = (self.storage.clone(), format!("spaces/{}/{id}", space.id));
-                deletes.spawn(async move { storage.delete(&key).await.is_ok().then_some(id) });
+                deletes.spawn(async move {
+                    // The preview first: while the photo's bytes are still there, this can be tried again.
+                    let gone = storage.delete(&crate::preview::key(&key)).await.is_ok() && storage.delete(&key).await.is_ok();
+                    gone.then_some(id)
+                });
             }
             let gone: Vec<Uuid> = deletes.join_all().await.into_iter().flatten().collect();
             // The state again: someone may have brought a file back in between, and its bytes are gone.

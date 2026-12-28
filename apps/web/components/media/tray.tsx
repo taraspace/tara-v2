@@ -83,7 +83,7 @@ export function Tray({ kind, files, onAdd, onDrag, onUpload, onListen, onVoice, 
 function Thumb({ file }: { file: SpaceFile }) {
   const video = kindOf(file) === "video";
   const thumb = useAssets((state) => state.thumbs[file.id]);
-  const url = video ? thumb : file.url;
+  const url = video ? thumb : `${file.url}&small=1`;
   const Icon = video ? Film : ImageIcon;
   // Drawn in this page, or a short-lived address of the core: nothing `next/image` can load.
   // eslint-disable-next-line @next/next/no-img-element

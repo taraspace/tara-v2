@@ -15,3 +15,14 @@ closed. Any player that is taken away calls `letGo` (`lib/media/keep-playing.ts`
 **New video** and a file's **Edit** open the editor ([video.md](video.md)). Gaps: one quality only (nothing is converted), 20 MB a file, every byte
 passes through the core (no CDN), video stops when its file is closed (sound goes on), the sound shapes stand still on iPhone, no web address for a Space, nothing in CLI or
 desktop, and no staff takedown.
+
+**Previews (`preview.rs`):** a list asks for a photo with `&small=1` and gets at most 480 pixels, made the first time, kept in the bucket as
+`<photo>.small`, checked at the same door and deleted with the photo. GIFs and photos under 48 KB are sent as they are. A file address stays
+the same for ten minutes and pictures may be kept by the browser that long; sound and video are not (a half-read one makes others wait).
+Gap: videos have no preview from the server.
+
+**Direct links (`Storage::direct`, `SPACES_DIRECT=1`, off):** a picture, sound or video may be given a `direct` address on the bucket itself, for
+5 to 10 minutes, to whoever was just let in; players fall back to `url` when it fails. **Off because it was slower**: on 2026-12-28 the
+bucket (APAC) gave a laptop in Bangkok about 0.1 MB/s, at random 20, against about 1.7 through our own server; California read it at 10.
+Cloudflare's CDN was fast from the same laptop, so the way to try next is a custom domain in front of the bucket, which needs the domain's
+DNS at Cloudflare. Sound and the editor also need a CORS rule for GET. Measure from Thailand and Myanmar before turning it on.
