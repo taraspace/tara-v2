@@ -10,6 +10,8 @@ passes, people see a warning and 100 people at most may connect.
 Before sending: the privacy page's "Google Services You Connect" is live; every AI provider that can get this data has
 been checked not to train on it; the video is made on the live site.
 
+**Before turning it on:** keep Google data away from the models marked `trains` (`docs/areas/gateway-split.md`), or what we told Google is not true.
+
 **After it passes:** `gh variable set GOOGLE_CONNECTORS --env beta --body on`, then deploy. Until then only active staff see
 these apps on the live site, which is where the video is filmed.
 

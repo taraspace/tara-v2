@@ -2,8 +2,8 @@ import type { ChatEffort, HiddenModels } from "@tara/sdk";
 
 import { authorization, browserFetch, failure, type Fetch } from "@/lib/core";
 
-/** `efforts`: the thinking levels the core takes for this model; none means it has no switch. */
-export type Model = { id: string; owned_by: string; kind?: string; efforts?: ChatEffort[] };
+/** `efforts`: the thinking levels the core takes for this model; none means it has no switch. `trains`: its maker trains on what people write to it. */
+export type Model = { id: string; owned_by: string; kind?: string; efforts?: ChatEffort[]; trains?: boolean };
 
 const MODELS_KEY = "tara:v2:models";
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;

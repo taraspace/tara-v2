@@ -17,8 +17,18 @@ pub fn efforts(upstream_model: &str) -> &'static [&'static str] {
     match upstream_model {
         "mimo-v2.6-flash" => &["none", "high"],
         "muse-ember-1.1" => &["minimal", "low", "medium", "high", "xhigh", "max"],
+        "hy4-flash" => &["none", "high"],
+        "deepseek-v4.1-flash" | "glm-5.3-flash" => &["none", "low", "high", "max"],
+        "qwen3.8-flash" => &["none", "low", "medium", "xhigh"],
+        "gpt-6-luna" | "minimax-m3.1-flash" => &["none", "low", "medium", "high", "xhigh", "max"],
+        "beam-contributor" | "iceman-contributor-free" => &["low", "medium", "high", "xhigh", "max"],
         _ => &[],
     }
+}
+
+/// Free, because their makers train on what they are sent. The model list says so (`trains`), and Settings shows it.
+pub fn trains(upstream_model: &str) -> bool {
+    upstream_model.contains("contributor")
 }
 
 /// Its model names do not say whose they are.
@@ -26,6 +36,12 @@ pub fn maker(upstream_model: &str) -> &'static str {
     match upstream_model.split('-').next().unwrap_or_default() {
         "mimo" => "Xiaomi",
         "muse" => "Meta",
+        "hy4" => "Tencent",
+        "gpt" => "OpenAI",
+        "qwen3.8" => "Qwen",
+        "glm" => "Z.ai",
+        "deepseek" => "DeepSeek",
+        "minimax" => "MiniMax",
         _ => "OpenCode",
     }
 }
@@ -76,9 +92,13 @@ mod tests {
             .collect();
         assert!(!ours.is_empty());
         for model in ours {
-            assert_ne!(maker(model), "OpenCode", "{model}");
-            // These two train on what they are sent, which TaraSpace promises never happens.
-            assert!(!model.contains("contributor"), "{model}");
+            // Nobody says who makes the two that train on what they are sent.
+            assert_eq!(maker(model) == "OpenCode", trains(model), "{model}");
+            assert!(!efforts(model).is_empty(), "{model}");
+        }
+        for route in file["routes"].as_array().unwrap().iter().filter(|route| route["provider"] == PROVIDER) {
+            let (model, label) = (route["upstream_model"].as_str().unwrap(), route["provider_costs"][0]["label"].as_str().unwrap());
+            assert_eq!(trains(model), !label.contains("no training"), "{model}");
         }
     }
 }

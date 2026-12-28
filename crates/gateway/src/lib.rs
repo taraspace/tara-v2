@@ -252,6 +252,9 @@ impl Gateway {
             };
             let mut model = json!({"id": alias, "object": "model", "created": 0, "owned_by": maker,
                 "kind": route.kind, "pricing": pricing});
+            if route.provider == opencode::PROVIDER && opencode::trains(&route.upstream_model) {
+                model["trains"] = json!(true);
+            }
             if route.kind == "speech" {
                 model["voices"] = json!(speech::voices(&route.upstream_model));
             }
