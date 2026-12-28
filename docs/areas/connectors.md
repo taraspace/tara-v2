@@ -19,6 +19,8 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
 - **Google's review:** Gmail's and Drive's scopes are "restricted" (a review and a security check every year), Docs' are
   "sensitive" (a review). Until Google approves, people see an unverified-app warning and 100 people at most may connect,
   counted over the project's life.
+- What we tell Google, the reasons for each scope and the video script: `docs/google-verification.md`. The notice in the
+  app is `GoogleNote`; the privacy page has the same promises (`/privacy#google`).
 - **Long tool lists** (over `LONG_LIST` characters) reach Tara as names and short descriptions; she asks again with a
   tool's exact name for its inputs.
 - **Tara as a client:** our client metadata document (`/v1/connectors/client.json`) where the service reads one and the

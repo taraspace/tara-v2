@@ -67,6 +67,11 @@ The Rust money, gateway and chat tests run only when `TEST_DATABASE_URL` points 
 3 minutes. Pushes to `main` deploy to production (blue-green, see [`deploy/README.md`](deploy/README.md)), so
 work on a branch and open a pull request.
 
+## Audit us
+
+The code that runs taraspace.space is public, so you can check what we do with your data. [SECURITY.md](SECURITY.md) says
+where to look, and [docs/google-verification.md](docs/google-verification.md) lists every Google permission and why.
+
 ## Licence
 
 Tara is source-available under the [Elastic License 2.0](LICENSE): you may read, use, modify and self-host it, but you may not offer it to others as a hosted or managed service, or remove its licence-key checks. Folders that carry their own `LICENSE` (`tarafold`, `taralab`, `doorway`) keep it.

@@ -10,7 +10,7 @@ export const metadata: Metadata = createPageMetadata({
   path: "/privacy",
 });
 
-const updatedAt = "October 19, 2026";
+const updatedAt = "December 28, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -92,10 +92,86 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul className="mt-3 list-disc space-y-2 pl-6">
               <li>Hosting and database providers.</li>
+              <li>
+                AI model providers, which process your messages, files, and what
+                Tara looks up for you, so that Tara can answer.
+              </li>
               <li>Authentication, security, rate-limiting, and analytics providers.</li>
               <li>Issue tracking or support tools when you submit feedback.</li>
               <li>Legal authorities when required by law or to protect rights and safety.</li>
             </ul>
+          </section>
+
+          <section id="google">
+            <h2 className="text-xl font-semibold text-foreground">Google Services You Connect</h2>
+            <p className="mt-3">
+              Signing in to Tara with Google gives Tara no access to your email,
+              files, or calendar. You can choose to connect Google services in
+              the Connectors app. Each one is connected separately, on
+              Google&apos;s own page, with your own Google account.
+            </p>
+            <p className="mt-3">What Tara can access, only for the services you connect:</p>
+            <ul className="mt-3 list-disc space-y-2 pl-6">
+              <li>Gmail: read, search, write, send, and sort your email, and manage filters.</li>
+              <li>Drive: find and read your files, and add, change, or share files used with Tara.</li>
+              <li>Docs, Sheets, and Slides: read and edit your documents, spreadsheets, and presentations.</li>
+              <li>Calendar: see your calendars and free times, and view and change events.</li>
+              <li>Tasks: see, add, and change your tasks.</li>
+              <li>Contacts: look up your contacts, your organization&apos;s directory, and your basic profile.</li>
+              <li>Chat: read and send messages, and see and manage conversations and their members.</li>
+              <li>Colab: run code on your own Colab machines.</li>
+            </ul>
+            <p className="mt-3">
+              <span className="font-medium text-foreground">How it is used.</span>{" "}
+              Tara uses this data only to do what you ask, such as answering a
+              question about your calendar or editing a document. Tara asks you
+              before it makes a change in a connected service.
+            </p>
+            <p className="mt-3">
+              <span className="font-medium text-foreground">How it is shared.</span>{" "}
+              To answer you, the parts Tara looks up are sent to the AI model
+              provider that writes the reply, and are handled by our hosting and
+              database providers. We do not sell this data, use it for
+              advertising, or use it, or allow it to be used, to train
+              general AI models.
+            </p>
+            <p className="mt-3">
+              <span className="font-medium text-foreground">How it is stored.</span>{" "}
+              Google&apos;s sign-in keys are encrypted. What Tara looks up, or a
+              shortened part of it, is kept in the conversation where you asked,
+              so you can return to it. We do not copy your mailbox, Drive, or
+              calendar.
+            </p>
+            <p className="mt-3">
+              <span className="font-medium text-foreground">Who can see it.</span>{" "}
+              Our staff do not read it, unless you agree to it for support, or it
+              is needed for security or required by law.
+            </p>
+            <p className="mt-3">
+              <span className="font-medium text-foreground">Your control.</span>{" "}
+              Disconnect a service in Connectors at any time, and Tara deletes its
+              sign-in keys. You can also remove Tara in your{" "}
+              <a className="text-accent hover:underline" href="https://myaccount.google.com/permissions">
+                Google Account settings
+              </a>
+              . To have conversations that hold Google data erased, write to the
+              address below.
+            </p>
+            <p className="mt-3">
+              Tara&apos;s use of information received from Google APIs, including
+              Google Workspace scopes, will adhere to the{" "}
+              <a className="text-accent hover:underline" href="https://developers.google.com/terms/api-services-user-data-policy">
+                Google API Services User Data Policy
+              </a>
+              , including the Limited Use requirements.
+            </p>
+            <p className="mt-3">
+              You can check this yourself:{" "}
+              <a className="text-accent hover:underline" href="https://github.com/taraspace/tara-v2/blob/main/SECURITY.md">
+                our source code is public
+              </a>
+              , with a list of where each promise is kept.
+            </p>
           </section>
 
           <section>
