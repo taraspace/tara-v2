@@ -34,7 +34,7 @@ export type SpaceFile = {
   by: string;
   mine: boolean;
   created_at: string;
-  /** A path on the core that opens this file for you for about ten minutes, usable as the source of an image, sound or video. */
+  /** A path on the core that opens this file for you for ten to twenty minutes, usable as the source of an image, sound or video. With `&small=1` a photo comes as a small preview, for lists. */
   url: string;
   state?: "waiting" | "shown" | "hidden" | "removed";
   seenBy?: "owner" | "everyone";

@@ -147,6 +147,23 @@ impl Storage {
         }
     }
 
+    /// Like `get`, for an object that may well not be there.
+    pub async fn find(&self, key: &str) -> Result<Option<Bytes>> {
+        match self {
+            Storage::Off => Err(off()),
+            Storage::Folder(folder) => Ok(tokio::fs::read(folder.join(key)).await.ok().map(Bytes::from)),
+            Storage::R2(r2) => {
+                let answer = r2.client.get(r2.presign("GET", key, 60)).timeout(Duration::from_secs(20)).send().await;
+                let answer = answer.map_err(|_| failed("unreachable"))?;
+                match answer.status().as_u16() {
+                    404 => Ok(None),
+                    200 => answer.bytes().await.map(Some).map_err(|_| failed("cut off")),
+                    other => Err(failed(&other.to_string())),
+                }
+            }
+        }
+    }
+
     /// An object, or its bytes from the first to the last named, passed on as they arrive instead of held in memory.
     pub async fn open(&self, key: &str, part: Option<(u64, u64)>) -> Result<Body> {
         match self {

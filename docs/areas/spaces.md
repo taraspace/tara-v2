@@ -15,3 +15,8 @@ closed. Any player that is taken away calls `letGo` (`lib/media/keep-playing.ts`
 **New video** and a file's **Edit** open the editor ([video.md](video.md)). Gaps: one quality only (nothing is converted), 20 MB a file, every byte
 passes through the core (no CDN), video stops when its file is closed (sound goes on), the sound shapes stand still on iPhone, no web address for a Space, nothing in CLI or
 desktop, and no staff takedown.
+
+**Previews (`preview.rs`):** a list asks for a photo with `&small=1` and gets at most 480 pixels, made the first time, kept in the bucket as
+`<photo>.small`, checked at the same door and deleted with the photo. GIFs and photos under 48 KB are sent as they are. A file address stays
+the same for ten minutes and pictures may be kept by the browser that long; sound and video are not (a half-read one makes others wait).
+Gap: videos have no preview from the server.

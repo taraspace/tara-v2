@@ -19,12 +19,13 @@ use uuid::Uuid;
 use crate::{
     Spaces,
     data::{self, File, Space, Viewer},
-    media,
+    media, preview,
     rules::{self, MAX_DELETE, MAX_FILE, Standing},
     storage,
 };
 
-/// How long a file address in a list keeps working.
+/// How long a file address in a list keeps working, at least; at most twice that. Addresses made in the same ten minutes
+/// are the same, so a browser that has a picture does not fetch it again.
 const ADDRESS_SECONDS: u64 = 600;
 
 pub fn router(spaces: Spaces) -> Router {
@@ -92,7 +93,7 @@ impl Spaces {
     /// A file's address for one viewer. It carries who they are, not a right: the door and the file are checked
     /// again when it is used.
     fn address(&self, space: &Space, file: &File, viewer: Option<Uuid>, link: bool) -> String {
-        let expires = now() + ADDRESS_SECONDS;
+        let expires = (now() / ADDRESS_SECONDS + 2) * ADDRESS_SECONDS;
         let viewer = viewer.unwrap_or(Uuid::nil()).simple();
         let key = if link { space.link_key.to_string() } else { String::new() };
         let signature = storage::hex(&storage::sign(&self.secret, &format!("{}|{expires}|{viewer}|{key}", file.id)));
@@ -296,7 +297,12 @@ async fn upload(
 struct ContentQuery {
     key: Option<Uuid>,
     t: Option<String>,
+    /// `1`: a small picture of a photo, for a list. Anything without one is sent as it is.
+    small: Option<u8>,
 }
+
+/// In this person's own browser only, and no longer than an address is good for.
+const KEPT: &str = "private, max-age=600";
 
 /// What a `Range` header asks of a file: its first and last byte.
 #[derive(Debug, PartialEq)]
@@ -356,6 +362,18 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
     if !file.visible_to(who, person.id) {
         return Err(data::no_file());
     }
+    if query.small == Some(1)
+        && let Some(small) = app.preview(space.id, &file).await
+    {
+        let headers = [
+            (header::CONTENT_TYPE, preview::kind(&small)),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox"),
+            (header::REFERRER_POLICY, "no-referrer"),
+            (header::CACHE_CONTROL, KEPT),
+        ];
+        return Ok((headers, small).into_response());
+    }
     // The bytes behind an id never change, so the id says which version this is.
     let tag = format!("\"{}\"", file.id);
     let sent = |name| headers.get(name).and_then(|value| value.to_str().ok());
@@ -399,6 +417,10 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
         body,
     )
         .into_response();
+    // Pictures only: a player that has read half of an address can hold it in the browser's cache and make others wait.
+    if file.content_type.starts_with("image/") {
+        response.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static(KEPT));
+    }
     if let Some(range) = range.and_then(|range| range.parse().ok()) {
         response.headers_mut().insert(header::CONTENT_RANGE, range);
     }

@@ -274,7 +274,7 @@ export function SpaceView({ slug, guest, bar, onBack, onText }: Props) {
               <button type="button" onClick={() => tap(file)} aria-label={file.name} aria-pressed={picking ? picking.has(file.id) : undefined} disabled={!!picking && (!!busy || !mayDelete(file))} className="relative block aspect-square w-full overflow-hidden rounded-lg border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent">
                 {/* A short-lived address on the core, which `next/image` would only copy and outlive. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={file.url} alt="" loading="lazy" className={`size-full object-cover ${noteFor(file) ? "opacity-50" : ""}`} />
+                <img src={`${file.url}&small=1`} alt="" loading="lazy" decoding="async" className={`size-full object-cover ${noteFor(file) ? "opacity-50" : ""}`} />
                 {noteFor(file) ? <span className="absolute inset-x-0 bottom-0 truncate bg-background/85 px-1 py-0.5 text-xs">{noteFor(file)}</span> : null}
                 {picking && mayDelete(file) ? <Tick on={picking.has(file.id)} className="absolute top-1.5 right-1.5" /> : null}
               </button>

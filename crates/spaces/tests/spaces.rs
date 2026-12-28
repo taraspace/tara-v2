@@ -596,3 +596,52 @@ async fn a_file_is_copied_moved_and_renamed_between_the_persons_own_spaces_only(
     copy(owner.id, said, "h").await.unwrap();
     assert_eq!(names(&open).await, ["Drinks.md"]);
 }
+
+#[tokio::test]
+async fn a_photos_preview_is_small_and_behind_the_same_door_and_goes_with_it() {
+    let Some(world) = world().await else { return };
+    let owner = sign_in(&world.db, true).await;
+    let stranger = sign_in(&world.db, true).await;
+    let slug = world.space(&owner).await;
+    let picture = image::RgbImage::from_fn(900, 900, |x, y| image::Rgb([(x * 7 + y * 13) as u8, (x * y) as u8, (x ^ y) as u8]));
+    let mut photo = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut photo, image::ImageFormat::Png).unwrap();
+    let (status, file) = world.upload(Some(&owner), &slug, "a.png", photo.get_ref()).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    let url = file["url"].as_str().unwrap();
+    let small = format!("{url}&small=1");
+    let bare = url.split_once('?').unwrap().0;
+
+    // Nobody else gets one, before it is made or after.
+    let refused = async || {
+        for who in [None, Some(&stranger)] {
+            assert_eq!(world.get(who, &format!("{bare}?small=1")).await, StatusCode::NOT_FOUND);
+        }
+    };
+    refused().await;
+    let (status, headers, made) = world.send(None, "GET", &small, "text/plain", Vec::new()).await;
+    assert_eq!((status, &headers[header::CONTENT_TYPE]), (StatusCode::OK, &"image/jpeg".parse().unwrap()));
+    assert_eq!(headers[header::CACHE_CONTROL], "private, max-age=600");
+    assert!(headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("sandbox"));
+    assert!(made.len() * 3 < photo.get_ref().len());
+    refused().await;
+    // The second time it is the one that was kept, and the photo itself is still whole.
+    assert_eq!(world.send(None, "GET", &small, "text/plain", Vec::new()).await.2, made);
+    let whole = world.send(None, "GET", url, "text/plain", Vec::new()).await.2;
+    assert_eq!(image::load_from_memory(&whole).unwrap().width(), 900);
+    // Something with no preview is sent as it is.
+    let (_, text) = world.upload(Some(&owner), &slug, "n.md", b"hi").await;
+    let path = format!("{}&small=1", text["url"].as_str().unwrap());
+    assert_eq!(world.send(None, "GET", &path, "text/plain", Vec::new()).await.2, b"hi");
+
+    let space: Uuid = sqlx::query_scalar("SELECT id FROM core.space WHERE slug = $1")
+        .bind(&slug)
+        .fetch_one(&world.db)
+        .await
+        .unwrap();
+    let kept = world.folder.join(format!("spaces/{space}/{}.small", file["id"].as_str().unwrap()));
+    assert!(kept.exists());
+    let (status, _) = world.call(Some(&owner), "DELETE", bare, None).await;
+    assert!(status.is_success() && !kept.exists());
+    assert_eq!(world.get(None, &small).await, StatusCode::NOT_FOUND);
+}
