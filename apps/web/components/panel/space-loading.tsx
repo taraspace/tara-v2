@@ -17,9 +17,9 @@ export function TextLoading({ label = "Loading" }: { label?: string }) {
 
 /** A Space's pictures and files. */
 export function FilesLoading() {
-  return <Status label="Loading files" className="space-y-2">
-    <div className="grid grid-cols-3 gap-2">{[0, 1, 2].map((at) => <Skeleton key={at} className={`${bone} aspect-square rounded-lg`} />)}</div>
-    {[0, 1].map((at) => <Skeleton key={at} className={`${bone} h-11 rounded-xl`} />)}
+  return <Status label="Loading files" className="space-y-3">
+    <Skeleton className={`${bone} h-10 rounded-lg`} />
+    <div className="grid grid-cols-2 gap-3 @lg:grid-cols-3 @3xl:grid-cols-4 @5xl:grid-cols-5">{[0, 1, 2, 3, 4, 5].map((at) => <Skeleton key={at} className={`${bone} aspect-[4/3] rounded-xl`} />)}</div>
   </Status>;
 }
 

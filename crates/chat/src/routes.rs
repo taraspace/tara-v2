@@ -23,7 +23,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::{Chat, background, live, profile, store, style};
+use crate::{Chat, background, hidden, live, profile, store, style};
 
 /// A watcher reconnects after this, which also checks their session again.
 const STREAM_FOR: Duration = Duration::from_secs(600);
@@ -34,6 +34,7 @@ pub fn router(chat: Chat) -> Router {
     Router::new()
         .route("/v1/chats", get(list))
         .route("/v1/chat-style", get(read_style).put(save_style))
+        .route("/v1/hidden-models", get(read_hidden).put(save_hidden))
         .route("/v1/approvals", get(read_approvals).put(save_approvals))
         .route("/v1/chat-gateway", get(read_gateway).put(save_gateway).delete(reset_gateway))
         .route("/v1/chats/{id}", get(read).patch(rename).delete(archive))
@@ -189,6 +190,17 @@ async fn archive(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uu
 async fn read_style(State(chat): State<Chat>, headers: HeaderMap) -> Result<Json<Value>> {
     let user = chat.auth.control_caller(&headers).await?;
     Ok(Json(json!({ "style": style::read(&chat.db, user.id).await? })))
+}
+
+/// For a signed-in person or their Taraspace key, and only their own list; Gateway keys are refused.
+async fn read_hidden(State(chat): State<Chat>, headers: HeaderMap) -> Result<Json<hidden::Hidden>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(hidden::read(&chat.db, user.id).await?))
+}
+
+async fn save_hidden(State(chat): State<Chat>, headers: HeaderMap, Json(list): Json<hidden::Hidden>) -> Result<Json<hidden::Hidden>> {
+    let user = chat.auth.control_caller(&headers).await?;
+    Ok(Json(hidden::save(&chat.db, user.id, list).await?))
 }
 
 async fn save_style(State(chat): State<Chat>, headers: HeaderMap, Json(changes): Json<serde_json::Map<String, Value>>) -> Result<Json<Value>> {

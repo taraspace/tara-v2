@@ -3,8 +3,10 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Cpu, Search } from "lucide-react";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
-import { cacheModels, cachedModels, groupByMaker, listModels, type Model } from "@/lib/chat/models";
+import { cacheModels, cachedModels, groupByMaker, listModels, shownModels, type Model } from "@/lib/chat/models";
+import { useHiddenModels } from "@/hooks/use-hidden-models";
 import { useTeamStore } from "@/stores/team-store";
+import { useHiddenModelsStore } from "@/stores/hidden-models-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { EFFORTS, effortFor } from "@/lib/chat/efforts";
 import type { ChatEffort } from "@tara/sdk";
@@ -68,7 +70,9 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
   const setLevels = useWorkspaceStore((state) => state.setLevels);
   // Paint from the last list this browser saw; the effect below refreshes it in the background.
   const [served, setModels] = useState<Model[]>(cachedModels);
-  const models = useMemo(() => (only ? served.filter((other) => only.includes(other.id)) : served), [only, served]);
+  const { hidden } = useHiddenModels();
+  // A team decides for its sessions; elsewhere the person's own list (Settings, Models).
+  const models = useMemo(() => (only ? served.filter((other) => only.includes(other.id)) : shownModels(served, hidden)), [only, served, hidden]);
   // The person's own choice is kept for elsewhere; here the first allowed one stands in for it.
   const model = only && chosen && !only.includes(chosen) ? (models[0]?.id ?? only[0]) : chosen;
   // Whether the list is being fetched, why the last fetch failed (null when it did not), and a counter Retry bumps to fetch again.
@@ -103,7 +107,8 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
         setLevels(list);
         // A saved choice that is no longer served gives way to the first model.
         const saved = useWorkspaceStore.getState().model;
-        if (list[0] && !list.some((other) => other.id === saved)) setModel(list[0].id);
+        const first = shownModels(list, useHiddenModelsStore.getState().hidden)[0];
+        if (first && !list.some((other) => other.id === saved)) setModel(first.id);
       },
       () => {
         if (controller.signal.aborted) return;
@@ -113,6 +118,11 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
     );
     return () => controller.abort();
   }, [signedIn, setModel, setLevels, attempt]);
+
+  // The chosen model was hidden, here or on another device: the first one shown takes its place.
+  useEffect(() => {
+    if (!only && chosen && models[0] && served.some((other) => other.id === chosen) && !models.some((other) => other.id === chosen)) setModel(models[0].id);
+  }, [only, chosen, models, served, setModel]);
 
   // A click or tap anywhere else closes the menu.
   useEffect(() => {

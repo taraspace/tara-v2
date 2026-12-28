@@ -44,6 +44,8 @@ function server() {
     style: async () => DEFAULT_THREAD_STYLE,
     saveStyle: async () => DEFAULT_THREAD_STYLE,
     approval: async () => "standard",
+    hiddenModels: async () => ({ makers: [], models: [] }),
+    saveHiddenModels: async (hidden) => hidden,
     saveApproval: async (mode) => mode,
     rename: async (_id, title) => void calls.push(`rename ${title}`),
     remove: async (id) => void chats.delete(id),

@@ -1658,14 +1658,14 @@ fn made_artifacts(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Ve
 /// The pictures an assistant message's `finish_picture`, `generate_image` and `edit_image` calls saved, so the app shows each in the reply: on a phone
 /// the Spaces app is out of sight. Failed calls answer with plain text and are skipped. `edit_picture_file` saved
 /// files itself until 2026-12-24; its drafts have no file and are never shown.
-fn made_pictures(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
+const PICTURE_MAKERS: &[&str] = &["finish_picture", "edit_picture_file", "generate_image", "edit_image"];
+/// Tools that keep any other file in a Space: the app shows a card that opens it there.
+const FILE_MAKERS: &[&str] = &["save_sandbox_file", "edit_video_file", "narrate"];
+
+fn saved_by(makers: &[&str], bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
     calls
         .iter()
-        .filter(|call| {
-            ["finish_picture", "edit_picture_file", "generate_image", "edit_image"]
-                .iter()
-                .any(|name| call["function"]["name"] == *name)
-        })
+        .filter(|call| makers.iter().any(|name| call["function"]["name"] == *name))
         .filter_map(|call| {
             let id = call["id"].as_str()?;
             let answer = bodies
@@ -1893,7 +1893,11 @@ async fn shown_messages(
                 if !opens.is_empty() {
                     message["opens"] = Value::Array(opens);
                 }
-                let pictures = made_pictures(&bodies, &turn, &calls);
+                let files = saved_by(FILE_MAKERS, &bodies, &turn, &calls);
+                if !files.is_empty() {
+                    message["files"] = Value::Array(files);
+                }
+                let pictures = saved_by(PICTURE_MAKERS, &bodies, &turn, &calls);
                 if !pictures.is_empty() {
                     message["pictures"] = Value::Array(pictures);
                 }
@@ -2377,8 +2381,13 @@ mod tests {
         ];
         let calls: Vec<&Value> = calls.iter().collect();
         assert_eq!(
-            made_pictures(&bodies, &turn, &calls),
+            saved_by(PICTURE_MAKERS, &bodies, &turn, &calls),
             vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"}); 3]
+        );
+        // The file kept from a machine is a file, not a picture somebody made.
+        assert_eq!(
+            saved_by(FILE_MAKERS, &bodies, &turn, &calls),
+            vec![json!({"id": file, "space": "abc", "name": "photo-7-edited.png"})]
         );
     }
 

@@ -10,7 +10,9 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { OpenApps } from "@/components/panel/open-apps";
 import { LetterRail } from "@/components/panel/letter-rail";
+import { SisterLetter } from "@/components/panel/sister-letter";
 import { APP_LETTERS, appsUnder, APP_GROUPS, APP_IDS, DOCK_MAX, ORBIT_APPS, searchApps, type AppId } from "@/lib/orbit/apps";
+import { opensLetter } from "@/lib/orbit/sister-letter";
 import { setOrbitPrefs, useOrbitPrefs } from "@/lib/orbit/prefs";
 import { usePanelStore } from "@/stores/panel-store";
 
@@ -65,7 +67,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
   const input = useRef<HTMLInputElement>(null);
   const pinned = team ? apps : prefs.dock;
   const locked = (app: AppId) => guest && ORBIT_APPS[app].needsAccount;
-  const text = query.trim();
+  const text = query.trim(), letter = opensLetter(text);
   const found = text ? searchApps(text, apps).slice(0, 12) : [];
   const chosen = Math.min(picked, Math.max(0, found.length - 1));
 
@@ -101,7 +103,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
   // The field stays while the rest scrolls under it.
   return <>
     <div className="mx-auto w-full max-w-2xl shrink-0 px-4 pt-1 pb-2 lg:pt-6">
-      <form role="search" className="relative" onSubmit={(event) => { event.preventDefault(); if (found[chosen]) open(found[chosen]); else ask(); }}>
+      <form role="search" className="relative" onSubmit={(event) => { event.preventDefault(); if (letter) return; if (found[chosen]) open(found[chosen]); else ask(); }}>
         <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
           ref={input}
@@ -123,7 +125,7 @@ function SearchHome({ guest, unseen, tabs, onLaunch, onText, onClose, onCloseAll
     <ScrollArea className="flex-1"><div className="@container mx-auto w-full max-w-2xl space-y-6 p-4">
     {unseen ? <button type="button" onClick={() => onLaunch("artifacts")} className="rounded-pill border border-accent/50 bg-accent/10 px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-accent/20 focus-visible:ring-2 focus-visible:ring-ring">See what Tara made for you</button> : null}
 
-    {text ? <>
+    {letter ? <SisterLetter /> : text ? <>
       {found.length ? <ul role="listbox" aria-label="Apps" className="space-y-0.5">
         {found.map((app, index) => {
           const { name, note, icon: Icon } = ORBIT_APPS[app];

@@ -85,6 +85,7 @@ const nextConfig: NextConfig = {
       { source: "/v1/usage/requests", destination: `${core}/v1/usage/requests` },
       { source: "/v1/chats", destination: `${core}/v1/chats` },
       { source: "/v1/chat-style", destination: `${core}/v1/chat-style` },
+      { source: "/v1/hidden-models", destination: `${core}/v1/hidden-models` },
       { source: "/v1/approvals", destination: `${core}/v1/approvals` },
       { source: "/v1/chat-gateway", destination: `${core}/v1/chat-gateway` },
       { source: "/v1/chats/:path*", destination: `${core}/v1/chats/:path*` },

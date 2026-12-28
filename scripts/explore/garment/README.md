@@ -1,5 +1,7 @@
 # Garments, a first test
 
+Replaced on 2026-12-29 by `scripts/e2b/garment.mjs`; see `docs/areas/garments.md`. Kept for its notes.
+
 Flat pattern pieces are sewn and draped on a body with the CPU only. Not part of the product, and nothing calls it.
 Copy the folder outside the repo, then: `bun add delaunator`, `node sew.mjs dress 1` (name, size factor), `tara-render3d scene.js dress.mp4 --seconds 8`.
 

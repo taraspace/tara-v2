@@ -11,6 +11,7 @@ mod brainnote;
 mod context;
 mod device;
 mod genius;
+mod hidden;
 mod live;
 mod profile;
 mod progress;

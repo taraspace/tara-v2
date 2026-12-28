@@ -1,4 +1,4 @@
-import type { ChatEffort } from "@tara/sdk";
+import type { ChatEffort, HiddenModels } from "@tara/sdk";
 
 import { authorization, browserFetch, failure, type Fetch } from "@/lib/core";
 
@@ -38,4 +38,30 @@ export function groupByMaker(models: readonly Model[]): { maker: string; models:
   return [...groups.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([maker, list]) => ({ maker, models: [...list].sort((a, b) => a.id.localeCompare(b.id)) }));
+}
+
+const makerOf = (model: Model) => model.owned_by || "Other";
+export const isHidden = (model: Model, hidden: HiddenModels) => hidden.makers.includes(makerOf(model)) || hidden.models.includes(model.id);
+
+/** What the picker shows. Were nothing left (the only models still shown went away), all of them: a chat must be able to start. */
+export function shownModels(models: readonly Model[], hidden: HiddenModels): Model[] {
+  const shown = models.filter((model) => !isHidden(model, hidden));
+  return shown.length ? shown : [...models];
+}
+
+/** Shows or hides a maker with all its models. */
+export function withMaker(hidden: HiddenModels, models: readonly Model[], maker: string, show: boolean): HiddenModels {
+  const theirs = models.filter((model) => makerOf(model) === maker).map((model) => model.id);
+  const makers = hidden.makers.filter((other) => other !== maker);
+  return { makers: show ? makers : [...makers, maker], models: hidden.models.filter((id) => !theirs.includes(id)) };
+}
+
+/** Shows or hides one model. Showing one of a hidden maker leaves the maker's others hidden, one by one. */
+export function withModel(hidden: HiddenModels, models: readonly Model[], model: Model, show: boolean): HiddenModels {
+  const maker = makerOf(model);
+  const others = hidden.models.filter((id) => id !== model.id);
+  if (!show) return { ...hidden, models: [...others, model.id] };
+  if (!hidden.makers.includes(maker)) return { ...hidden, models: others };
+  const rest = models.filter((other) => makerOf(other) === maker && other.id !== model.id).map((other) => other.id);
+  return { makers: hidden.makers.filter((other) => other !== maker), models: [...new Set([...others, ...rest])] };
 }

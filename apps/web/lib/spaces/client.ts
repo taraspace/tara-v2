@@ -13,7 +13,7 @@ export const spacesClient = createTaraSpaces({
 
 /** The tools that leave a Space different (`crates/spaces/src/tools.rs`). */
 export const changesSpaces = (tool: string) =>
-  tool === "create_space" || tool === "update_space" || tool === "set_space_access" || tool === "write_space_page";
+  tool === "create_space" || tool === "update_space" || tool === "set_space_access" || tool === "write_space_page" || tool === "save_sandbox_file";
 
 export const DOORS: Record<SpaceDoor, { name: string; means: string }> = {
   private: { name: "Only you", means: "Nobody else can get in, invited people included." },
@@ -32,7 +32,7 @@ export const fileSize = (bytes: number) =>
 export const buttonLabel = (name: string) => [...name.replace(/\.[^.]+$/, "")].slice(0, 40).join("").trim() || "Open";
 
 export type Kind = "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "application/pdf" | "text/plain"
-  | "audio/mpeg" | "audio/mp4" | "audio/wav" | "audio/ogg" | "audio/flac" | "video/mp4" | "video/webm" | "application/octet-stream";
+  | "audio/mpeg" | "audio/mp4" | "audio/wav" | "audio/ogg" | "audio/flac" | "video/mp4" | "video/webm" | "model/gltf-binary" | "application/octet-stream";
 
 /** What a file's bytes are, from its first 16. A quick action knows only the file's id, so the bytes say. A MOV is called
  * MP4: browsers that can play one do, but some refuse its own name. "octet-stream" has no preview. */
@@ -49,6 +49,7 @@ export function sniff(bytes: Uint8Array): Kind {
   if (starts("fLaC")) return "audio/flac";
   if (starts("ftyp", 4)) return starts("M4A ", 8) || starts("M4B ", 8) ? "audio/mp4" : "video/mp4";
   if (starts("\x1A\x45\xDF\xA3")) return "video/webm";
+  if (starts("glTF")) return "model/gltf-binary";
   // Text has no NUL; a program, an archive or data nearly always has one this early.
   if (starts("PK\x03\x04") || bytes.includes(0)) return "application/octet-stream";
   return "text/plain";

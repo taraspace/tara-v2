@@ -37,6 +37,9 @@
     },
     "nexus": {
       "base_url": "https://api.fireworks.ai/inference/v1"
+    },
+    "opencode": {
+      "base_url": "https://opencode.ai/inference/go/openai/v1"
     }
   },
   "prices": {
@@ -218,6 +221,16 @@
     "gemini-2.5-flash": {
       "input_usd_per_million": "2.0000",
       "output_usd_per_million": "8.0000",
+      "request_millicredits": null
+    },
+    "mimo-v2.6-flash": {
+      "input_usd_per_million": "0.2800",
+      "output_usd_per_million": "0.5600",
+      "request_millicredits": null
+    },
+    "muse-ember-1.1": {
+      "input_usd_per_million": "0.1400",
+      "output_usd_per_million": "0.7000",
       "request_millicredits": null
     },
     "nexus-auto": {
@@ -801,6 +814,34 @@
           "label": "Google Gemini API: about $0.0336 per 1K image (1,120 image tokens at $30 per million; third-party price lists, 2026-12-12, check ai.google.dev/pricing)",
           "input": "0",
           "output": "0"
+        }
+      ]
+    },
+    {
+      "alias": "mimo-v2.6-flash",
+      "provider": "opencode",
+      "upstream_model": "mimo-v2.6-flash",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Xiaomi MiMo, nothing kept, no training",
+          "input": "0.14",
+          "output": "0.28"
+        }
+      ]
+    },
+    {
+      "alias": "muse-ember-1.1",
+      "provider": "opencode",
+      "upstream_model": "muse-ember-1.1",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [
+        {
+          "label": "OpenCode Go, a flat monthly plan (opencode.ai/inference/go/v1/models list price, checked 2026-12-29); Meta Muse Ember, kept 30 days, no training, some regions refused by Meta",
+          "input": "0.07",
+          "output": "0.35"
         }
       ]
     },
