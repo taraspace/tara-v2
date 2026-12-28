@@ -12,6 +12,7 @@ mod device;
 mod genius;
 mod live;
 mod profile;
+mod progress;
 mod report;
 mod routes;
 mod selfview;

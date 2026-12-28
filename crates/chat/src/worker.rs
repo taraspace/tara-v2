@@ -23,7 +23,7 @@ use crate::{
     device::is_device,
     live::Publisher,
     profile::{self, Profile},
-    selfview,
+    progress, selfview,
     store::{self, Asked, Call, Claimed, INTERRUPTED, MAX_AGENTS, MAX_ASKS, NewAsk},
     tool_catalog,
 };
@@ -36,9 +36,6 @@ const NOT_IN_TEAM: &str = "You are not in this team any more, or it was closed."
 const EXPIRED: &str = "The person did not answer in time. Nothing was done.";
 const SUPERSEDED: &str = "The person sent a new message instead of answering. Nothing was done.";
 const CANNOT_ASK: &str = "This needs the person's approval, which cannot be asked for here. It was not done.";
-/// Steps one reply (or one subagent) may take. Auto context keeps each step's input inside its budget, so the
-/// limit is about runaway loops and credit, not about the model's window.
-const MAX_STEPS: usize = 100;
 /// The answer asked for when summarising earlier work.
 const DIGEST_TOKENS: u64 = 4_096;
 /// Room for a whole file in one tool call: a reply cut off inside a call loses it.
@@ -289,6 +286,15 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
         run.profile.mark("messages", json!({"n": messages.len()}));
         let calls = store::unanswered(&messages);
         if !calls.is_empty() {
+            // Stuck and told to answer: nothing more is run for this reply.
+            if progress::finishing(&messages) {
+                for call in &calls {
+                    if !answer(chat, claimed, run, call, false, progress::REFUSED).await? {
+                        return Ok(Outcome::Lost);
+                    }
+                }
+                continue;
+            }
             if let Some(outcome) = run_tools(chat, claimed, place.as_ref(), run, calls, &messages).await? {
                 return Ok(outcome);
             }
@@ -318,8 +324,22 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
                 return Ok(Outcome::Stopped);
             }
         }
-        if messages.iter().filter(|m| m["role"] == "assistant").count() >= MAX_STEPS {
-            return Ok(Outcome::Failed("The reply took too many steps.".into()));
+        // No step limit: a reply that goes round in circles is told so, and in the end made to answer with what it has.
+        if progress::deaf(&messages) {
+            run.out.say(&json!({"type": "step"}));
+            run.out.say(&json!({"type": "text", "text": progress::GAVE_UP}));
+            if !claimed.save(&chat.db, &json!({"role": "assistant", "content": progress::GAVE_UP})).await? {
+                return Ok(Outcome::Lost);
+            }
+            run.out.say(&json!({"type": "saved"}));
+            continue;
+        }
+        if let Some((marker, note)) = progress::note(&messages) {
+            tracing::info!(turn = %claimed.turn, account = %claimed.account, warning = %note["tara_warning"], steps = messages.iter().filter(|m| m["role"] == "assistant").count(), "reply told to look at its progress");
+            if !claimed.save_once(&chat.db, &marker, &note).await? {
+                return Ok(Outcome::Lost);
+            }
+            continue;
         }
         if let Some(place) = &place
             && !place.controls.allows_model(&claimed.model)

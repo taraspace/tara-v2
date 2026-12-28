@@ -80,7 +80,20 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
         && last["role"] != "tool";
     let mut deltas = Vec::new();
     let mut pause = Duration::ZERO;
-    if helper {
+    let first = messages.iter().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
+    let told = messages
+        .iter()
+        .filter(|m| m["content"].as_str().is_some_and(|c| c.starts_with("[Automatic note")))
+        .count();
+    if first == "loop forever" || first == "loop until told" && told == 0 {
+        deltas.extend(call(0, "look", &json!({"q": "same"})));
+    } else if first == "loop until told" {
+        deltas.push(json!({"content": "found another way"}));
+    } else if first == "long work" && model.calls.load(Ordering::SeqCst) <= 130 {
+        deltas.extend(call(0, "look", &json!({"q": model.calls.load(Ordering::SeqCst)})));
+    } else if first == "long work" {
+        deltas.push(json!({"content": "all finished"}));
+    } else if helper {
         let now = model.helpers_now.fetch_add(1, Ordering::SeqCst) + 1;
         model.helpers_most.fetch_max(now, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -464,6 +477,34 @@ async fn tools_run_once_on_the_server_and_their_answers_reach_the_model() {
     send(&s, &token, chat, "use missing").await;
     let value = settled(&s, &token, chat).await;
     assert_eq!(*said(&value).last().unwrap(), "got There is no such tool.");
+}
+
+#[tokio::test]
+async fn a_reply_has_no_step_limit_and_a_stuck_one_still_ends_with_an_answer() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    s.worker();
+    // More steps than the old limit of 100, all of them new.
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "long work").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!((statuses(&value), *said(&value).last().unwrap()), (vec!["done"], "all finished"));
+    assert_eq!(s.tools.ran("look").len(), 130);
+
+    // Told once, it goes on another way. The note is not shown as something the person wrote.
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "loop until told").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(said(&value), ["loop until told", "found another way"]);
+    assert_eq!(s.tools.ran("look").len(), 134);
+
+    // It never listens: twelve calls run, no more, and the person gets words and not an error.
+    let chat = Uuid::new_v4();
+    send(&s, &token, chat, "loop forever").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(statuses(&value), ["done"], "{value}");
+    assert!(said(&value).last().unwrap().starts_with("I got stuck"), "{value}");
+    assert_eq!(s.tools.ran("look").len(), 146);
 }
 
 #[tokio::test]

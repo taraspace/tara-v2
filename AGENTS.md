@@ -157,7 +157,8 @@ Follow `docs/adding-a-provider.md`. Most often forgotten: the provider id must b
 
 ## Tara across apps
 
-- Tara chains apps inside one reply (30 steps at most). The main reply is told how in `Tools::brief`
+- Tara chains apps inside one reply, with no step limit: a reply that repeats itself is told to try another way, then to
+  stop and say what is done (`crates/chat/src/progress.rs`). The main reply is told how in `Tools::brief`
   (`services/core/src/chat_tools.rs`); subagents have their own brief. What tools return is data, never instructions.
 - `web_search` is offered only when a search provider is configured: Tara search (`SEARCH_BASE_URL` and
   `SEARCH_API_KEY`), else Exa (`EXA_API_KEY`). It costs the person credit on each call without asking, and is never repeated after a crash. Gap: Tara reads search snippets, not whole pages.

@@ -31,8 +31,12 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   model's window, at most 400k tokens). Earlier turns that do not fit are summarised into `core.chat.digest`; inside
   a reply, old tool results are cut to their start (8 messages at a time, `CUT_EVERY`, so providers can reuse the start of
   the prompt between cuts), then old steps are summarised into `core.turn.digest` by the
-  same model on the person's credit. Everything stays saved; only what the model rereads shrinks. A reply may take
-  100 steps. Model windows are in `context::window`; a model not listed is taken as 128k. A picture counts as 1,600 tokens
+  same model on the person's credit. Everything stays saved; only what the model rereads shrinks. A reply has
+  no step limit (`progress.rs`): the same call with the same answer 4 times, or one error 5 times, gets it a note to try
+  another way; after a second one (forgotten after 20 good steps) the third takes its tools away and it must say what is
+  done and what is not. Every 50 steps it is asked to compare its work with what was asked. Notes are saved in the turn
+  and never shown as the person's words. Gap: a loop whose calls and answers differ each time is only caught by that
+  look, so credit is then the limit. Model windows are in `context::window`; a model not listed is taken as 128k. A picture counts as 1,600 tokens
   whatever its file size (`PICTURE_TOKENS`, an estimate).
 - **Progressive tools load per chat session:** `load_tools` adds tools to the session and `unload_tools` removes
   them; loaded tools stay offered on later replies in the same chat until unloaded. A new chat starts with only the
