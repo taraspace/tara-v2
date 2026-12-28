@@ -131,6 +131,13 @@ impl Spaces {
             "created_at": file.created_at,
             "url": self.address(space, file, viewer, who.link),
         });
+        // Straight from the bucket, for what is slow to pass through here. Only someone just let in to see the file gets
+        // one; it then opens that file, for anyone who has it, until it ends (ten minutes at most).
+        if ["image/", "video/", "audio/"].iter().any(|kind| file.content_type.starts_with(kind))
+            && let Some(direct) = self.storage.direct(&file.key(space.id), served(&file.content_type))
+        {
+            shown["direct"] = json!(direct);
+        }
         if who.owner || own {
             shown["state"] = json!(file.state);
             shown["seenBy"] = json!(file.audience);
@@ -397,15 +404,7 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
         status,
         [
             // Text of any sort is shown as plain text, so nothing in it ever runs.
-            (
-                header::CONTENT_TYPE,
-                match file.content_type.as_str() {
-                    kind if kind.starts_with("text/") => "text/plain; charset=utf-8".to_owned(),
-                    // Browsers that can play a MOV do, but some refuse its own name.
-                    "video/quicktime" => "video/mp4".to_owned(),
-                    kind => kind.to_owned(),
-                },
-            ),
+            (header::CONTENT_TYPE, served(&file.content_type).to_owned()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             (header::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox".to_owned()),
             (header::REFERRER_POLICY, "no-referrer".to_owned()),
@@ -425,6 +424,16 @@ async fn content(State(app): State<Spaces>, headers: HeaderMap, Path((slug, id))
         response.headers_mut().insert(header::CONTENT_RANGE, range);
     }
     Ok(response)
+}
+
+/// What a file is sent as.
+fn served(kind: &str) -> &str {
+    match kind {
+        kind if kind.starts_with("text/") => "text/plain; charset=utf-8",
+        // Browsers that can play a MOV do, but some refuse its own name.
+        "video/quicktime" => "video/mp4",
+        kind => kind,
+    }
 }
 
 /// Pictures and text open in place; anything else is saved.

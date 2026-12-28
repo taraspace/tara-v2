@@ -62,7 +62,7 @@ export function SoundPlayer({ track, list, url, onFollow, broken }: { track: Tra
 }
 
 /** A video with the same controls. In full screen they step aside while it plays. */
-export function VideoPlayer({ name, url, fresh, broken }: { name: string; url: string; fresh: () => Promise<string>; broken: (why: string) => ReactNode }) {
+export function VideoPlayer({ name, url, fresh, broken }: { name: string; url: string; fresh: (direct: boolean) => Promise<string>; broken: (why: string) => ReactNode }) {
   const [media, setMedia] = useState<HTMLVideoElement | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [full, setFull] = useState(false);
@@ -73,7 +73,7 @@ export function VideoPlayer({ name, url, fresh, broken }: { name: string; url: s
 
   useEffect(() => {
     if (!media) return;
-    const stop = keepPlaying(media, url, () => renew.current(), setProblem);
+    const stop = keepPlaying(media, url, (direct) => renew.current(direct), setProblem);
     const leave = takeTurns(media);
     return () => { leave(); stop(); };
   }, [media, url]);

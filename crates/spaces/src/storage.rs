@@ -19,6 +19,8 @@ pub struct R2 {
     pub bucket: String,
     pub access_key: String,
     pub secret_key: String,
+    /// Whether people are given links straight to the bucket (`SPACES_DIRECT=1`). Off: see docs/areas/spaces.md.
+    pub direct: bool,
 }
 
 #[derive(Clone)]
@@ -49,6 +51,7 @@ impl Storage {
                 bucket: set("SPACES_R2_BUCKET")?,
                 access_key: set("SPACES_R2_ACCESS_KEY_ID")?,
                 secret_key: set("SPACES_R2_SECRET_ACCESS_KEY")?,
+                direct: set("SPACES_DIRECT").as_deref() == Some("1"),
             })
         })();
         match (r2, set("SPACES_DIR")) {
@@ -80,6 +83,26 @@ impl Storage {
             Storage::R2(r2) => Some(r2.presign("GET", key, seconds)),
             _ => None,
         }
+    }
+
+    /// Like `presign_get`, for a picture, sound or video shown on a page: it is served as `kind`, straight from the
+    /// bucket. Links made in the same five minutes are the same, so a browser that has a picture keeps it; each lasts
+    /// between five and ten minutes.
+    pub fn direct(&self, key: &str, kind: &str) -> Option<String> {
+        let Storage::R2(r2) = self else { return None };
+        if !r2.direct {
+            return None;
+        }
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        // Only types this crate itself told from the bytes come here; `/` is the one character of theirs to escape.
+        let kind = kind.replace('/', "%2F");
+        Some(r2.presign_at(
+            "GET",
+            key,
+            now - now % (DIRECT_SECONDS / 2),
+            DIRECT_SECONDS,
+            &format!("&response-content-type={kind}"),
+        ))
     }
 
     /// A link that writes one object, by PUT, for `seconds`: the browser sends a large file straight to the bucket and
@@ -182,6 +205,9 @@ impl Storage {
     }
 }
 
+/// The longest a direct link opens its file.
+const DIRECT_SECONDS: u64 = 600;
+
 /// The longest one answer to a player may take. It asks again, for the rest, if it is cut off.
 const OPEN_SECONDS: u64 = 60 * 60;
 
@@ -253,14 +279,19 @@ impl R2 {
     }
 
     fn presign(&self, method: &str, key: &str, seconds: u64) -> String {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        self.presign_at(method, key, now, seconds, "")
+    }
+
+    /// `more` is further query, escaped, in order and after `X-Amz-` in the alphabet; the signature covers it.
+    fn presign_at(&self, method: &str, key: &str, from: u64, seconds: u64, more: &str) -> String {
         let host = format!("{}.r2.cloudflarestorage.com", self.account_id);
         let path = format!("/{}/{key}", self.bucket);
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        let time = timestamp(now);
+        let time = timestamp(from);
         let scope = format!("{}/auto/s3/aws4_request", &time[..8]);
         let credential = format!("{}%2F{}", self.access_key, scope.replace('/', "%2F"));
         let query =
-            format!("X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={credential}&X-Amz-Date={time}&X-Amz-Expires={seconds}&X-Amz-SignedHeaders=host");
+            format!("X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={credential}&X-Amz-Date={time}&X-Amz-Expires={seconds}&X-Amz-SignedHeaders=host{more}");
         let canonical = format!("{method}\n{path}\n{query}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD");
         let to_sign = format!("AWS4-HMAC-SHA256\n{time}\n{scope}\n{}", hex(&Sha256::digest(canonical.as_bytes())));
         let signing = [&time[..8], "auto", "s3", "aws4_request"]
@@ -394,6 +425,68 @@ mod tests {
         for wrong in ["", "zz", &"é".repeat(32)] {
             assert!(!signed(b"k", "data", wrong));
         }
+    }
+
+    fn bucket(direct: bool) -> Storage {
+        Storage::R2(Box::new(R2 {
+            client: reqwest::Client::new(),
+            account_id: "account".into(),
+            bucket: "bucket".into(),
+            access_key: "access".into(),
+            secret_key: "very-secret".into(),
+            direct,
+        }))
+    }
+
+    #[test]
+    fn a_direct_link_opens_one_file_for_ten_minutes_at_most() {
+        let link = bucket(true).direct("spaces/a/b", "video/mp4").unwrap();
+        assert!(link.starts_with("https://account.r2.cloudflarestorage.com/bucket/spaces/a/b?"), "{link}");
+        assert!(link.contains("&X-Amz-Expires=600&") && link.contains("&response-content-type=video%2Fmp4&X-Amz-Signature="));
+        assert!(!link.contains("very-secret"));
+        let signature = |link: &str| link.rsplit_once('=').unwrap().1.to_owned();
+        for other in [bucket(true).direct("spaces/a/c", "video/mp4"), bucket(true).direct("spaces/a/b", "text/html")] {
+            assert_ne!(signature(&link), signature(&other.unwrap()));
+        }
+        for off in [Storage::Off, bucket(false)] {
+            assert!(off.direct("spaces/a/b", "video/mp4").is_none());
+        }
+    }
+
+    /// Against the real bucket (`SPACES_DIRECT=1` too), with a file of its own that it deletes: what a direct link opens, and what it does not.
+    #[tokio::test]
+    #[ignore = "needs a real R2 bucket"]
+    async fn r2_direct_link() {
+        let storage = Storage::read(reqwest::Client::new(), |name| std::env::var(name).ok());
+        let key = format!("check/{}", uuid::Uuid::new_v4());
+        storage.put(&key, Bytes::from(vec![7; 8 << 20])).await.unwrap();
+        let link = storage.direct(&key, "video/mp4").unwrap();
+        let client = reqwest::Client::new();
+        let ask = async |url: String| client.get(url).header("range", "bytes=0-9").send().await.unwrap();
+        let good = ask(link.clone()).await;
+        let (status, kind) = (good.status().as_u16(), good.headers()["content-type"].to_str().unwrap().to_owned());
+        let mut refused = Vec::new();
+        for wrong in [
+            link.replace(&key, "check/other"),
+            link.replace("video%2Fmp4", "text%2Fhtml"),
+            link.replace("Expires=600", "Expires=60000"),
+            link.split_once('?').unwrap().0.to_owned(),
+        ] {
+            refused.push(ask(wrong).await.status().as_u16());
+        }
+        let written = client.put(link.clone()).body("x").send().await.unwrap().status().as_u16();
+        for round in 1..=3 {
+            let began = std::time::Instant::now();
+            let answer = client.get(link.clone()).send().await.unwrap();
+            let first = began.elapsed();
+            let size = answer.bytes().await.unwrap().len();
+            println!("round {round}: first byte {first:?}, {size} bytes in {:?}", began.elapsed());
+        }
+        storage.delete(&key).await.unwrap();
+        let after = ask(link).await.status().as_u16();
+        println!("good {status} {kind}, changed links {refused:?}, write {written}, after deleting {after}");
+        assert_eq!((status, kind.as_str(), after), (206, "video/mp4", 404));
+        assert!(refused.iter().all(|status| (400..=403).contains(status)) && written == 403);
     }
 
     /// Against the real bucket: `cargo test -p tara-spaces r2_round_trip -- --ignored` with `SPACES_R2_*` set.
