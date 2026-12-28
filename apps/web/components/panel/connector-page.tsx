@@ -2,7 +2,7 @@
 
 /** One service in the Connectors app: what it is for, whether it is connected, and everything Tara can do with it. */
 import { useEffect, useState, type ReactNode } from "react";
-import { Bug, Cable, ChevronDown, Cloud, Database, FileText, GitBranch, ListTodo, Search, SquareKanban, Triangle, type LucideIcon } from "lucide-react";
+import { Bug, Cable, ChevronDown, Cloud, Database, FileText, GitBranch, ListTodo, NotebookPen, Search, SquareKanban, Triangle, type LucideIcon } from "lucide-react";
 
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
@@ -12,7 +12,7 @@ import { inShort, send, splitTools, toolName, type Connector, type ConnectorTool
 import { isWide, usePanelStore } from "@/stores/panel-store";
 
 const ICONS: Record<string, LucideIcon> = {
-  github: GitBranch, vercel: Triangle, notion: FileText, linear: ListTodo, atlassian: SquareKanban, sentry: Bug, neon: Database, cloudflare: Cloud,
+  github: GitBranch, vercel: Triangle, notion: FileText, linear: ListTodo, atlassian: SquareKanban, sentry: Bug, neon: Database, cloudflare: Cloud, colab: NotebookPen,
 };
 
 export function ServiceIcon({ id, large }: { id: string; large?: boolean }) {

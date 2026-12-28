@@ -152,6 +152,7 @@ async fn world(secret_only: bool) -> Option<World> {
         examples: &[],
         mcp: format!("{base}/mcp").leak(),
         auth: Way::Discover,
+        wait: std::time::Duration::from_secs(60),
     }]
     .leak();
     let auth = Auth::new(

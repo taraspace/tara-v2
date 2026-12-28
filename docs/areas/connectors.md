@@ -7,8 +7,11 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
 - **Services** are the `CATALOG` list. `Auth::Discover` (Vercel, Notion, Linear, Atlassian, Sentry, Neon, Cloudflare)
   follows the MCP authorization spec and needs no keys: adding one is one entry, then
   `cargo test -p tara-connectors -- --ignored --nocapture` reads whether it lets Tara register. `Auth::App` is our own
-  OAuth app: only GitHub (`https://api.githubcopilot.com/mcp/`, `GITHUB_CONNECTOR_CLIENT_ID`/`_SECRET`, callback
+  OAuth app: GitHub (`https://api.githubcopilot.com/mcp/`, `GITHUB_CONNECTOR_CLIENT_ID`/`_SECRET`, callback
   `{WEB_ORIGIN}/v1/connectors/callback`), which shows no Connect button until those two are set.
+- **Google Colab** is `Auth::App` too (`COLAB_CONNECTOR_CLIENT_ID`/`_SECRET`, same callback), since Google takes no
+  registration. Each member signs in with their own Google account and runs code on their own Colab, never on ours. Its
+  tools get 630 seconds (`wait`); every other service's get 60.
 - **Tara as a client:** our client metadata document (`/v1/connectors/client.json`) where the service reads one and the
   site is https, else registered once and kept in `core.connector_client` (secret sealed), with a secret when the
   service takes no public clients. Registered again when the service says it does not know Tara, when the secret runs
@@ -32,6 +35,7 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   services' logos. `group` and `examples` are in the `CATALOG`; a new service needs an icon in `connector-page.tsx`.
 - **Tests:** `crates/connectors/tests/sign_in.rs`, against a stand-in service whose refresh tokens work once.
 
-Gaps: of the services added on 2026-12-27 only Notion has been signed in to for real, and any other may only accept
+Gaps: Colab was signed in to for real on 2026-12-28 (local only), and Google may show an unverified-app warning until it reviews that
+permission; of the services added on 2026-12-27 only Notion has been signed in to for real, and any other may only accept
 clients it has approved; tools cannot be listed before connecting, since services show them only to a signed-in person; disconnecting forgets the tokens here but does not cancel them at the service; an MCP session is opened
 per call; not in `@tara/sdk`; MCP and API keys cannot use it; no CLI or desktop screen.

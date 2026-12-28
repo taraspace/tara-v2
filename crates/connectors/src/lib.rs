@@ -4,7 +4,7 @@
 //! connector says which it is (`Kind`, shown to the member as `type`: `oauth` or `mcp`):
 //! - `Discover` (kind `mcp`): the MCP authorization spec (protected-resource metadata, then a client metadata document
 //!   served by us when the service reads them, else dynamic client registration, and PKCE);
-//! - `App`: our own OAuth app at the service, for services that do not let clients register (GitHub).
+//! - `App`: our own OAuth app at the service, for services that do not let clients register (GitHub, Google Colab).
 //!
 //! What keeps a sign-in working: only the browser that started one may finish it; one caller renews at a time, with the
 //! client the tokens were given to; a token the service refuses early is renewed and the call made again; and one that
@@ -80,7 +80,11 @@ pub struct Connector {
     pub examples: &'static [&'static str],
     pub mcp: &'static str,
     pub auth: Auth,
+    /// How long one of its tools may take.
+    pub wait: Duration,
 }
+
+const MINUTE: Duration = Duration::from_secs(60);
 
 pub const CATALOG: &[Connector] = &[
     Connector {
@@ -97,6 +101,7 @@ pub const CATALOG: &[Connector] = &[
             scope: "repo read:org read:user workflow",
             env: "GITHUB_CONNECTOR",
         },
+        wait: MINUTE,
     },
     Connector {
         id: "vercel",
@@ -107,6 +112,7 @@ pub const CATALOG: &[Connector] = &[
         examples: &["Did my last deployment work?", "Why did my latest build fail?"],
         mcp: "https://mcp.vercel.com",
         auth: Auth::Discover,
+        wait: MINUTE,
     },
     Connector {
         id: "notion",
@@ -117,6 +123,7 @@ pub const CATALOG: &[Connector] = &[
         examples: &["Find my notes about a project and sum them up", "Turn this chat into a new page"],
         mcp: "https://mcp.notion.com/mcp",
         auth: Auth::Discover,
+        wait: MINUTE,
     },
     Connector {
         id: "linear",
@@ -127,6 +134,7 @@ pub const CATALOG: &[Connector] = &[
         examples: &["What is assigned to me right now?", "Make an issue from this chat"],
         mcp: "https://mcp.linear.app/mcp",
         auth: Auth::Discover,
+        wait: MINUTE,
     },
     Connector {
         id: "atlassian",
@@ -137,6 +145,7 @@ pub const CATALOG: &[Connector] = &[
         examples: &["Which Jira issues are assigned to me?", "Find the Confluence page about onboarding"],
         mcp: "https://mcp.atlassian.com/v1/mcp",
         auth: Auth::Discover,
+        wait: MINUTE,
     },
     Connector {
         id: "sentry",
@@ -147,6 +156,7 @@ pub const CATALOG: &[Connector] = &[
         examples: &["What are my newest unresolved errors?", "Explain my most frequent error"],
         mcp: "https://mcp.sentry.dev/mcp",
         auth: Auth::Discover,
+        wait: MINUTE,
     },
     Connector {
         id: "neon",
@@ -157,6 +167,7 @@ pub const CATALOG: &[Connector] = &[
         examples: &["List my database projects", "Which tables does my main database have?"],
         mcp: "https://mcp.neon.tech/mcp",
         auth: Auth::Discover,
+        wait: MINUTE,
     },
     Connector {
         id: "cloudflare",
@@ -167,6 +178,26 @@ pub const CATALOG: &[Connector] = &[
         examples: &["List my Workers", "Show the DNS records of one of my domains"],
         mcp: "https://mcp.cloudflare.com/mcp",
         auth: Auth::Discover,
+        wait: MINUTE,
+    },
+    // Google lets no client register itself. Each member signs in with their own Google account, and everything runs on
+    // their own Colab. `offline` gives a refresh token, and only `consent` gives one again at a second sign-in.
+    Connector {
+        id: "colab",
+        kind: Kind::Mcp,
+        name: "Google Colab",
+        description: "Run Python on your own Colab machines, with a GPU or TPU when your plan has one",
+        group: "Code and hosting",
+        examples: &["Which Colab machines can I use?", "Run a short Python test on my Colab"],
+        mcp: "https://colaboratory.googleapis.com/mcp",
+        auth: Auth::App {
+            authorize: "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=select_account%20consent",
+            token: "https://oauth2.googleapis.com/token",
+            scope: "https://www.googleapis.com/auth/colaboratory",
+            env: "COLAB_CONNECTOR",
+        },
+        // Colab itself stops waiting for code after 600 seconds.
+        wait: Duration::from_secs(630),
     },
 ];
 
@@ -929,7 +960,7 @@ impl Connectors {
         let mut value = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| ENDED.to_string())?;
         value.set_sensitive(true);
         let headers = HeaderMap::from_iter([(header::AUTHORIZATION, value)]);
-        Remote::open(url, headers, Transport::Http, self.allow_local).await
+        Ok(Remote::open(url, headers, Transport::Http, self.allow_local).await?.waiting(c.wait))
     }
 
     /// A session and the service's tools. Nothing has been done at the service yet, so a token it refuses is renewed
@@ -1224,4 +1255,27 @@ async fn callback(State(c): State<Connectors>, headers: HeaderMap, Query(back): 
     };
     let sep = if path.contains('?') { '&' } else { '?' };
     Redirect::to(&format!("{}{path}{sep}connector={connector}&connect={outcome}", c.web)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colab_asks_google_which_account_and_for_a_lasting_sign_in() {
+        let colab = CATALOG.iter().find(|c| c.id == "colab").unwrap();
+        let Auth::App { authorize, scope, .. } = &colab.auth else {
+            panic!("Google takes no registration")
+        };
+        let url = reqwest::Url::parse(&with_query(authorize, &[("client_id", "cid"), ("scope", scope)])).unwrap();
+        let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        for (name, value) in [
+            ("access_type", "offline"),
+            ("prompt", "select_account consent"),
+            ("client_id", "cid"),
+            ("scope", "https://www.googleapis.com/auth/colaboratory"),
+        ] {
+            assert!(pairs.contains(&(name.into(), value.into())), "{url} lacks {name}");
+        }
+    }
 }
