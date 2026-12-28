@@ -74,6 +74,10 @@ const KITS: &[Of] = &[
         about: "make and edit videos and Shorts, Tara's voice, captions",
         tools: &["edit_video_file", "narrate", "see_video"],
         words: &[
+            "3d",
+            "three.js",
+            "render",
+            "animation",
             "video",
             "clip",
             "short",
@@ -110,7 +114,7 @@ const KITS: &[Of] = &[
             "คลิป",
             "เสียง",
         ],
-        ready: &["video", "youtube", "tiktok", "voiceover", "slideshow", "montage", "ဗီဒီယို", "วิดีโอ", "คลิป"],
+        ready: &["3d", "video", "youtube", "tiktok", "voiceover", "slideshow", "montage", "ဗီဒီယို", "วิดีโอ", "คลิป"],
     },
     Of {
         name: "pictures",

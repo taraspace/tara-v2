@@ -24,3 +24,15 @@ from all that are set up (pictures: Google, Meta; voices: Google, Sarvam, Polly 
 her. If the provider fails she is told the others, and drawing it herself with the design tools (then `export_design`),
 and chooses again; a person out of credit, or a refused picture, does not open the choice. A new model is offered by its
 name at once; add what it is good at to `KNOWN`. Gap: a person's own Make on the Images screen still uses one model.
+
+**3D video (`scripts/e2b/render3d.mjs`):** `tara-render3d scene.js out.mp4` draws a three.js scene (r170, as in artifacts) with
+no graphics card: Chromium headless with SwiftShader, one frame at a time by frame number, raw pixels to ffmpeg. It is in the
+medium and large sandbox images only (`scripts/e2b-templates.ts`; the core offers a size when `E2B_TEMPLATE_MEDIUM` or
+`E2B_TEMPLATE_LARGE` names its image, in production a variable of the GitHub environment `beta`). There is no tool of its own:
+the video guide (`guides.rs`) has Tara write the scene, test it at 4 frames a second, look at it with `see_video`, render,
+`save_sandbox_file`, and then it is a file in a Space like any other, for the editor or `edit_video_file`. `--loop` repeats
+a movement that ends where it began, so a long video costs a short one. After changing the script, build the images again.
+Measured on E2B on 2026-12-28, seconds a frame at full quality, medium then large: a simple wave at 720p 0.17 and 0.11; shapes with
+reflections and soft shadows at 720p 0.39 and 0.25, at 1080p 0.71 and 0.46; up to 9 seconds more to start. A 20 second wave (5 seconds
+looped 4 times) took 22 and 16 seconds. Gaps: no button to export an artifact's scene; screens, CLI and programs have it only
+by asking Tara; graphics-card looks (ray tracing, heavy reflections) are too slow.
