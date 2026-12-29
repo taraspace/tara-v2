@@ -24,7 +24,6 @@ tara-argus.workspace = true
 tara-lsi.workspace = true
 tara-audit.workspace = true
 tara-nexteditor.workspace = true
-tara-swarm.workspace = true
 tara-brain.workspace = true
 tara-factory.workspace = true
 tara-fellows.workspace = true

@@ -586,10 +586,10 @@ const KITS: &[Of] = &[
     },
     Of {
         name: "feeds",
-        about: "Unslop short videos and the Swarm feed",
-        tools: &["unslop_feed", "unslop_*", "swarm_feed", "swarm_*"],
-        words: &["unslop", "swarm", "feed", "post"],
-        ready: &["unslop", "swarm"],
+        about: "Unslop, a feed of short videos",
+        tools: &["unslop_feed", "unslop_*"],
+        words: &["unslop", "feed", "post"],
+        ready: &["unslop"],
     },
     Of {
         name: "secrets",

@@ -39,7 +39,6 @@ tara-gather = { path = "crates/gather" }
 tara-lsi = { path = "crates/lsi" }
 tara-audit = { path = "crates/audit" }
 tara-nexteditor = { path = "crates/nexteditor" }
-tara-swarm = { path = "crates/swarm" }
 tara-brain = { path = "crates/brain" }
 tara-factory = { path = "crates/factory" }
 tara-fellows = { path = "crates/fellows" }

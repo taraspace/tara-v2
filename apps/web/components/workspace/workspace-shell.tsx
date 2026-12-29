@@ -24,7 +24,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
   const pathname = usePathname();
   const guest = useViewer().status === "guest";
   // Signed out, there is only the new-chat screen and booking links, and no sidebar to open.
-  const allowed = !guest || pathname === "/chat" || pathname.startsWith("/book/") || pathname === "/inswarmgen" || pathname.startsWith("/inswarmgen/");
+  const allowed = !guest || pathname === "/chat" || pathname.startsWith("/book/");
   const [sidebarOpen, setSidebarOpen] = useState(openAtStart);
   useEffect(() => {
     if (!allowed) router.replace("/chat");

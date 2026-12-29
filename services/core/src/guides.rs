@@ -69,8 +69,7 @@ const ADS: &str = "Tara Ads (ads_campaigns, ads_create_campaign, ads_creator, ad
 const FACTORY: &str = "Tara Factory (factory_create, factory_write_file, factory_lint, factory_publish, factory_install, factory_apps, factory_my_apps: build a private Orbit app from files, lint/compile it, publish it for yourself or share it, and use published app actions like astroguru_submit; publish and install ask first; after factory_publish the author is installed automatically)";
 const LISTINGS: &str =
     "Projects (project_rules, check_project_link, submit_project: a directory members list their own work in, live at once; list_projects to browse)";
-const FEEDS: &str = "Unslop (unslop_feed, unslop_mine, unslop_upload: a feed of short vertical videos; upload takes a video file from the person's Spaces, an AI judge scores it on their credit, and it is shown only if it passes).\n\
-Swarm is a hosted app with its own sign-in and database: a live feed of interfaces people make. Manage the person's Swarm profile and who sees each artifact from here: when they say \"I want people who follow me to see this\" find the artifact with swarm_my_items and call swarm_set_audience with followers; public means anyone, private means only them. If Swarm says the account is not linked, tell them to open Swarm, go to Profile and press Connect Tara.";
+const FEEDS: &str = "Unslop (unslop_feed, unslop_mine, unslop_upload: a feed of short vertical videos; upload takes a video file from the person's Spaces, an AI judge scores it on their credit, and it is shown only if it passes).";
 
 #[cfg(test)]
 mod tests {

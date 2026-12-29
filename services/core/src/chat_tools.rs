@@ -165,7 +165,6 @@ pub struct ChatTools {
     pub argus: tara_argus::Argus,
     pub lsi: tara_lsi::Lsi,
     pub nexteditor: tara_nexteditor::Nexteditor,
-    pub swarm: tara_swarm::Swarm,
     pub code: tara_code::Code,
     pub platform: tara_platform::Platform,
     pub connectors: tara_connectors::Connectors,
@@ -433,11 +432,6 @@ impl ChatTools {
             }
             if self.nexteditor.specs().iter().any(|tool| tool.name == name) {
                 let result = self.nexteditor.run(account, name, arguments).await.map_err(|error| error.1);
-                record(name, result.is_ok());
-                return result;
-            }
-            if self.swarm.specs().iter().any(|tool| tool.name == name) {
-                let result = self.swarm.run(account, name, arguments, once).await.map_err(|error| error.1);
                 record(name, result.is_ok());
                 return result;
             }
@@ -1707,15 +1701,6 @@ impl Tools for ChatTools {
                 repeatable: true,
                 ask_first: false,
                 area: "nexteditor".into(),
-            }))
-            // Swarm is a hosted app: reads repeat safely; changing who sees an artifact asks first.
-            .chain(self.swarm.specs().into_iter().map(|tool| ToolSpec {
-                name: tool.name.into(),
-                description: tool.description.into(),
-                input_schema: tool.input_schema,
-                repeatable: !tool.ask_first,
-                ask_first: tool.ask_first,
-                area: "swarm".into(),
             }))
             // Not repeatable: opening starts a paid machine, and saving pushes a commit.
             .chain(self.code.specs().into_iter().map(|tool| ToolSpec {
