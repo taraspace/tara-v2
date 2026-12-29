@@ -141,7 +141,8 @@ pub fn shrink(messages: &mut [Value], keep_from: usize, result_chars: usize) -> 
                     message["content"] = json!(cut_text(text, CUT_TEXT_CHARS / 2, "text"));
                     changed += 1;
                 }
-                for call in message["tool_calls"].as_array_mut().into_iter().flatten() {
+                // Not `message["tool_calls"]`: on a mutable message that adds the missing key as null.
+                for call in message.get_mut("tool_calls").and_then(Value::as_array_mut).into_iter().flatten() {
                     if let Some(cut) = call["function"]["arguments"].as_str().and_then(cut_arguments) {
                         call["function"]["arguments"] = json!(cut);
                         changed += 1;

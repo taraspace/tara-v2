@@ -13,7 +13,7 @@ cannot set another gateway; a chat on another gateway still offers Tara's model 
 
 **OpenCode Go (provider `opencode`, 2026-12-29):** one flat monthly plan serves small models of several makers (MiMo, Muse Ember, Hy4.1 flash, GPT 6 Luna,
 and the Flash models of Qwen, GLM, DeepSeek and MiniMax) at `opencode.ai/inference/go/openai/v1`. Every call carries `x-opencode-session`, a hash made in
-`crates/gateway/src/opencode.rs`, else it is refused. Members pay twice the list price. The plan has limits for all of TaraSpace together (5 hours, a week, a month;
+`crates/gateway/src/opencode.rs`, else it is refused. It also refuses a message with `"tool_calls": null` (`route.rs` leaves such a null out for every provider). Members pay twice the list price. The plan has limits for all of TaraSpace together (5 hours, a week, a month;
 GPT 6 Luna and MiniMax have the smallest): past one the model answers "unavailable" and nobody is charged. The plan is meant for one buyer's own coding tools and its
 terms forbid passing it on without OpenCode's written yes; the owner said on 2026-12-29 that OpenCode agreed. Muse Ember and GPT 6 Luna keep requests 30 days and refuse some regions.
 
