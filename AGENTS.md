@@ -140,6 +140,7 @@ everywhere. A new area gets a new file and one line below.
 - `argus.md`: `crates/argus`, own database
 - `audit.md`: `crates/audit`
 - `nexteditor.md`: `crates/nexteditor`
+- `astrology.md`: `crates/astrology`
 - `on-device-ai.md`: `local-ai-app.tsx`, browser tools
 - `leaderboard.md`: `crates/leaderboard`
 - `projects.md`: `crates/projects`

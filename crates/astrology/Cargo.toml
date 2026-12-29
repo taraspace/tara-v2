@@ -1,0 +1,21 @@
+[package]
+name = "tara-astrology"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+serde.workspace = true
+serde_json.workspace = true
+tara-db.workspace = true
+uuid.workspace = true
+# The planets (Apache-2.0). Pinned: a new version is taken only after `tests/horizons.rs` passes on it.
+# `kernel-autodownload` stays off, so nothing here reaches the network.
+xalen-ayanamsa = "=0.7.0"
+xalen-coords = "=0.7.0"
+xalen-ephem = "=0.7.0"
+xalen-houses = "=0.7.0"
+xalen-time = "=0.7.0"
+xalen-vedic = "=0.7.0"

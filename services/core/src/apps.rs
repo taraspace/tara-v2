@@ -14,6 +14,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tara_astrology::Astrology;
 use tara_audit::Audit;
 use tara_auth::Auth;
 use tara_calendar::Calendar;
@@ -79,6 +80,7 @@ pub const NEEDS_NOBODY: &[&str] = &[
     "skills",
     "audit",
     "nexteditor",
+    "astrology",
     "interpreter",
     "unslop",
     "ads",
@@ -273,6 +275,27 @@ const APPS: &[Manifest] = &[
         description: "Live search of NextEditor's course catalog (narrated coding and career lessons, many in Burmese) to find what to study; each course and lesson opens on nexteditor.dev",
         keywords: &[
             "learn", "study", "course", "lesson", "tutorial", "class", "teach", "coding", "career", "burmese", "myanmar", "playlist",
+        ],
+    },
+    Manifest {
+        app: "astrology",
+        name: "Astrology",
+        description: "Burmese astrology (Myanmar date, birth weekday sign, Mahabote house, marked days), Vedic and Western birth charts, life periods and marriage matching, worked out exactly and for free",
+        keywords: &[
+            "baydin",
+            "ဗေဒင်",
+            "ဇာတာ",
+            "မဟာဘုတ်",
+            "ดูดวง",
+            "horoscope",
+            "zodiac",
+            "birth",
+            "chart",
+            "kundli",
+            "mahabote",
+            "myanmar",
+            "burmese",
+            "calendar",
         ],
     },
     Manifest {
@@ -481,6 +504,7 @@ pub(crate) enum Kind {
     Argus,
     Audit,
     Nexteditor,
+    Astrology,
     Markets,
     Tipitaka,
     Projects,
@@ -518,6 +542,7 @@ pub const SCREENS: &[&str] = &[
     "models",
     "audit",
     "nexteditor",
+    "astrology",
     "lsi",
     "markets",
     "tipitaka",
@@ -773,6 +798,7 @@ pub struct Services {
     pub audit: Audit,
     /// NextEditor's public course catalog, read live and kept a few minutes.
     pub nexteditor: Nexteditor,
+    pub astrology: Astrology,
     pub markets: Markets,
     pub tipitaka: Tipitaka,
     pub projects: Projects,
@@ -896,6 +922,7 @@ impl Apps {
             "argus" => (Kind::Argus, actions!(services.argus.specs())),
             "audit" => (Kind::Audit, actions!(services.audit.specs())),
             "nexteditor" => (Kind::Nexteditor, actions!(services.nexteditor.specs())),
+            "astrology" => (Kind::Astrology, actions!(services.astrology.specs())),
             "markets" => (Kind::Markets, actions!(services.markets.specs())),
             "tipitaka" => (Kind::Tipitaka, actions!(services.tipitaka.specs())),
             "projects" => (Kind::Projects, actions!(services.projects.specs())),
@@ -958,6 +985,7 @@ impl Apps {
             Kind::Argus => services.argus.run(user, tool, arguments, once).await,
             Kind::Audit => services.audit.run_action(user, tool, arguments, once).await,
             Kind::Nexteditor => services.nexteditor.run(user, tool, arguments).await,
+            Kind::Astrology => services.astrology.run(user, tool, arguments),
             Kind::Markets => services.markets.run(user, tool, arguments).await,
             Kind::Tipitaka => services.tipitaka.run(tool, arguments).await,
             Kind::Projects => services.projects.run(user, tool, arguments, once).await,
@@ -1099,6 +1127,7 @@ mod tests {
                 "skills",
                 "audit",
                 "nexteditor",
+                "astrology",
                 "interpreter",
                 "unslop",
                 "ads",
