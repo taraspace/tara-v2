@@ -4,7 +4,6 @@ import type { ActionShow } from "@tara/sdk";
 import { create } from "zustand";
 
 import { EMPTY_VIEW, isApp, parseView, type AppId, type OrbitView } from "@/lib/orbit/apps";
-import { isHostedApp } from "@/lib/orbit/hosted";
 import { MAX_PICTURES, type Picture } from "@/lib/pictures";
 import { TOOLS, type PenStep } from "@/lib/images/client";
 import { readAsk, type AiAsk } from "@/lib/images/target";
@@ -47,9 +46,6 @@ export type PanelState = OrbitView & {
   /** A page Tara started on a machine, for the Code app to show. Never saved. */
   preview: { sandboxId: string; port: number } | null;
   setPreview: (preview: { sandboxId: string; port: number } | null) => void;
-  /** Where a hosted app is pointed when a URL names a path (`/inswarmgen/...`). Not part of a session's view. */
-  hostedPath: string;
-  setHostedPath: (app: AppId, path: string) => void;
   /** The subagents of a reply, shown over the open app; `agent` null is their list. Never saved. */
   watching: { chat: string; turn: string; agent: string | null } | null;
   watch: (watching: PanelState["watching"]) => void;
@@ -189,10 +185,6 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       file: null,
       watch: (watching) => set({ watching, file: null }),
       showFile: (file) => set({ file, watching: null }),
-      hostedPath: "",
-      setHostedPath: (app, path) => {
-        if (isHostedApp(app)) set({ hostedPath: path.replace(/^\/+/, "").slice(0, 300) });
-      },
       changed: 0,
       unseen: false,
       said: null,
@@ -235,7 +227,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         const fresh = session ? EMPTY_VIEW : { ...EMPTY_VIEW, tabs: state.tabs.filter((app) => hasUnsaved(app) || (app === "gather" && state.call)) };
         set({
           ...((session && kept[session]) || fresh), session, kept, unseen: false, watching: null, file: null,
-          ...(session ? {} : { imageAsk: null, secretAsk: null, preview: null, painting: null, screen: null, hostedPath: "" }),
+          ...(session ? {} : { imageAsk: null, secretAsk: null, preview: null, painting: null, screen: null }),
         });
         // Pictures waiting in the message box stay with the message they were meant for.
         // Before `init` there are none to move: the ones kept over a reload are read there.
@@ -253,8 +245,6 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         watching: null, file: null,
         tabs: state.tabs.includes(app) ? state.tabs : [...state.tabs, app],
         unseen: app === "artifacts" ? false : state.unseen,
-        // Opening a hosted app from the launcher starts at its root; a URL that names a path sets it right after.
-        hostedPath: isHostedApp(app) && state.active !== app ? "" : state.hostedPath,
       })),
       home: () => set({ active: null, watching: null, file: null }),
       closeTab: (app) => {
@@ -380,7 +370,7 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       reset: () => {
         setAttached([]);
         waiting.clear();
-        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, watching: null, file: null, painting: null, hostedPath: "", unseen: false });
+        set({ stashed: null, ...EMPTY_VIEW, session: null, kept: {}, library: [], call: null, secretAsk: null, imageAsk: null, preview: null, watching: null, file: null, painting: null, unseen: false });
       },
       browse: () => {
         set((state) => ({ open: true, active: null, homeTick: state.homeTick + 1 }));

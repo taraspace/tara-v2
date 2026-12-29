@@ -82,7 +82,6 @@ async fn tools(db: &PgPool) -> ChatTools {
         argus: tara_argus::Argus::new(None, Storage::Off, gateway.clone(), None),
         lsi: tara_lsi::Lsi::new(None),
         nexteditor: tara_nexteditor::Nexteditor::new(None),
-        swarm: tara_swarm::Swarm::new(None, None),
         code: tara_code::Code::new(db.clone(), sandboxes, Storage::Off, connectors.clone(), secrets.clone()),
         platform: Platform::new(db.clone(), client, auth.clone(), gateway),
         connectors,

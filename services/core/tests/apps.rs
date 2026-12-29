@@ -108,7 +108,6 @@ fn app_on(db: PgPool) -> Router {
             audit,
             nexteditor: tara_nexteditor::Nexteditor::new(None),
             brain: tara_brain::Brain::new(db.clone()),
-            swarm: tara_swarm::Swarm::new(None, None),
             distributors: tara_distributors::Distributors::new(db.clone()),
             platform: tara_platform::Platform::new(db, client, auth.clone(), gateway),
             live: Realtime::off(),

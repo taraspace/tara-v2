@@ -36,9 +36,8 @@ self-serve path. This page says what exists, what is missing, and a suggested or
 - **Screens:** app list and metadata in `apps/web/lib/orbit/apps.ts`, panel wiring in
   `apps/web/components/panel/orbit-app-view.tsx`, view state in `apps/web/stores/panel-store.ts`. A core app with
   no custom screen yet can use the generic `ActionsApp` (`ACTION_APPS`).
-- **Hosted app tier (spike):** own stack and origin in a sandboxed frame with a `postMessage` bridge
-  (`apps/web/lib/orbit/hosted.ts`, `components/panel/hosted-app-frame.tsx`, `docs/hosted-apps.md`). One hardcoded
-  app today (Swarm, `inswarmgen`), with its actions in `crates/swarm`.
+- **Hosted app tier:** tried once (Swarm: own stack and origin in a sandboxed frame), removed on 2026-12-29. The code is in the
+  git history before that date.
 - **Build pieces:** Code app and E2B sandboxes (`crates/sandboxes`), GitHub connector branches/commit/PR
   (`crates/code/src/git.rs`, `crates/connectors/src/github.rs`), sandbox Gateway keys with a spend cap
   (`enable_sandbox_ai`), artifacts for quick prototypes.
@@ -154,7 +153,7 @@ newest change to the tooling system. It is a good foundation for an app platform
 4. **Decide the trust model.** Two tracks:
    - **Official app** (the goal above): PR merged into the monorepo, reviewed like core, trusted with core
      data through the contract.
-   - **Community/hosted app**: own stack in a framed origin (Swarm pattern), for people who publish without a
+   - **Community/hosted app**: own stack in a framed origin (as Swarm was), for people who publish without a
      merge. Needs a real registry, install/consent, per-app scopes, "Sign in with Tara" (OIDC), Gateway billing
      and staff takedown. `docs/orbit.md` names this tier as not built.
 5. **Moderation and takedown policy**, licence check, and a security review for anything touching money, keys
@@ -163,7 +162,7 @@ newest change to the tooling system. It is a good foundation for an app platform
 ### C. Platform pieces ("what is more")
 
 - **`core.app` registry** in the database: manifest, enable/disable per member, install/consent, permissions,
-  version, source (official or hosted), staff controls. `docs/orbit-app-actions.md` calls this the next
+  version, source (official or hosted), staff controls. This was called the next
   platform piece.
 - **A vibe-coding Orbit app** (Builder / Studio): idea → sandbox with the repo and an AI agent → preview → PR →
   review status. It sits on Code app, sandboxes, the GitHub connector and Gateway spend caps; it is a product
@@ -313,7 +312,7 @@ broker and consent:
 2. **Bring your own backend (advanced, optional).** The author runs `createAppHandler(app)` on their own
    server or serverless provider and registers the https endpoint with `hosting = 'endpoint'`. **The UI is
    still built, stored and served by Tara** from `screen.tsx` — no external Vercel/Supabase project and no
-   second sign-in (avoiding the Swarmgg pain). The endpoint is validated (public address, https, no redirects,
+   second sign-in (avoiding what made Swarm hard). The endpoint is validated (public address, https, no redirects,
    timeout, body cap), calls are signed with a per-app secret sealed in the core, and the same capabilities,
    quotas and kill switch apply.
 

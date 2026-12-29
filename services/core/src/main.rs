@@ -306,9 +306,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         client: reqwest::Client::new(),
         storage: storage.clone(),
     });
-    // Swarm is a hosted app: its origin and shared action secret come from the environment; without both it is off.
     let nexteditor = tara_nexteditor::Nexteditor::new(var("NEXTEDITOR_BASE"));
-    let swarm = tara_swarm::Swarm::new(var("SWARM_ORIGIN"), var("SWARM_ACTION_SECRET"));
     let distributors = tara_distributors::Distributors::new(db.clone());
     let platform = Platform::new(db.clone(), reqwest::Client::new(), auth.clone(), gateway.clone());
     platform.start();
@@ -356,7 +354,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             argus: argus.clone(),
             lsi: lsi.clone(),
             nexteditor: nexteditor.clone(),
-            swarm: swarm.clone(),
             code: code.clone(),
             platform: platform.clone(),
             connectors: connectors.clone(),
@@ -410,7 +407,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 lsi,
                 argus,
                 audit,
-                swarm,
                 code,
                 nexteditor,
                 distributors,

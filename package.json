@@ -8,7 +8,6 @@
     "dev:hq": "bun run --cwd apps/hq dev",
     "dev:mini": "bun run --cwd apps/mini dev",
     "dev:api": "bun run --cwd services/api dev",
-    "dev:swarm": "bun run --cwd swarmgg dev",
     "dev:desktop": "bun run --cwd apps/desktop dev",
     "tara": "bun apps/cli/src/main.ts",
     "dev:core": "cargo run -p tara-core",

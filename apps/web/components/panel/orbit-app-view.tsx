@@ -61,7 +61,6 @@ const DeploymentsApp = lazyApp("deployments", () => import("@/components/panel/d
 const DistributorApp = lazyApp("distributor", () => import("@/components/panel/distributor-app").then((module) => module.DistributorApp));
 const EditorApp = lazyApp("editor", () => import("@/components/panel/code-app").then((module) => module.EditorApp));
 const GatherApp = lazyApp("gather", () => import("@/components/panel/gather-app").then((module) => module.GatherApp));
-const HostedAppFrame = lazyApp("inswarmgen", () => import("@/components/panel/hosted-app-frame").then((module) => module.HostedAppFrame));
 const ImagesApp = lazyApp("images", () => import("@/components/panel/images-app").then((module) => module.ImagesApp));
 const InterpreterApp = lazyApp("interpreter", () => import("@/components/panel/interpreter-app").then((module) => module.InterpreterApp));
 const LeaderboardApp = lazyApp("leaderboard", () => import("@/components/panel/leaderboard-app").then((module) => module.LeaderboardApp));
@@ -134,7 +133,6 @@ export const OrbitAppView = memo(function OrbitAppView({ app, bar, onText, onAdd
         : app === "interpreter" ? <InterpreterApp bar={bar} />
         : app === "argus" ? <ArgusApp bar={bar} />
         : app === "lsi" ? <LsiApp bar={bar} onText={onText} />
-        : app === "inswarmgen" ? <HostedAppFrame app={app} bar={bar} onText={onText} />
         : app === "connectors" ? <ConnectorsApp bar={bar} />
         : app === "models" ? <ModelsApp bar={bar} />
         : app === "code" ? <CodeApp onText={onText} />

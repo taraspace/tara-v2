@@ -25,17 +25,7 @@ const SCOPE: &str = "tara";
 const SESSION_VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const STATELESS_VERSION: &str = "2026-07-28";
 /// Servers cost money to rent, and the platform apps act with the person's own sign-in: neither is offered yet.
-const OFFERED: [&str; 9] = [
-    "spaces",
-    "people",
-    "messages",
-    "calendar",
-    "reviews",
-    "gather",
-    "leaderboard",
-    "notes",
-    "inswarmgen",
-];
+const OFFERED: [&str; 8] = ["spaces", "people", "messages", "calendar", "reviews", "gather", "leaderboard", "notes"];
 /// The argument an agent adds to an action that needs the person's yes.
 const CONFIRMED: &str = "confirmed";
 

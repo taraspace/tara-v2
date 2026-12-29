@@ -4221,7 +4221,6 @@ dependencies = [
  "tara-skills",
  "tara-spaces",
  "tara-streams",
- "tara-swarm",
  "tara-tarafold",
  "tara-teams",
  "tara-tipitaka",
@@ -4781,18 +4780,6 @@ dependencies = [
  "tara-spaces",
  "tokio",
  "tracing",
- "uuid",
-]
-
-[[package]]
-name = "tara-swarm"
-version = "0.1.0"
-dependencies = [
- "hmac 0.12.1",
- "reqwest",
- "serde_json",
- "sha2 0.10.9",
- "tara-db",
  "uuid",
 ]
 
