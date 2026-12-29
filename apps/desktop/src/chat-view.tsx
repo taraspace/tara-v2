@@ -141,7 +141,7 @@ function Composer({ id, working, centered, look }: { id: string | null; working:
         </select> : null}
         {working && id && !input.trim()
           ? <Button type="button" size="icon" variant="outline" className="size-9 rounded-full" aria-label="Stop response" onClick={() => void useStore.getState().stop(id)}><Square /></Button>
-          : <PromptInputSubmit size="icon" className="size-9 rounded-full p-0 [&_svg]:size-3.5" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={!input.trim()}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
+          : <PromptInputSubmit size="icon" className="size-9 rounded-full p-0 [&_svg]:size-3.5" aria-label="Send message" title={working ? "Send now: Tara reads it while she works" : "Send message"} disabled={!input.trim()}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
     </PromptInput>
   </div>;
@@ -187,7 +187,7 @@ export function ChatView() {
           return <Fragment key={message.role === "user" ? message.turn : message.id}>
             <ThreadMessage message={message} parts={parts} look={look} continues={message.role === "assistant" && chat.messages[at - 1]?.role === "assistant" && chat.messages[at - 1].turn === message.turn}>
               {message.role === "user" && turn?.status === "queued" && chat.turns.some((other) => other !== turn && isOpen(other.status) && other.created_at <= turn.created_at)
-                ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
+                ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">{message.steer ? "Tara will see this in a moment" : "Queued · sent when the reply above ends"}</p> : null}
               {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}
               {asks.map((ask) => ask.kind === "device"
                 ? <DeviceCallCard

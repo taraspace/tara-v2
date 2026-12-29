@@ -134,6 +134,10 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
         for part in 0..count.parse::<usize>().unwrap() {
             deltas.extend(call(part, "spawn_agent", &json!({"task": format!("part {part}")})));
         }
+    } else if said == "ponder" {
+        deltas.push(json!({"reasoning_content": "hmm "}));
+        pause = Duration::from_secs(10);
+        deltas.push(json!({"content": "a long thought"}));
     } else if said.starts_with("slow") {
         deltas.push(json!({"content": "begun "}));
         pause = Duration::from_millis(1500);
@@ -1022,6 +1026,7 @@ async fn a_scheduled_run_acts_alone_only_for_a_task_with_the_persons_yes() {
             genius: false,
             fellow_task: Some(task),
             fellow_session: Some(tara_chat::FellowSession { task, title: "Ploy · Pay" }),
+            steer: false,
         };
         tara_chat::send_message(&s.db, me, session, turn, &run).await.unwrap();
         let value = settled(&s, &token, session).await;
@@ -1722,4 +1727,92 @@ async fn only_so_many_jobs_run_at_once() {
     // Tara's wish is not granted either: the reply waits for the tool.
     let value = settled(&s, &token, chat).await;
     assert!(said(&value)[1].contains(r#""saw":"x""#) && value["jobs"] == json!([]), "{value}");
+}
+
+async fn steer(s: &Setup, token: &str, chat: Uuid, text: &str) -> Uuid {
+    let turn = Uuid::new_v4();
+    let body = json!({"id": turn, "text": text, "model": "m", "steer": true});
+    let (status, body) = request(&s.app, token, "POST", &format!("/v1/chats/{chat}/turns"), Some(body)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    turn
+}
+
+/// The person writes while a tool runs: the tool is not cut off and runs once, the work so far is kept, and the next
+/// step has their words.
+#[tokio::test]
+async fn a_steering_message_is_read_as_soon_as_the_running_tool_ends() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_millis(700));
+    s.worker();
+    send(&s, &token, chat, "use slow_note").await;
+    until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+    steer(&s, &token, chat, "make it blue").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(statuses(&value), ["done", "done"], "{value}");
+    assert_eq!(s.tools.ran("slow_note").len(), 1, "an action is never repeated or cut off");
+    assert_eq!(
+        said(&value),
+        ["use slow_note", "make it blue", "did make it blue"],
+        "no answer in between, and no note of ours"
+    );
+    assert_eq!(value["messages"].as_array().unwrap().last().unwrap()["role"], "assistant");
+    let seen = s.model.seen.lock().unwrap();
+    let last = seen.last().unwrap().as_array().unwrap();
+    assert!(last.iter().any(|m| m["role"] == "tool"), "what was done is in view: {last:?}");
+    assert!(
+        last.iter().any(|m| m["content"].as_str().is_some_and(|c| c.contains("paused, not cancelled"))),
+        "{last:?}"
+    );
+    drop(seen);
+
+    // A message after that is an ordinary one.
+    send(&s, &token, chat, "thanks").await;
+    settled(&s, &token, chat).await;
+    let seen = s.model.seen.lock().unwrap();
+    assert!(!seen.last().unwrap().to_string().contains("paused, not cancelled"));
+}
+
+/// An answer that is already being written ends by itself; one still being thought about gives way at once.
+#[tokio::test]
+async fn a_steering_message_interrupts_thinking_but_not_an_answer() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    s.worker();
+    send(&s, &token, chat, "slow one").await;
+    until("the model to be asked", || s.model.calls.load(Ordering::SeqCst) == 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    steer(&s, &token, chat, "and this").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(said(&value), ["slow one", "begun finished", "and this", "echo: and this"]);
+
+    let asked = s.model.calls.load(Ordering::SeqCst);
+    send(&s, &token, chat, "ponder").await;
+    until("the model to think", || s.model.calls.load(Ordering::SeqCst) == asked + 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let started = Instant::now();
+    steer(&s, &token, chat, "wait, something else").await;
+    let value = settled(&s, &token, chat).await;
+    assert!(started.elapsed() < Duration::from_secs(5), "it did not wait for the long thought");
+    assert_eq!(said(&value)[4..], ["ponder", "wait, something else", "did wait, something else"]);
+    assert_eq!(statuses(&value)[2..], ["done", "done"]);
+}
+
+/// Without `steer`, a message waits for the reply that runs, as before.
+#[tokio::test]
+async fn a_message_that_does_not_steer_waits_its_turn() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_millis(500));
+    s.worker();
+    send(&s, &token, chat, "use slow_note").await;
+    until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+    send(&s, &token, chat, "later").await;
+    let value = settled(&s, &token, chat).await;
+    let said = said(&value);
+    assert_eq!(said.len(), 4, "{said:?}");
+    assert!(said[1].starts_with("got "), "{said:?}");
 }

@@ -70,7 +70,7 @@ export type WorkspaceState = {
   /** Reads a chat ahead of opening it (a pointer over its row), so it shows at once. Does nothing if it is known. */
   prefetch: (id: string) => void;
   /** `sent` resolves to what went wrong, or null once the server has the message. */
-  send: (sessionId: string | null, text: string, pictures?: Picture[]) => { id: string; sent: Promise<string | null> };
+  send: (sessionId: string | null, text: string, pictures?: Picture[], after?: boolean) => { id: string; sent: Promise<string | null> };
   stop: (id: string) => Promise<void>;
   /** Answers a question or an approval. */
   answer: (id: string, turn: string, call: string, reply: ChatReply) => Promise<void>;
@@ -404,15 +404,16 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
           if (watcher?.id === id) watcher.controller.abort();
         };
       },
-      send: (sessionId, text, pictures = []) => {
+      send: (sessionId, text, pictures = [], after = false) => {
         const id = sessionId ?? crypto.randomUUID();
         const clean = text.trim();
         const view = get().chats[id];
         if (!clean && !pictures.length) return { id, sent: Promise.resolve(null) };
-        // While a reply runs, a new message waits its turn in the core (one reply at a time, in order, per chat).
+        // While a reply runs, a new message steers it: it pauses at a safe point and reads this. `after` waits its turn.
         // Messages still on their way here go out one after another, so the core numbers them as they were sent.
         const before = sending.get(id);
         const following = isBusy(view) || before !== undefined;
+        const steer = following && !after;
         const turn = crypto.randomUUID();
         const listed = get().sessions.find((session) => session.id === id);
         const started = sessionId === null ? place?.() : null;
@@ -421,7 +422,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         const now = new Date().toISOString();
         const shown: ChatView = {
           ...base,
-          messages: [...base.messages, { id: turn, turn, role: "user", text: clean, tools: [], at: now, ...(pictures.length ? { images: pictures.map((picture) => picture.url) } : {}) }],
+          messages: [...base.messages, { id: turn, turn, role: "user", text: clean, tools: [], at: now, ...(steer ? { steer } : {}), ...(pictures.length ? { images: pictures.map((picture) => picture.url) } : {}) }],
           turns: [...base.turns, { id: turn, status: "queued", error: null, agents: [], asks: [], model: get().model ?? "", effort: effortFor(get().effort, get().levels[get().model ?? ""]) ?? null, created_at: now, finished_at: null }],
         };
         set({
@@ -451,7 +452,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
           const effort = effortFor(picked.effort, levels);
           // The person's computer is not used in a team: the core refuses it.
           const on = shown.team ? undefined : device?.();
-          const body = { id: turn, text: clean, model, ask: true, ...(effort ? { effort } : {}), ...(picked.genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}), ...(shown.team ? { team: shown.team.id } : {}) };
+          const body = { id: turn, text: clean, model, ask: true, ...(steer ? { steer } : {}), ...(effort ? { effort } : {}), ...(picked.genius ? { genius: true } : {}), ...(images.length ? { images } : {}), ...(on ? { device: on } : {}), ...(shown.team ? { team: shown.team.id } : {}) };
           try {
             await api.send(id, body);
           } catch (problem) {

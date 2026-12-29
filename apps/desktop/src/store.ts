@@ -391,7 +391,7 @@ export const useStore = create<State>()((set, get) => {
       const device: ChatDevice = workspace
         ? { kind: "desktop", folder: workspace.folder, os: workspace.os, shell: workspace.shell }
         : { kind: "desktop" };
-      const sent = chat.send(id, { id: messageId, text, model, ask: true, device }).then(() => null, (problem) => errorText(problem));
+      const sent = chat.send(id, { id: messageId, text, model, ask: true, ...(before && isBusy(before) ? { steer: true } : {}), device }).then(() => null, (problem) => errorText(problem));
       sending.set(id, sent);
       void sent.then((problem) => {
         sending.delete(id);

@@ -256,6 +256,9 @@ struct NewMessage {
     /// Genius Mode, opt in: helpers work under contracts the core enforces. Left out, the reply is made as before.
     #[serde(default)]
     genius: bool,
+    /// Read by the reply that is running now, which pauses for it. Left out, it waits for that reply to end.
+    #[serde(default)]
+    steer: bool,
     /// Start this chat in a team. A chat that is already there stays where it is.
     team: Option<Uuid>,
 }
@@ -340,6 +343,7 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
         genius: input.genius,
         fellow_task: None,
         fellow_session: None,
+        steer: input.steer,
     };
     store::send_in(&chat.db, user.id, team, id, input.id, &sent).await?;
     chat.wake.notify_one();

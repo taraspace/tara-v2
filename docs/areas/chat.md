@@ -26,7 +26,13 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   offered only after a measured call shows it changes the reply.
 - Chats run in parallel; one reply at a time, in order, inside a chat. `CHAT_PER_ACCOUNT` (16) replies and subagents
   run at once per account and `CHAT_PER_COPY` (256) per core copy; the rest wait. A message sent while a reply runs
-  waits its turn (10 waiting per chat, 100 per account); the web shows it as Queued and sends in order.
+  waits its turn (10 waiting per chat, 100 per account) unless it was sent with `steer: true`.
+- **Steering** (`steer`, sent by the web and desktop while a reply runs): the running reply pauses and the message starts at once
+  as the next reply, with everything done so far in view and a note to carry on (`CARRY_ON` in `worker.rs`). It pauses between
+  steps, so a tool is never cut off or run twice; while thinking, at the next heartbeat (3 s); while writing its answer, after 8 s
+  more (`FINISH_SAYING`), as most answers end by then. Only the writer's own reply gives way, never a helper, a run the clock started
+  or a teammate's. The clock button on the web sends "after this reply" instead. Gaps: a reply waiting for its helpers reads the
+  message when they end; the CLI still holds messages until the reply ends.
 - A session has no end: auto context (`crates/chat/src/context.rs`) keeps what each step sends inside a budget (the
   model's window, at most 400k tokens). Earlier turns that do not fit are summarised into `core.chat.digest`; inside
   a reply, old tool results are cut to their start (8 messages at a time, `CUT_EVERY`, so providers can reuse the start of
