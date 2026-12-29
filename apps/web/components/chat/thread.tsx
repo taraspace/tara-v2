@@ -67,7 +67,7 @@ type ItemProps = {
   siblings: ChatMessage[];
   /** Carries on the reply above it. */
   continues: boolean;
-  /** Waits for the reply above to end. */
+  /** Not read yet: the reply above is still being made. */
   queued: boolean;
   look: ThreadStyle;
   onOpenSession?: (sessionId: string, title: string) => void;
@@ -114,7 +114,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
       onOpen={(source) => { const panel = usePanelStore.getState(); panel.showPicture(source); panel.setOpen(true, isWide()); }}
     />)}
     {files.map((file) => <SavedFile key={file.id} file={file} />)}
-    {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">Queued · sent when the reply above ends</p> : null}
+    {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">{message.steer ? "Tara will see this in a moment" : "Queued · sent when the reply above ends"}</p> : null}
     {parts.agents && turn ? <AgentList agents={turn.agents} onOpen={(agent) => {
       const panel = usePanelStore.getState();
       panel.watch({ chat: chatId, turn: turn.id, agent: agent.id });

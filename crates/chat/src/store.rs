@@ -105,6 +105,8 @@ pub struct Sent<'a> {
     pub fellow_task: Option<Uuid>,
     /// Set when this turn starts a Fellow task's own session (a new one, or an empty placeholder).
     pub fellow_session: Option<FellowSession<'a>>,
+    /// Sent to be read by the reply that is running now, which pauses for it (`STEERED`), not after it.
+    pub steer: bool,
 }
 
 /// One attached image: where it is stored, and what the model is shown.
@@ -150,6 +152,7 @@ pub async fn send_in(db: &PgPool, account: Uuid, team: Option<Uuid>, chat: Uuid,
         genius,
         fellow_task,
         fellow_session,
+        steer,
     } = *message;
     if effort.is_some_and(|effort| !EFFORTS.contains(&effort)) {
         return Err(bad("No such effort"));
@@ -245,6 +248,9 @@ pub async fn send_in(db: &PgPool, account: Uuid, team: Option<Uuid>, chat: Uuid,
     .execute(&mut *tx)
     .await?;
     let mut body = user_message(text, images);
+    if steer {
+        body["tara_steer"] = json!(true);
+    }
     if account != owner
         && let Some(name) = speaker(&mut tx, account, chat).await?
     {
@@ -479,6 +485,16 @@ pub async fn tool_calls(db: &PgPool, account: Uuid, turn: Uuid, tool: &str) -> R
     .fetch_all(db)
     .await?)
 }
+
+/// Marks where a reply paused because the person wrote to it: the next reply carries on from there.
+pub const PAUSED: &str = "paused";
+
+/// Whether the writer of turn `t` has sent a message meant for the reply that runs now. Never for a helper or a run the
+/// clock started, and never someone else's message in a team's shared chat.
+const STEERED: &str = "(t.parent_id IS NULL AND t.fellow_task_id IS NULL AND EXISTS (
+    SELECT 1 FROM core.turn n JOIN core.message w ON w.turn_id = n.id
+    WHERE n.chat_id = t.chat_id AND n.parent_id IS NULL AND n.seq > t.seq AND n.status = 'queued'
+      AND n.account_id = t.account_id AND n.fellow_task_id IS NULL AND w.body->'tara_steer' = 'true'::jsonb))";
 
 /// Marks the note a reply gets when it would end with a picture still a draft.
 pub const DRAFT_NOTE: &str = "draft";
@@ -809,20 +825,56 @@ impl Claimed {
         Ok(row.map(|_| tx))
     }
 
-    /// Keeps the turn. `None`: another worker has it. `Some(true)`: the person asked to stop.
-    pub async fn beat(&self, db: &PgPool, lease: Duration) -> Result<Option<bool>> {
-        let row = sqlx::query(
+    /// Keeps the turn. `None`: another worker has it. Else whether the person asked to stop, and whether they wrote to
+    /// this reply.
+    pub async fn beat(&self, db: &PgPool, lease: Duration) -> Result<Option<(bool, bool)>> {
+        let row = sqlx::query(&format!(
             "UPDATE core.turn t SET lease_until = now() + make_interval(secs => $3) FROM core.chat c
              WHERE t.id = $1 AND t.epoch = $2 AND t.status = 'running' AND c.id = t.chat_id
              RETURNING t.stop_requested OR ((c.member_id IS NOT NULL OR c.account_id <> t.account_id)
-                 AND NOT core.opens_chat(c.account_id, c.member_id, t.account_id))",
-        )
+                 AND NOT core.opens_chat(c.account_id, c.member_id, t.account_id)), {STEERED}",
+        ))
         .bind(self.turn)
         .bind(self.epoch)
         .bind(lease.as_secs_f64())
         .fetch_optional(db)
         .await?;
-        Ok(row.map(|row| row.get(0)))
+        Ok(row.map(|row| (row.get(0), row.get(1))))
+    }
+
+    /// Whether the person has written to this reply since it began.
+    pub async fn steered(&self, db: &PgPool) -> Result<bool> {
+        let sql = format!("SELECT {STEERED} FROM core.turn t WHERE t.id = $1");
+        Ok(sqlx::query_scalar(&sql).bind(self.turn).fetch_one(db).await?)
+    }
+
+    /// Ends this reply where it is so the message written to it is read now. What was shown is kept.
+    pub async fn pause(&self, db: &PgPool, partial: Option<&Value>) -> Result<bool> {
+        let Some(mut tx) = self.mine(db).await? else { return Ok(false) };
+        if let Some(partial) = partial {
+            add(&mut tx, self.turn, partial).await?;
+        }
+        let mark = json!({"role": "user", "content": "[Automatic note: this reply paused here because the person wrote again.]", "tara_auto": PAUSED});
+        add(&mut tx, self.turn, &mark).await?;
+        sqlx::query("UPDATE core.turn SET status = 'done', lease_until = NULL, finished_at = now() WHERE id = $1")
+            .bind(self.turn)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Whether the reply just before this one paused for this message.
+    pub async fn carries_on(&self, db: &PgPool) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM core.message WHERE body->>'tara_auto' = $3 AND turn_id = (
+                SELECT id FROM core.turn WHERE chat_id = $1 AND parent_id IS NULL AND seq < $2 ORDER BY seq DESC LIMIT 1))",
+        )
+        .bind(self.chat)
+        .bind(self.seq)
+        .bind(PAUSED)
+        .fetch_one(db)
+        .await?)
     }
 
     /// Saves one message of the reply. False when the turn is no longer this worker's.
@@ -1853,6 +1905,9 @@ async fn shown_messages(
                 "tools": tools, "at": row.get::<String, _>("at")});
             if let Some(name) = body["tara_by"]["name"].as_str() {
                 message["by"] = json!(name);
+            }
+            if body["tara_steer"] == true {
+                message["steer"] = json!(true);
             }
             if role == "assistant" {
                 message["model"] = json!(row.get::<String, _>("model"));

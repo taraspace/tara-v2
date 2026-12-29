@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUp, Eye, EyeOff, FileText, Lock, Orbit, Square, Users, X } from "lucide-react";
+import { Clock, ArrowUp, Eye, EyeOff, FileText, Lock, Orbit, Square, Users, X } from "lucide-react";
 import { isOpen } from "@tara/sdk";
 
 import { GoogleButton } from "@/components/account/google-button";
@@ -227,7 +227,8 @@ ${said.text}` : said.text));
   const [sendSaid, setSendSaid] = useState(0);
   const sent = useRef(0);
   // `spoken`: sent from the recording bar, while the microphone stays on.
-  const submit = (spoken = false) => {
+  // `after`: waits for the reply that is running instead of steering it.
+  const submit = (spoken = false, after = false) => {
     if (recording && !spoken) return;
     const typed = input.trim();
     const text = withUploads(withFiles(withMentions(typed, mentions), files), uploads);
@@ -248,7 +249,7 @@ ${said.text}` : said.text));
     setFiles([]);
     setUploads([]);
     const dispatch = (words: string, pictures: typeof attached) => {
-      const { id: used, sent } = send(id ?? null, words, pictures);
+      const { id: used, sent } = send(id ?? null, words, pictures, after);
       // Not sent: the words go back into the box, and a session that never started is left.
       void sent.then((problem) => {
         if (!problem) return;
@@ -425,10 +426,13 @@ ${said.text}` : said.text));
         {working && id && mayStop
           ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-pill duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
           : null}
-        {/* Stop stays while a reply runs; the send button joins it only when there is something to queue. */}
+        {/* Stop stays while a reply runs; sending joins it only when there is something to say: now, or once this reply ends. */}
+        {working && id && !recording && (input.trim() || attached.length || files.length || uploads.length)
+          ? <Button key="after" type="button" size="icon" variant="ghost" className="size-9 shrink-0 rounded-pill text-muted-foreground" aria-label="Send after this reply" title="Send after this reply" disabled={uploads.some((u) => u.state === "sending")} onClick={() => submit(false, true)}><Clock aria-hidden="true" /></Button>
+          : null}
         {recording || (working && id && mayStop && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
-          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-pill p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label={working ? "Queue message" : "Send message"} title={working ? "Queue: sent when this reply ends" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
+          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-pill p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label="Send message" title={working ? "Send now: Tara reads it while she works" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
       </div>
     </PromptInput>

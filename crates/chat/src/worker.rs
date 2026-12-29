@@ -100,6 +100,8 @@ enum Outcome {
     /// Subagents are working or the person was asked; the turn comes back when that is over.
     Waiting,
     Stopped,
+    /// The person wrote to this reply: it ends here and their message carries it on.
+    Paused,
     /// Another worker has the turn now.
     Lost,
     HandBack,
@@ -123,6 +125,21 @@ struct Run {
     shown: Mutex<Unsaved>,
     out: Publisher,
     profile: Profile,
+    /// Since when the person is known to have written to this reply.
+    steered: watch::Sender<Option<Instant>>,
+}
+
+/// An answer already being written gets this long to end by itself: cut in the middle, it would only be said again.
+const FINISH_SAYING: Duration = Duration::from_secs(8);
+
+/// Returns when a model call should give way to what the person wrote: at once while it thinks, a little later once it speaks.
+async fn give_way(steered: &mut watch::Receiver<Option<Instant>>, speaking: bool) {
+    let since = steered.wait_for(Option::is_some).await.ok().and_then(|since| *since);
+    match since {
+        Some(since) if speaking => tokio::time::sleep_until((since + FINISH_SAYING).into()).await,
+        Some(_) => {}
+        None => std::future::pending().await,
+    }
 }
 
 impl Run {
@@ -160,6 +177,7 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
         shown: Mutex::default(),
         out: chat.live.publisher(claimed.turn),
         profile: Profile::new(),
+        steered: watch::Sender::new(None),
     };
     let outcome = if claimed.stop {
         Outcome::Stopped
@@ -168,13 +186,17 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
     } else {
         tokio::select! {
             outcome = steps(&chat, &claimed, &run) => outcome.unwrap_or_else(|error| Outcome::Retry { why: error.1, busy: false }),
-            outcome = hold(&chat, &claimed) => outcome,
+            outcome = hold(&chat, &claimed, &run) => outcome,
             _ = hand_back.wait_for(|stop| *stop) => Outcome::HandBack,
         }
     };
     let partial = std::mem::take(&mut *run.shown());
     let (name, ended) = match &outcome {
         Outcome::Done => ("done", claimed.finish(&chat.db, "done", None, None).await),
+        Outcome::Paused => {
+            let message = (!partial.text.is_empty() || !partial.reasoning.is_empty()).then(|| assistant(&partial.text, &partial.reasoning));
+            ("paused", claimed.pause(&chat.db, message.as_ref()).await)
+        }
         Outcome::Stopped => {
             let message = (!partial.text.is_empty() || !partial.reasoning.is_empty()).then(|| assistant(&partial.text, &partial.reasoning));
             ("stopped", claimed.finish(&chat.db, "stopped", None, message.as_ref()).await)
@@ -245,13 +267,22 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
 }
 
 /// Keeps the turn while it is worked on. Returns only when the work should end.
-async fn hold(chat: &Chat, claimed: &Claimed) -> Outcome {
+async fn hold(chat: &Chat, claimed: &Claimed, run: &Run) -> Outcome {
     let mut heard = Instant::now();
     loop {
         tokio::time::sleep(chat.limits.heartbeat).await;
         match claimed.beat(&chat.db, chat.limits.lease).await {
-            Ok(Some(false)) => heard = Instant::now(),
-            Ok(Some(true)) => return Outcome::Stopped,
+            Ok(Some((false, steered))) => {
+                heard = Instant::now();
+                run.steered.send_if_modified(|since| {
+                    let news = steered && since.is_none();
+                    if news {
+                        *since = Some(heard);
+                    }
+                    news
+                });
+            }
+            Ok(Some((true, _))) => return Outcome::Stopped,
             Ok(None) => return Outcome::Lost,
             // Past the lease someone else may have it, and two workers must not both call tools.
             Err(_) if heard.elapsed() >= chat.limits.lease => return Outcome::Lost,
@@ -321,6 +352,10 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
                 continue;
             }
             return Ok(Outcome::Done);
+        }
+        // Between steps nothing is half done, so what the person wrote meanwhile is read before the next one.
+        if claimed.steered(&chat.db).await? {
+            return Ok(Outcome::Paused);
         }
         // Genius: a helper past its step limit is stopped by the core, and may be replaced.
         if let (true, Some(limit)) = (claimed.parent.is_some() && claimed.genius, claimed.max_steps) {
@@ -602,6 +637,9 @@ async fn fit(chat: &Chat, claimed: &Claimed, place: Option<&Place>, user: &User,
         && let Some(note) = context::orbit_note(&view)
     {
         system.push(json!({"role": "system", "content": note}));
+    }
+    if claimed.parent.is_none() && claimed.carries_on(&chat.db).await.map_err(db)? {
+        system.push(json!({"role": "system", "content": CARRY_ON}));
     }
     let instructions_tokens = context::tokens(&system);
     let mut chat_summary_tokens = 0u64;
@@ -1108,6 +1146,9 @@ fn keep_extra(extra: &mut Map<String, Value>, event: &Value) {
     }
 }
 
+/// Said to the reply that reads a message sent while the one before it was being worked on.
+const CARRY_ON: &str = "The person wrote their newest message while you were still working on the one before it. That reply was paused, not cancelled, and what you did so far is above. Read the new message first. If it changes or adds to the work, carry on from where you were with it in mind, without doing again what is done. If it asks for something after, finish the earlier work first, then do it. If it asks to stop or moves on, leave the old work. If it shows someone may be in danger, answer that alone. Do not explain the pause or apologise for it.";
+
 /// One model call. The charge and the request log are the gateway's, the same as for any other caller.
 async fn ask(
     chat: &Chat,
@@ -1139,7 +1180,11 @@ async fn ask(
         provider_failed(error, claimed.age)
     };
     let target = crate::upstream::target(chat, &user).await.map_err(refused)?;
-    let response = crate::upstream::complete(&target, body).await.map_err(refused)?;
+    let mut steered = run.steered.subscribe();
+    let response = tokio::select! {
+        response = crate::upstream::complete(&target, body) => response.map_err(refused)?,
+        () = give_way(&mut steered, false) => return Err(Outcome::Paused),
+    };
     let request_id = response
         .headers()
         .get(tara_gateway::REQUEST_ID)
@@ -1162,7 +1207,13 @@ async fn ask(
     // From the first piece of reasoning to the first of anything else.
     let (mut reasoned_from, mut reasoned_ms) = (None::<Instant>, None::<u64>);
     let (mut finished, mut size) = (false, 0usize);
-    while let Some(chunk) = stream.next().await {
+    loop {
+        // A tool call being written is let through: it runs, and the message is read right after.
+        let chunk = tokio::select! {
+            chunk = stream.next() => chunk,
+            () = give_way(&mut steered, !text.is_empty()), if calls.is_empty() && !finished => return Err(Outcome::Paused),
+        };
+        let Some(chunk) = chunk else { break };
         let chunk = chunk.map_err(|_| {
             run.profile.mark("broken", json!({"chunks": chunks}));
             broke()
@@ -1378,7 +1429,7 @@ async fn run_tools(chat: &Chat, claimed: &Claimed, place: Option<&Place>, run: &
     }
     let Some(refused) = claimed.spawn(&chat.db, &new).await? else {
         // Stopped or taken over; the next heartbeat would say the same.
-        let stopped = claimed.beat(&chat.db, chat.limits.lease).await? == Some(true);
+        let stopped = claimed.beat(&chat.db, chat.limits.lease).await?.is_some_and(|(stopped, _)| stopped);
         return Ok(Some(if stopped { Outcome::Stopped } else { Outcome::Lost }));
     };
     if refused.len() == new.len() {
@@ -1508,7 +1559,7 @@ async fn ask_person(
         return Ok(None);
     }
     if !claimed.ask(&chat.db, &new, chat.limits.answer_within).await? {
-        let stopped = claimed.beat(&chat.db, chat.limits.lease).await? == Some(true);
+        let stopped = claimed.beat(&chat.db, chat.limits.lease).await?.is_some_and(|(stopped, _)| stopped);
         return Ok(Some(if stopped { Outcome::Stopped } else { Outcome::Lost }));
     }
     run.profile.mark("asks", json!({"n": new.len()}));

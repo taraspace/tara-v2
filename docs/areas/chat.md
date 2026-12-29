@@ -26,7 +26,13 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   offered only after a measured call shows it changes the reply.
 - Chats run in parallel; one reply at a time, in order, inside a chat. `CHAT_PER_ACCOUNT` (16) replies and subagents
   run at once per account and `CHAT_PER_COPY` (256) per core copy; the rest wait. A message sent while a reply runs
-  waits its turn (10 waiting per chat, 100 per account); the web shows it as Queued and sends in order.
+  waits its turn (10 waiting per chat, 100 per account) unless it was sent with `steer: true`.
+- **Steering** (`steer`, sent by the web and desktop while a reply runs): the running reply pauses and the message starts at once
+  as the next reply, with everything done so far in view and a note to carry on (`CARRY_ON` in `worker.rs`). It pauses between
+  steps, so a tool is never cut off or run twice; while thinking, at the next heartbeat (3 s); while writing its answer, after 8 s
+  more (`FINISH_SAYING`), as most answers end by then. Only the writer's own reply gives way, never a helper, a run the clock started
+  or a teammate's. The clock button on the web sends "after this reply" instead. Gaps: a reply waiting for its helpers reads the
+  message when they end; the CLI still holds messages until the reply ends.
 - A session has no end: auto context (`crates/chat/src/context.rs`) keeps what each step sends inside a budget (the
   model's window, at most 400k tokens). Earlier turns that do not fit are summarised into `core.chat.digest`; inside
   a reply, old tool results are cut to their start (8 messages at a time, `CUT_EVERY`, so providers can reuse the start of
@@ -124,3 +130,5 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   `text-muted-foreground`. Gaps: not tried with a real screen reader or on phones; the Fellows list is still two stops a row.
 
 **`opens` on a saved message** (`opened` in `crates/chat/src/store.rs`): what the reply's successful calls would open in an app, worked out when the chat is read by the same `Tools::show` that opens it live. Closing is left out and each thing is listed once. Nothing is stored, so old chats have it too.
+
+**How Tara talks** is `services/core/src/voice.rs`, first in the instructions of every personal and team chat, whichever model answers: warm, playful, builds on ideas before naming a problem, keeps opinions to herself unless asked, even-handed in politics, honest about being an AI, and safety first when someone may be hurt. Change it only by trying old and new on several models with ordinary, creative, political and crisis messages. No temperature is sent: 0.3 to 1.2 made no clear difference on four models (2026-12-29), so each keeps its own default. Gap: subagents and calls have their own instructions without it.

@@ -880,6 +880,7 @@ async fn the_shared_fellows_run_is_the_teams_and_posts_back() {
             genius: false,
             fellow_task: Some(task),
             fellow_session: Some(tara_chat::FellowSession { task, title: "Bao · Look" }),
+            steer: false,
         }
     }
     let turn = Uuid::new_v4();

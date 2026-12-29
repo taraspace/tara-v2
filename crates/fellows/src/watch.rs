@@ -214,6 +214,7 @@ async fn tick_inner(db: &PgPool, now: DateTime<Utc>, model: &str, live: Option<&
                 genius: false,
                 fellow_task: Some(task),
                 fellow_session: Some(tara_chat::FellowSession { task, title: &title }),
+                steer: false,
             };
             // Made as the member whose Fellow it is, or as the team for the shared one.
             let who = f.get::<Option<Uuid>, _>("member_id").unwrap_or(account);

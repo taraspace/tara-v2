@@ -26,6 +26,7 @@ pub mod stream_routes;
 mod team_tools;
 pub mod tools;
 pub mod video_app;
+mod voice;
 
 use std::{
     sync::Arc,

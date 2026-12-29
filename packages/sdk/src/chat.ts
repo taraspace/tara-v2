@@ -66,6 +66,8 @@ export type ChatMessage = {
   text: string;
   /** Who wrote it, where several people write: a team's shared Fellow. */
   by?: string;
+  /** Sent for the reply that was running then, not to wait for its end. */
+  steer?: boolean;
   tools: string[];
   images?: string[];
   artifacts?: ChatArtifact[];
@@ -225,11 +227,12 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
      * `id` is chosen by the caller: sending the same one again adds nothing. A new `chatId` starts a chat.
      * `team` is used only when the chat is new.
      * Set `ask` only if the app shows questions and approvals; without it Tara is not offered what needs them.
+     * `steer`: the reply that is running pauses at a safe point and reads it; without it the message waits for that reply to end.
      * A new message closes anything still waiting to be answered.
      */
     send: async (
       chatId: string,
-      message: { id: string; text: string; model: string; effort?: ChatEffort; ask?: boolean; images?: ChatUpload[]; device?: ChatDevice; genius?: boolean; team?: string },
+      message: { id: string; text: string; model: string; effort?: ChatEffort; ask?: boolean; images?: ChatUpload[]; device?: ChatDevice; genius?: boolean; team?: string; steer?: boolean },
     ) =>
       void (await request(`${chat(chatId)}/turns`, "POST", message)),
     /** What the session had open in Orbit, as the app that saved it wrote it; null when nothing was. */

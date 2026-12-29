@@ -1399,7 +1399,7 @@ fn offered(name: &str) -> String {
 impl Tools for ChatTools {
     fn brief(&self) -> Option<String> {
         let no_search = if self.gateway.search_provider().is_some() { "" } else { NO_SEARCH };
-        Some(format!("{BRIEF}{no_search}"))
+        Some(format!("{}{BRIEF}{no_search}", crate::voice::VOICE))
     }
 
     /// Commands, and calls to services whose speed is not ours.
