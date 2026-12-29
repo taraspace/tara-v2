@@ -38,8 +38,21 @@ fn words_only(mut body: Value) -> Value {
     body
 }
 
+/// Some programs write `"tool_calls": null` on a message that calls nothing. Most providers read it as none, but strict ones
+/// refuse the whole request, so it is left out.
+fn drop_null_calls(body: &mut Value) {
+    for message in body.get_mut("messages").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(message) = message.as_object_mut()
+            && message.get("tool_calls").is_some_and(Value::is_null)
+        {
+            message.remove("tool_calls");
+        }
+    }
+}
+
 /// Tries the routes of `record.model` and fills `record` with what happened, success or not.
 pub async fn send(gateway: &Gateway, mut body: Value, record: &mut record::Generation, started: Instant) -> Result<Answer, Error> {
+    drop_null_calls(&mut body);
     let model = record.model.clone();
     let streamed = record.streamed;
     let table = gateway.table();
@@ -234,6 +247,20 @@ pub fn provider_request_id(headers: &reqwest::header::HeaderMap) -> Option<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_null_list_of_calls_is_left_out_and_a_real_one_kept() {
+        let call = json!([{"id": "1", "type": "function", "function": {"name": "t", "arguments": "{}"}}]);
+        let mut body = json!({"messages": [
+            {"role": "assistant", "content": "Hi", "tool_calls": null},
+            {"role": "assistant", "content": null, "tool_calls": call}]});
+        drop_null_calls(&mut body);
+        assert_eq!(body["messages"][0], json!({"role": "assistant", "content": "Hi"}));
+        assert_eq!(body["messages"][1]["tool_calls"], call);
+        let mut empty = json!({"model": "m"});
+        drop_null_calls(&mut empty);
+        assert_eq!(empty, json!({"model": "m"}));
+    }
 
     #[test]
     fn a_text_only_model_gets_a_note_in_place_of_a_picture() {

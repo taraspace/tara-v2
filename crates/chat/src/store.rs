@@ -542,7 +542,10 @@ fn forget_tool_loading(messages: &mut Vec<Value>) {
         if message["role"] != "assistant" {
             continue;
         }
-        let Some(calls) = message["tool_calls"].as_array_mut() else { continue };
+        // Not `message["tool_calls"]`: on a mutable message that adds the missing key as null.
+        let Some(calls) = message.get_mut("tool_calls").and_then(Value::as_array_mut) else {
+            continue;
+        };
         calls.retain(|call| {
             let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
             if crate::tool_catalog::is_meta(name) {
@@ -2406,6 +2409,21 @@ mod tests {
         assert!(draft_left(&messages).is_some(), "finishing failed");
         messages.extend([call("g", "finish_picture"), answer("g", r#"{"fileId": "1"}"#)]);
         assert_eq!(draft_left(&messages), None);
+    }
+
+    /// `message["tool_calls"]` on a mutable message adds the missing key as null, which strict providers refuse
+    /// ("tool_calls: expected an array"): every follow-up in such a chat failed on OpenCode Go.
+    #[test]
+    fn a_plain_answer_gets_no_empty_tool_calls() {
+        let said = vec![
+            json!({"role": "user", "content": "Hello"}),
+            json!({"role": "assistant", "content": "Hi. ".repeat(20_000)}),
+        ];
+        let mut old = said.clone();
+        forget_tool_loading(&mut old);
+        assert_eq!(old, said);
+        crate::context::shrink(&mut old, 2, 100);
+        assert!(old[1].get("tool_calls").is_none());
     }
 
     #[test]
