@@ -1180,6 +1180,13 @@ async fn ask(
         provider_failed(error, claimed.age)
     };
     let target = crate::upstream::target(chat, &user).await.map_err(refused)?;
+    // Auto. Another gateway names its own model, which may not take our level.
+    if claimed.effort.is_none()
+        && target.ours
+        && let Some(effort) = chat.gateway.usual_effort(&claimed.model)
+    {
+        body["reasoning_effort"] = json!(effort);
+    }
     let mut steered = run.steered.subscribe();
     let response = tokio::select! {
         response = crate::upstream::complete(&target, body) => response.map_err(refused)?,
