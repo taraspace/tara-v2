@@ -1324,6 +1324,33 @@ async fn a_chat_style_is_kept_for_its_owner_and_only_what_the_spec_allows() {
     assert_eq!(style("nobody".into(), "PUT", Some(json!({"tools": "off"}))).await.0, StatusCode::UNAUTHORIZED);
 }
 
+/// What we told Google: chats that may hold its data never go to a gateway that is not ours.
+#[tokio::test]
+async fn google_data_keeps_chat_on_our_own_gateway() {
+    let Some(s) = setup().await else { return };
+    let (user, token) = sign_in(&s.db).await;
+    let choice = json!({"preset": "openai", "apiKey": "sk-test", "model": "m"});
+    let payer = tara_auth::User {
+        id: user,
+        role: "user".into(),
+        via: tara_auth::Via::Session,
+        key_kind: None,
+        key_id: None,
+        actor: None,
+        scopes: Vec::new(),
+    };
+    let (status, body) = request(&s.app, &token, "PUT", "/v1/chat-gateway", Some(choice.clone())).await;
+    assert!(status.is_success(), "{status} {body}");
+    assert!(!tara_chat::upstream::target(&s.chat, &payer).await.unwrap().ours);
+
+    // Marked after the gateway was chosen and its address remembered: still refused.
+    tara_db::google_data::mark(&s.db, user).await.unwrap();
+    assert_eq!(tara_chat::upstream::target(&s.chat, &payer).await.err().unwrap().0, StatusCode::FORBIDDEN);
+    assert!(request(&s.app, &token, "DELETE", "/v1/chat-gateway", None).await.0.is_success());
+    assert!(tara_chat::upstream::target(&s.chat, &payer).await.unwrap().ours);
+    assert_eq!(request(&s.app, &token, "PUT", "/v1/chat-gateway", Some(choice)).await.0, StatusCode::FORBIDDEN);
+}
+
 #[tokio::test]
 async fn hidden_models_are_kept_for_their_owner_and_not_for_a_gateway_key() {
     let Some(s) = setup().await else { return };

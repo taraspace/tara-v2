@@ -305,6 +305,8 @@ pub struct Connectors {
     catalog: &'static [Connector],
     /// Google approved our Workspace apps (`GOOGLE_CONNECTORS=on`), so everyone sees them.
     google_open: bool,
+    /// `GOOGLE_REVIEWERS`: account ids, comma separated, that see them before that without being staff. For Google's reviewers.
+    google_reviewers: Vec<Uuid>,
 }
 
 /// A member's saved sign-in, opened.
@@ -357,12 +359,23 @@ impl Connectors {
             allow_local,
             catalog: CATALOG,
             google_open: var("GOOGLE_CONNECTORS").is_some_and(|v| v.trim() == "on"),
+            google_reviewers: var("GOOGLE_REVIEWERS")
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|id| id.trim().parse().ok())
+                .collect(),
         }
     }
 
     /// Tests only: other services than the real ones.
     pub fn with_catalog(mut self, catalog: &'static [Connector]) -> Self {
         self.catalog = catalog;
+        self
+    }
+
+    /// Tests only: who else sees Google's apps before Google approves them.
+    pub fn with_google_reviewers(mut self, reviewers: Vec<Uuid>) -> Self {
+        self.google_reviewers = reviewers;
         self
     }
 
@@ -377,7 +390,7 @@ impl Connectors {
     /// that others are not shown it: until then its Workspace apps are for active staff, who also film the review's
     /// video. `GOOGLE_CONNECTORS=on` opens them to everyone. Colab needs no approval.
     async fn staff_only(&self, account: Uuid) -> Result<bool> {
-        if self.google_open {
+        if self.google_open || self.google_reviewers.contains(&account) {
             return Ok(false);
         }
         let staff: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM core.staff WHERE user_id = $1 AND active)")
@@ -393,6 +406,23 @@ impl Connectors {
             return Err(Error(StatusCode::NOT_FOUND, "There is no such connector".into()));
         }
         Ok(c)
+    }
+
+    /// Before any Google data is read or changed: refused for someone whose chat goes to a gateway that is not ours, since
+    /// we cannot know what that one does with it, and else the account is marked, which keeps it from models that train.
+    async fn keep_google_data_here(&self, account: Uuid) -> Result<()> {
+        let outside: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM core.model_gateway WHERE account_id = $1)")
+            .bind(account)
+            .fetch_one(&self.db)
+            .await?;
+        if outside {
+            return Err(Error(
+                StatusCode::FORBIDDEN,
+                "Google apps work only with Tara's own gateway. Switch back to it in Models, Gateway, to use them.".into(),
+            ));
+        }
+        tara_db::google_data::mark(&self.db, account).await?;
+        Ok(())
     }
 
     fn client_id_url(&self) -> String {
@@ -1200,6 +1230,9 @@ impl Connectors {
                 if name == "connector_read" && !read_only(spec) {
                     return Err(bad("That tool can change things: use connector_act, which asks the person first"));
                 }
+                if is_google(c) {
+                    self.keep_google_data_here(account).await?;
+                }
                 tracing::info!(%account, connector = c.id, tool, "connector tool called");
                 let arguments = args.get("arguments").cloned().unwrap_or(json!({}));
                 let result = match session.call(tool, arguments.clone()).await {
@@ -1223,6 +1256,11 @@ impl Connectors {
 
 fn waits_for_google(c: &Connector) -> bool {
     c.id.starts_with("google-")
+}
+
+/// What it returns is Google's data. Colab too, though it waits for no approval.
+fn is_google(c: &Connector) -> bool {
+    c.id == "colab" || waits_for_google(c)
 }
 
 /// Tools as Tara is told of them, a long list in short.

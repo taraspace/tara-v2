@@ -333,6 +333,43 @@ async fn googles_apps_are_for_staff_until_google_approves() {
     w.look().await.unwrap();
 }
 
+/// What we told Google: its data goes to no gateway but ours, and whoever used it is marked before the call.
+#[tokio::test]
+async fn google_data_is_marked_and_stays_off_other_gateways() {
+    let Some(w) = named("google-test", false).await else { return };
+    // A reviewer sees Google's apps without being staff; nobody else does (the test above).
+    let w = World {
+        connectors: w.connectors.clone().with_google_reviewers(vec![w.user]),
+        app: router(w.connectors.clone().with_google_reviewers(vec![w.user])),
+        ..w
+    };
+    let used = || async { tara_db::google_data::used(&w.db, &[w.user]).await.unwrap() };
+    w.sign_in().await;
+    assert!(!used().await);
+    sqlx::query("INSERT INTO core.model_gateway (account_id, preset, base_url, api_key, model) VALUES ($1, 'custom', 'https://x.test/v1', $2, 'm')")
+        .bind(w.user)
+        .bind(&b"sealed"[..])
+        .execute(&w.db)
+        .await
+        .unwrap();
+    assert!(w.look().await.unwrap_err().contains("only with Tara's own gateway"));
+    assert_eq!(w.service.lock().unwrap().calls, 0);
+    assert!(!used().await);
+    sqlx::query("DELETE FROM core.model_gateway WHERE account_id = $1")
+        .bind(w.user)
+        .execute(&w.db)
+        .await
+        .unwrap();
+    w.look().await.unwrap();
+    assert!(used().await);
+
+    // Any other service is left as it was.
+    let other = world(false).await.unwrap();
+    other.sign_in().await;
+    other.look().await.unwrap();
+    assert!(!tara_db::google_data::used(&other.db, &[other.user]).await.unwrap());
+}
+
 #[tokio::test]
 async fn a_sign_in_that_fails_says_how() {
     let Some(w) = world(false).await else { return };

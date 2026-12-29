@@ -1,5 +1,5 @@
 {
-  "disabled_providers": [],
+  "disabled_providers": ["nvidia"],
   "providers": {
     "sarvam": { "api": "sarvam", "base_url": "https://api.sarvam.ai" },
     "polly": {

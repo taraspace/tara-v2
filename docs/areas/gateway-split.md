@@ -18,8 +18,16 @@ GPT 6 Luna and MiniMax have the smallest): past one the model answers "unavailab
 terms forbid passing it on without OpenCode's written yes; the owner said on 2026-12-29 that OpenCode agreed. Muse Ember and GPT 6 Luna keep requests 30 days and refuse some regions.
 
 **Models that train on chats:** `beam-contributor` and `iceman-contributor-free` are free because their makers train on what they are sent. The owner chose to offer them
-with a notice (2026-12-29): `trains` in `/v1/models`, shown in Settings, Models, and named on the privacy page. Gaps: the picker, the CLI and desktop do not say it, and
-**nothing keeps connected apps' data away from them**. We told Google its data never trains AI, so block that before `GOOGLE_CONNECTORS=on` (`docs/google-verification.md`).
+with a notice (2026-12-29): `trains` in `/v1/models`, shown in Settings, Models, and named on the privacy page. Gaps: the picker, the CLI and desktop do not say it.
+
+**Google data and models that train (2026-12-29):** the first time Tara calls a Google app (Colab too) for someone, their account is marked in
+`core.google_data`, before the call and for good, since the data stays in chats, summaries and notes. From then on the gateway refuses that account every
+model that `trains` (`chat::complete`, by payer and by acting member, so digests, helpers and API keys too), and their chat may not go to another gateway
+(`upstream.rs`). Someone already on another gateway cannot use Google apps. **This is what we told Google: never loosen it.** Gaps: the whole account loses those
+models, not only its chats with Google data; the picker still shows them; connected apps that are not Google's are not covered.
+
+**NVIDIA is off** (2026-12-29, `disabled_providers` in `config/routes.json`): its hosted endpoint is under trial terms that let it use what it is sent.
+Turn it on only with a contract that says otherwise.
 
 **Hidden models (Settings, Models):** a person turns makers or single models off in their picker. Saved per account (`core.hidden_model`, `GET`/`PUT
 /v1/hidden-models`, `crates/chat/src/hidden.rs`; a session or Taraspace key, never a Gateway key). It changes the picker only: a hidden model still answers

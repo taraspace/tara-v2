@@ -61,15 +61,23 @@ async fn setup() -> Option<Setup> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, Router::new().route("/chat/completions", post(provider))).await });
-    let routes = ["a:m:fail:0", "b:m:ok:1", "b:reject:reject:0", "b:silent:silent:0", "b:unpriced:ok:0"].map(|route| {
+    let routes = [
+        "a:m:fail:0",
+        "b:m:ok:1",
+        "b:reject:reject:0",
+        "b:silent:silent:0",
+        "b:unpriced:ok:0",
+        "opencode:free:x-contributor:0",
+    ]
+    .map(|route| {
         let p: Vec<&str> = route.split(':').collect();
         json!({"provider": p[0], "alias": p[1], "upstream_model": p[2], "priority": p[3].parse::<i32>().unwrap()})
     });
     // $1000 and $2000 per million tokens: 1 unit per input token, 2 per output token.
     let price = json!({"input_usd_per_million": "1000", "output_usd_per_million": "2000"});
     let config = json!({
-        "providers": {"a": {"base_url": base}, "b": {"base_url": base}},
-        "prices": {"m": price, "reject": price, "silent": price},
+        "providers": {"a": {"base_url": base}, "b": {"base_url": base}, "opencode": {"base_url": base}},
+        "prices": {"m": price, "reject": price, "silent": price, "free": price},
         "routes": routes,
     });
     let config = parse_routing(&config.to_string()).unwrap();
@@ -203,6 +211,25 @@ async fn an_api_key_spends_only_paid_credit_and_stops_when_revoked() {
 
     revoke_key(&s.auth, user, key.id).await.unwrap();
     assert_eq!(ask(&s.app, &key.key, "m", false).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// What we told Google: whoever used Google data can reach no model that trains on it, by session or by key.
+#[tokio::test]
+async fn google_data_never_reaches_a_model_that_trains() {
+    let Some(s) = setup().await else { return };
+    let (user, _, token) = sign_in(&s.db).await;
+    fund(&s.db, user, 1_000_000).await;
+    assert_eq!(ask(&s.app, &token, "free", false).await.0, StatusCode::OK);
+    tara_db::google_data::mark(&s.db, user).await.unwrap();
+    let key = add_key(&s.auth, user, "ci", "gateway").await.unwrap().key;
+    for credential in [&token, &key] {
+        for streamed in [false, true] {
+            let (status, _, body) = ask(&s.app, credential, "free", streamed).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+            assert!(body.contains("trains on what it is sent"), "{body}");
+        }
+        assert_eq!(ask(&s.app, credential, "m", false).await.0, StatusCode::OK);
+    }
 }
 
 #[tokio::test]
