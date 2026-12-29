@@ -124,3 +124,5 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   `text-muted-foreground`. Gaps: not tried with a real screen reader or on phones; the Fellows list is still two stops a row.
 
 **`opens` on a saved message** (`opened` in `crates/chat/src/store.rs`): what the reply's successful calls would open in an app, worked out when the chat is read by the same `Tools::show` that opens it live. Closing is left out and each thing is listed once. Nothing is stored, so old chats have it too.
+
+**How Tara talks** is `services/core/src/voice.rs`, first in the instructions of every personal and team chat, whichever model answers: warm, playful, builds on ideas before naming a problem, keeps opinions to herself unless asked, even-handed in politics, honest about being an AI, and safety first when someone may be hurt. Change it only by trying old and new on several models with ordinary, creative, political and crisis messages. No temperature is sent: 0.3 to 1.2 made no clear difference on four models (2026-12-29), so each keeps its own default. Gap: subagents and calls have their own instructions without it.
