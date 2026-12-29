@@ -107,6 +107,7 @@ fn app_on(db: PgPool) -> Router {
             ads,
             audit,
             nexteditor: tara_nexteditor::Nexteditor::new(None),
+            astrology: tara_astrology::Astrology,
             brain: tara_brain::Brain::new(db.clone()),
             distributors: tara_distributors::Distributors::new(db.clone()),
             platform: tara_platform::Platform::new(db, client, auth.clone(), gateway),
