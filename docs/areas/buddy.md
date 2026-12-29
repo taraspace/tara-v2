@@ -25,7 +25,8 @@ never look asleep by mistake.
 - **Tara:** open questions and approvals in personal chats, a Fellow's channel included; never a team's chat or a call on
   their computer. An approval is only pointed to: the yes is given in its chat, where the whole of it can be read.
 - **What ended in the background** (`chat.md`): the reply Tara made by herself when a job ended, until its chat was looked at or
-  "Got it" pressed. Source `chat`, item `job:<reply>`.
+  "Got it" pressed. Source `chat`, item `job:<reply>`. One for a chat, its newest reply, and "Got it" reads the earlier ones too. Nothing
+  while Tara still works there (she tries again, a job runs, a question waits) or once the person wrote in that chat again.
 - **Fellows:** the newest update of each of their own Fellows, a failed run, and a Fellow that stopped itself; not while its
   page is open. Facts come from `tara_fellows::unseen`; Later and the star work as for the rest, and opening the page clears it.
 - **It cannot answer.** A `Run` names one of the app's own actions, or the answer route of the chat; the web calls that.

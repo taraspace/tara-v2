@@ -1557,6 +1557,70 @@ async fn a_slow_call_moves_to_the_background_and_its_end_starts_a_reply() {
     assert!(tara_chat::unseen_jobs(&s.db, user, None).await.unwrap().is_empty());
 }
 
+/// Tara tried again and again by herself: one thing to read, at the end, and read once.
+#[tokio::test(flavor = "multi_thread")]
+async fn retries_in_the_background_are_one_piece_of_news() {
+    let Some(s) = setup().await else { return };
+    let (user, token) = sign_in(&s.db).await;
+    s.worker();
+    let chat = Uuid::new_v4();
+    let mut turns = Vec::new();
+    for words in ["begin", "first try", "second try"] {
+        turns.push(send(&s, &token, chat, words).await);
+        settled(&s, &token, chat).await;
+    }
+    // The last two replies were started by jobs, not by the person.
+    let mut jobs = Vec::new();
+    for n in 0..2 {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO core.background_job (account_id, chat_id, turn_id, call_id, tool, status, ended_at, woken, wake_turn)
+             VALUES ($1, $2, $3, 'c', 't', 'failed', now(), true, $4) RETURNING id",
+        )
+        .bind(user)
+        .bind(chat)
+        .bind(turns[n])
+        .bind(turns[n + 1])
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+        jobs.push(id);
+    }
+    let news = || async {
+        let news = tara_chat::unseen_jobs(&s.db, user, None).await.unwrap();
+        news.iter().map(|news| news.reply).collect::<Vec<_>>()
+    };
+    assert_eq!(news().await, [turns[2]]);
+
+    // A third try is still running: nothing to read yet.
+    sqlx::query("INSERT INTO core.background_job (account_id, chat_id, turn_id, call_id, tool, status, lease_until) VALUES ($1, $2, $3, 'd', 't', 'running', now() + interval '1 hour')")
+        .bind(user)
+        .bind(chat)
+        .bind(turns[2])
+        .execute(&s.db)
+        .await
+        .unwrap();
+    assert!(news().await.is_empty());
+    sqlx::query("DELETE FROM core.background_job WHERE call_id = 'd'").execute(&s.db).await.unwrap();
+
+    // Having read only the first leaves the newest; reading the newest is reading all.
+    let read = |job: Uuid| {
+        let (app, token) = (s.app.clone(), token.clone());
+        async move { request(&app, &token, "POST", &format!("/v1/background-jobs/{job}/seen"), None).await.0 }
+    };
+    assert_eq!(read(jobs[0]).await, StatusCode::NO_CONTENT);
+    assert_eq!(news().await, [turns[2]]);
+    sqlx::query("UPDATE core.background_job SET seen_at = NULL").execute(&s.db).await.unwrap();
+    assert_eq!(read(jobs[1]).await, StatusCode::NO_CONTENT);
+    assert!(news().await.is_empty());
+
+    // Writing in the chat is reading it too.
+    sqlx::query("UPDATE core.background_job SET seen_at = NULL").execute(&s.db).await.unwrap();
+    assert_eq!(news().await, [turns[2]]);
+    send(&s, &token, chat, "thanks").await;
+    settled(&s, &token, chat).await;
+    assert!(news().await.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn tara_starts_a_job_herself_and_only_its_owner_stops_it() {
     let Some(s) = setup().await else { return };

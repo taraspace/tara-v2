@@ -498,12 +498,13 @@ pub(crate) async fn stop(db: &PgPool, account: Uuid, job: Uuid) -> Result<()> {
     if found.rows_affected() == 0 { Err(missing()) } else { Ok(()) }
 }
 
-/// The person has read how this job, and those handed on with it, ended.
+/// The person has read how this job ended, and with it all that ended before it in the same chat.
 pub(crate) async fn seen(db: &PgPool, account: Uuid, job: Uuid) -> Result<()> {
     let found = sqlx::query(
         "UPDATE core.background_job j SET seen_at = coalesce(j.seen_at, now()) FROM core.background_job one
          WHERE one.id = $1 AND one.account_id = $2 AND one.status NOT IN ('asked', 'running') AND j.account_id = $2
-           AND (j.id = one.id OR j.wake_turn = one.wake_turn)",
+           AND (j.id = one.id OR (j.chat_id = one.chat_id
+                AND (SELECT seq FROM core.turn WHERE id = j.wake_turn) <= (SELECT seq FROM core.turn WHERE id = one.wake_turn)))",
     )
     .bind(job)
     .bind(account)
@@ -550,7 +551,7 @@ pub(crate) async fn list(db: impl sqlx::PgExecutor<'_>, account: Uuid, chat: Opt
 
 /// A reply that a job started and its person has not read, for their buddy.
 pub struct News {
-    /// Any one of the jobs it is about; `seen` marks them all.
+    /// Any one of the jobs it is about; `seen` marks them all, and the chat's earlier ones.
     pub job: Uuid,
     pub reply: Uuid,
     pub chat: Uuid,
@@ -559,16 +560,22 @@ pub struct News {
     pub since: i64,
 }
 
-/// What ended in the background of this person's chats and was answered, but not yet read. `open` is in front of them.
+/// What ended in the background of this person's chats and was answered, but not yet read: one for a chat, its newest.
+/// Not while Tara goes on there (a retry is not an end), nor once they wrote there again. `open` is in front of them.
 pub async fn unseen_jobs(db: &PgPool, account: Uuid, open: Option<Uuid>) -> Result<Vec<News>> {
     let rows = sqlx::query(
-        "SELECT DISTINCT ON (t.id) j.id, t.id AS reply, c.id AS chat, c.title, extract(epoch FROM t.finished_at)::bigint AS since,
+        "SELECT DISTINCT ON (c.id) j.id, t.id AS reply, c.id AS chat, c.title, extract(epoch FROM t.finished_at)::bigint AS since,
                 left(coalesce((SELECT m.body->>'content' FROM core.message m WHERE m.turn_id = t.id AND m.body->>'role' = 'assistant'
                                AND coalesce(m.body->>'content', '') <> '' ORDER BY m.id DESC LIMIT 1), ''), 600) AS text
          FROM core.background_job j JOIN core.turn t ON t.id = j.wake_turn JOIN core.chat c ON c.id = j.chat_id
          WHERE j.account_id = $1 AND j.seen_at IS NULL AND t.finished_at > now() - interval '7 days' AND t.status IN ('done', 'failed')
            AND c.archived_at IS NULL AND c.id IS DISTINCT FROM $2
-         ORDER BY t.id, j.id",
+           AND NOT EXISTS (SELECT 1 FROM core.background_job o WHERE o.chat_id = c.id
+                           AND (o.status IN ('asked', 'running') OR (NOT o.woken AND o.status IN ('done', 'failed', 'interrupted'))))
+           AND NOT EXISTS (SELECT 1 FROM core.turn o WHERE o.chat_id = c.id AND o.parent_id IS NULL
+                           AND (o.status IN ('queued', 'running', 'waiting')
+                                OR (o.seq > t.seq AND NOT EXISTS (SELECT 1 FROM core.background_job w WHERE w.wake_turn = o.id))))
+         ORDER BY c.id, t.seq DESC, j.id",
     )
     .bind(account)
     .bind(open)
