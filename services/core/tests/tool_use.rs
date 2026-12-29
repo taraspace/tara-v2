@@ -283,9 +283,15 @@ async fn tools_are_found() {
         .filter(|tool| pinned.contains(&tool.name))
         .map(|tool| tool.name.len() + tool.description.len() + tool.input_schema.to_string().len())
         .sum();
-    let brief = tools.brief().unwrap().len();
-    println!("always sent: {sent} bytes of tools, {brief} of brief");
-    assert!(sent < 6_000 && brief < 6_000, "{sent} bytes of tools, {brief} of brief");
+    // How Tara talks (`voice.rs`) comes first and has a budget of its own: it cannot wait in a kit.
+    let brief = tools.brief().unwrap();
+    let voice = brief.find("You are Tara, working inside Taraspace.").expect("the brief after the voice");
+    let brief = brief.len() - voice;
+    println!("always sent: {sent} bytes of tools, {voice} of voice, {brief} of brief");
+    assert!(
+        sent < 6_000 && voice < 4_000 && brief < 6_000,
+        "{sent} bytes of tools, {voice} of voice, {brief} of brief"
+    );
     // A guide is told with its kit, so it names no kit's guide twice and each has one that exists.
     for kit in &kits {
         assert!(kit.guide.is_empty() || !tools.brief().unwrap().contains(kit.guide), "{}", kit.name);
