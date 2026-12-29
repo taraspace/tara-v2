@@ -1758,14 +1758,12 @@ async fn a_steering_message_is_read_as_soon_as_the_running_tool_ends() {
         "no answer in between, and no note of ours"
     );
     assert_eq!(value["messages"].as_array().unwrap().last().unwrap()["role"], "assistant");
-    let seen = s.model.seen.lock().unwrap();
-    let last = seen.last().unwrap().as_array().unwrap();
+    let last = s.model.seen.lock().unwrap().last().unwrap().as_array().unwrap().clone();
     assert!(last.iter().any(|m| m["role"] == "tool"), "what was done is in view: {last:?}");
     assert!(
         last.iter().any(|m| m["content"].as_str().is_some_and(|c| c.contains("paused, not cancelled"))),
         "{last:?}"
     );
-    drop(seen);
 
     // A message after that is an ordinary one.
     send(&s, &token, chat, "thanks").await;
