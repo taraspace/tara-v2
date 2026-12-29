@@ -10,6 +10,7 @@ mod gemini;
 mod health;
 mod image;
 mod indic;
+mod meta;
 mod nexus;
 mod nvidia;
 mod opencode;
@@ -292,12 +293,26 @@ impl Gateway {
                     nexus::efforts(&route.upstream_model)
                 } else if route.provider == opencode::PROVIDER {
                     opencode::efforts(&route.upstream_model)
+                } else if route.provider == meta::PROVIDER {
+                    meta::efforts(&route.upstream_model)
                 } else {
                     &[]
                 })
             })
             .collect();
         shared_levels(&routes)
+    }
+
+    /// The thinking level a chat asks of this model when the person chose none; `None` leaves it to the model.
+    pub fn usual_effort(&self, model: &str) -> Option<&'static str> {
+        let table = self.table();
+        let level = table
+            .routes_for(model, "chat")
+            .into_iter()
+            .filter(|route| route.provider == meta::PROVIDER)
+            .find_map(|route| meta::usual_effort(&route.upstream_model))?;
+        // Only where every route the model may go to takes it.
+        self.efforts(model).contains(&level).then_some(level)
     }
 
     /// The models a chat can name.

@@ -1,9 +1,9 @@
 import type { ChatEffort } from "@tara/sdk";
 
-/** How hard the next message asks the model to think. Nothing saved means Auto: the model decides.
+/** How hard the next message asks the model to think. Nothing saved means Auto: the usual level for the model.
  * Each model offers only the levels the core says it takes (`efforts` in the model list). */
 export const EFFORTS: { value: ChatEffort | undefined; label: string; hint: string }[] = [
-  { value: undefined, label: "Auto", hint: "The model decides how hard to think" },
+  { value: undefined, label: "Auto", hint: "The usual level for this model" },
   { value: "none", label: "Off", hint: "Answers at once, without thinking" },
   { value: "minimal", label: "Minimal", hint: "Quick reactions, almost no deliberation" },
   { value: "low", label: "Low", hint: "Fast answers, light reasoning" },

@@ -24,6 +24,9 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   `chat_template_kwargs` (`crates/gateway/src/nvidia.rs`). Those levels are `efforts` on each chat model in `/v1/models`; chat refuses any other (400),
   and the web shows the switch, the Settings model cards and their API example only with them. A new level is
   offered only after a measured call shows it changes the reply.
+- With no `effort`, the model decides, except Muse Spark, which is asked for `minimal` on Tara Gateway (`usual_effort`,
+  `crates/gateway/src/meta.rs`): left alone it thought for 16 to 22 s before the first word of a plain question, 2 to 3 s
+  on `minimal` (2026-12-30). A longer voice makes it think longer, so time Spark after changing `voice.rs`.
 - Chats run in parallel; one reply at a time, in order, inside a chat. `CHAT_PER_ACCOUNT` (16) replies and subagents
   run at once per account and `CHAT_PER_COPY` (256) per core copy; the rest wait. A message sent while a reply runs
   waits its turn (10 waiting per chat, 100 per account) unless it was sent with `steer: true`.
