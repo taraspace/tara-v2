@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod error;
+pub mod google_data;
 pub mod testing;
 
 use std::time::Duration;

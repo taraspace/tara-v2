@@ -95,6 +95,11 @@ pub struct Gateway {
     warmed: Mutex<HashMap<String, std::time::Instant>>,
 }
 
+/// Whether this route's maker trains on what it is sent.
+fn trains(route: &config::Route) -> bool {
+    route.provider == opencode::PROVIDER && opencode::trains(&route.upstream_model)
+}
+
 /// A connection opened this recently is taken to be still open and is not opened again.
 const WARM_FOR: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -252,7 +257,7 @@ impl Gateway {
             };
             let mut model = json!({"id": alias, "object": "model", "created": 0, "owned_by": maker,
                 "kind": route.kind, "pricing": pricing});
-            if route.provider == opencode::PROVIDER && opencode::trains(&route.upstream_model) {
+            if trains(route) {
                 model["trains"] = json!(true);
             }
             if route.kind == "speech" {

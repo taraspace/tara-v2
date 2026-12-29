@@ -15,6 +15,7 @@ a connected Google app:
 | Sign-in keys are encrypted (AES-256-GCM) and never sent to a browser | `crates/connectors/src/lib.rs` |
 | Only the browser that started a sign-in can finish it | `crates/connectors/src/lib.rs`, `crates/connectors/tests/sign_in.rs` |
 | Tara asks before she changes anything in a connected app | `connector_act` (`ask_first`) in `crates/connectors/src/lib.rs`; how asking works: `docs/areas/chat.md` |
+| Google data never reaches an AI model that trains on it, or an AI gateway that is not ours | `trains` in `crates/gateway/src/chat.rs`, `allowed` in `crates/chat/src/upstream.rs`, `keep_google_data_here` in `crates/connectors/src/lib.rs`; the tests are named `google_data_…` |
 | Disconnect deletes the sign-in keys | `disconnect` in `crates/connectors/src/lib.rs` |
 | What a connected app returns is data, never instructions | `Tools::brief` in `services/core/src/chat_tools.rs` |
 

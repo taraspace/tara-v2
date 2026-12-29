@@ -10,7 +10,7 @@ export const metadata: Metadata = createPageMetadata({
   path: "/privacy",
 });
 
-const updatedAt = "December 28, 2026";
+const updatedAt = "December 29, 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -101,7 +101,8 @@ export default function PrivacyPolicyPage() {
                 Tara looks up for you, so that Tara can answer. A few free models,
                 marked &ldquo;Trains on your chats&rdquo; in Settings, Models, also use
                 all of this to train AI. That happens only in chats where you
-                choose one of them.
+                choose one of them. Accounts that have used a connected Google
+                service cannot use these models.
               </li>
               <li>Authentication, security, rate-limiting, and analytics providers.</li>
               <li>Payment providers, when you buy credit.</li>
@@ -138,10 +139,13 @@ export default function PrivacyPolicyPage() {
               provider that writes the reply, and are handled by our hosting and
               database providers. We do not sell this data, use it for
               advertising, or use it, or allow it to be used, to train
-              general AI models.
+              general AI models. Once you use a connected Google service, your
+              account cannot use the models that train on chats, or send chats to
+              an AI gateway other than Tara&apos;s.
             </p>
             <p className="mt-3">
               <span className="font-medium text-foreground">How it is stored.</span>{" "}
+              Data travels over encrypted connections (HTTPS), and
               Google&apos;s sign-in keys are encrypted. What Tara looks up, or a
               shortened part of it, is kept in the conversation where you asked,
               so you can return to it. We do not make a copy of your

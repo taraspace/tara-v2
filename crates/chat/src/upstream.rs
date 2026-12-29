@@ -54,6 +54,9 @@ fn tara_gateway() -> String {
         .to_owned()
 }
 
+/// Google data stays in an account's chats, so once used it may go only where we know it is not trained on.
+const GOOGLE_DATA: &str = "You have used Google apps in Tara, so your chats can go only through Tara's own gateway. Choose Tara in Models, Gateway.";
+
 /// Each model call needs its target; looking it up is a database round trip, so a copy keeps it this long. A change
 /// made on this copy applies at once, one made on another copy within this time.
 const TARGET_TTL: Duration = Duration::from_secs(30);
@@ -71,10 +74,14 @@ fn forget(account: Uuid) {
 /// never anyone's own gateway.
 pub async fn target(chat: &Chat, payer: &User) -> Result<Target> {
     let (account, actor) = (payer.id, payer.actor);
-    if let Some((target, at)) = targets().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&account)
-        && at.elapsed() < TARGET_TTL
-    {
-        return Ok(Target { actor, ..target.clone() });
+    let known = targets()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&account)
+        .filter(|(_, at)| at.elapsed() < TARGET_TTL)
+        .map(|(target, _)| target.clone());
+    if let Some(target) = known {
+        return allowed(chat, account, Target { actor, ..target }).await;
     }
     // One round trip for both: the other gateway if set, else the built-in key.
     let row = sqlx::query(
@@ -109,12 +116,22 @@ pub async fn target(chat: &Chat, payer: &User) -> Result<Target> {
             }
         }
     };
-    let mut cached = targets().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if cached.len() >= 10_000 {
-        cached.clear();
+    {
+        let mut cached = targets().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cached.len() >= 10_000 {
+            cached.clear();
+        }
+        cached.insert(account, (target.clone(), Instant::now()));
     }
-    cached.insert(account, (target.clone(), Instant::now()));
-    Ok(Target { actor, ..target })
+    allowed(chat, account, Target { actor, ..target }).await
+}
+
+/// Refuses another gateway to an account with Google data. Never cached: the data may have come a moment ago.
+async fn allowed(chat: &Chat, account: Uuid, target: Target) -> Result<Target> {
+    if !target.ours && tara_db::google_data::used(&chat.db, &[account]).await? {
+        return Err(Error(StatusCode::FORBIDDEN, GOOGLE_DATA.into()));
+    }
+    Ok(target)
 }
 
 /// Sends a chat completion and returns the streaming answer, or the gateway's refusal as an error.
@@ -261,6 +278,9 @@ pub async fn save(chat: &Chat, account: Uuid, choice: NewChoice) -> Result<()> {
     }
     if model.is_empty() || model.len() > 200 {
         return Err(bad("Name the model to use there"));
+    }
+    if tara_db::google_data::used(&chat.db, &[account]).await? {
+        return Err(Error(StatusCode::FORBIDDEN, GOOGLE_DATA.into()));
     }
     sqlx::query(
         "INSERT INTO core.model_gateway (account_id, preset, base_url, api_key, model) VALUES ($1, $2, $3, $4, $5)

@@ -15,6 +15,8 @@ use crate::{
 };
 
 pub const REQUEST_ID: &str = "x-tara-request-id";
+/// What we told Google: its data never reaches a model that trains on it (`docs/google-verification.md`).
+const GOOGLE_DATA: &str = "This model trains on what it is sent, and you have used Google apps in Tara, so it is off for your account. Pick another model.";
 const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 
 /// Everything needed to bill a request once the provider has answered.
@@ -58,6 +60,12 @@ pub async fn complete(gateway: Arc<Gateway>, user: User, body: Value, limit: boo
     let model = body.get("model").and_then(Value::as_str).ok_or_else(|| bad("model is required"))?.to_owned();
     let table = gateway.table();
     call::expect(&table, &model, "chat")?;
+    if table.routes_for(&model, "chat").into_iter().any(crate::trains) {
+        let accounts: Vec<Uuid> = [Some(user.id), user.actor].into_iter().flatten().collect();
+        if tara_db::google_data::used(&gateway.db, &accounts).await? {
+            return Err(Error(StatusCode::FORBIDDEN, GOOGLE_DATA.into()));
+        }
+    }
     // A model without a price is refused, never served free.
     let rates = table.price(&model).and_then(|price| price.rates()).ok_or_else(call::unpriced)?;
     let max_output = body

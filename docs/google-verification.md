@@ -4,13 +4,14 @@ What we tell Google so that anyone can connect their Google apps without a warni
 `tara-connectors`; the forms are in its Google Auth Platform, Verification Center. Reasons go in the scope
 justification boxes; the video goes on YouTube as Unlisted and its link in the video box.
 
-Where it stands (2026-12-28): public ("In production"), name and logo verified, data access **not sent yet**. Until it
+Where it stands (2026-12-29): public ("In production"), name and logo verified, data access sent 2026-12-28 and under review; Google's first email asks for a reply. Until it
 passes, people see a warning and 100 people at most may connect.
 
 Before sending: the privacy page's "Google Services You Connect" is live; every AI provider that can get this data has
 been checked not to train on it; the video is made on the live site.
 
-**Before turning it on:** keep Google data away from the models marked `trains` (`docs/areas/gateway-split.md`), or what we told Google is not true.
+**Kept from models that train:** an account that used Google data is refused every model marked `trains` and every gateway that is not ours
+(`docs/areas/gateway-split.md`). A new AI provider that may get this data: read its terms, and tell Google.
 
 **After it passes:** `gh variable set GOOGLE_CONNECTORS --env beta --body on`, then deploy. Until then only active staff see
 these apps on the live site, which is where the video is filmed.

@@ -24,6 +24,8 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   app is `GoogleNote`; the privacy page has the same promises (`/privacy#google`).
 - **Only active staff see Google's Workspace apps until Google approves them** (`find_for`, `list`): Google asks for this of
   a public app. Then set the variable `GOOGLE_CONNECTORS=on` in the GitHub environment and deploy. Colab is open to all.
+  `GOOGLE_REVIEWERS` (account ids, comma separated) shows them to Google's reviewers too, without making them staff; empty it after approval.
+- **Google data is kept from models that train and from other gateways**: `keep_google_data_here`, `gateway-split.md`.
 - **Long tool lists** (over `LONG_LIST` characters) reach Tara as names and short descriptions; she asks again with a
   tool's exact name for its inputs.
 - **Tara as a client:** our client metadata document (`/v1/connectors/client.json`) where the service reads one and the

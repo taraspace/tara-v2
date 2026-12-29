@@ -21,7 +21,7 @@ mod selfview;
 mod store;
 mod style;
 pub mod tool_catalog;
-mod upstream;
+pub mod upstream;
 mod worker;
 
 use std::{
