@@ -332,6 +332,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             sandboxes: sandboxes.clone(),
             spaces: spaces.clone(),
             attachments: tara_attachments::Attachments::new(db.clone(), auth.clone(), storage.clone()),
+            bulk: tara_bulk::Bulk::new(
+                gateway.clone(),
+                spaces.clone(),
+                tara_attachments::Attachments::new(db.clone(), auth.clone(), storage.clone()),
+            ),
             mcp: tara_mcp::Mcp::new(db.clone(), auth.clone(), var),
             servers: servers.clone(),
             people: people.clone(),

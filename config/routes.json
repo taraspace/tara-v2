@@ -1,6 +1,7 @@
 {
   "disabled_providers": ["nvidia"],
   "providers": {
+    "bulk": { "api": "bulk" },
     "sarvam": { "api": "sarvam", "base_url": "https://api.sarvam.ai" },
     "polly": {
       "api": "aws"
@@ -43,6 +44,7 @@
     }
   },
   "prices": {
+    "tara-bulk": { "input_usd_per_million": "0.10", "output_usd_per_million": "0.40" },
     "sarvam-bulbul-v4": { "input_usd_per_million": "40.00", "output_usd_per_million": "0" },
     "sarvam-105b": { "input_usd_per_million": "1.00", "output_usd_per_million": "4.00" },
     "sarvam-translate": { "input_usd_per_million": "30.00", "output_usd_per_million": "0" },
@@ -280,6 +282,15 @@
     }
   },
   "routes": [
+    {
+      "alias": "tara-bulk",
+      "provider": "bulk",
+      "upstream_model": "Qwen2.5-7B-Instruct-Q8_0",
+      "kind": "bulk",
+      "priority": 0,
+      "enabled": true,
+      "provider_costs": [{ "label": "Our own engine on one Modal H100 at $4.29 an hour, started when needed; PLACEHOLDER price, small jobs cost more than they bring in" }]
+    },
     {
       "alias": "sarvam-bulbul-v4",
       "provider": "sarvam",

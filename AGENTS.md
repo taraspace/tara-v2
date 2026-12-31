@@ -110,6 +110,7 @@ everywhere. A new area gets a new file and one line below.
 - `ml.md`: `ml/` (Python)
 - `tarac.md`: `tarac/` (C training stack)
 - `tarafold.md`: `crates/tarafold`, dataset analysis
+- `bulk.md`: `crates/bulk`, data work, thousands of rows on our own GPU
 - `design.md`: `crates/design`, `crates/pentool`, `.pen` designs, live editing
 - `code.md`: `crates/code`, Code and Editor apps, git, `.env`, `tara local`
 - `spaces.md`: `crates/spaces`, file storage and doors

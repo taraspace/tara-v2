@@ -20,7 +20,7 @@ pub struct Route {
     pub kind: String,
 }
 
-pub const KINDS: [&str; 10] = [
+pub const KINDS: [&str; 11] = [
     "chat",
     "embedding",
     "rerank",
@@ -31,6 +31,7 @@ pub const KINDS: [&str; 10] = [
     "transcribe",
     "translate",
     "document",
+    "bulk",
 ];
 
 fn enabled() -> bool {
@@ -65,7 +66,7 @@ impl Price {
 pub struct ProviderSpec {
     #[serde(default)]
     base_url: String,
-    /// `openai` (default), `bedrock`, `google` (Gemini's own image API), `aws` (signed with a key pair), `searxng`, `exa`, `meta` or `sarvam`.
+    /// `openai` (default), `bedrock`, `google` (Gemini's own image API), `aws` (signed with a key pair), `searxng`, `exa`, `meta`, `sarvam` or `bulk`.
     #[serde(default)]
     api: String,
     /// A provider that cold-starts gets longer to send its first byte.
@@ -133,6 +134,8 @@ pub enum Api {
     Meta,
     /// Sarvam, for India's languages: chat, speech, translation and document reading.
     Sarvam,
+    /// Our own GPU, for one instruction over many texts (`bulk.rs`). Never a chat.
+    Bulk,
 }
 
 impl Api {
@@ -147,12 +150,13 @@ impl Api {
             // Chat (Muse Spark) is OpenAI-compatible, so it goes the same way as any other chat provider.
             Api::Meta => matches!(kind, "chat" | "image" | "segment" | "transcribe"),
             Api::Sarvam => matches!(kind, "chat" | "transcribe" | "speech" | "translate" | "document"),
+            Api::Bulk => kind == "bulk",
         }
     }
 
-    /// Speech and search are set up by their own keys, whatever `PROVIDERS` lists.
+    /// Speech, search and bulk work are set up by their own keys, whatever `PROVIDERS` lists.
     fn tool(self) -> bool {
-        matches!(self, Api::Aws | Api::Searxng | Api::Exa)
+        matches!(self, Api::Aws | Api::Searxng | Api::Exa | Api::Bulk)
     }
 }
 
@@ -181,6 +185,7 @@ fn api(id: &str, said: &str) -> Result<Api, String> {
         "exa" => Api::Exa,
         "meta" => Api::Meta,
         "sarvam" => Api::Sarvam,
+        "bulk" => Api::Bulk,
         other => return Err(format!("Unknown api `{other}` for provider `{id}`")),
     })
 }
