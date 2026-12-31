@@ -9,6 +9,7 @@ mod preview;
 mod routes;
 pub mod rules;
 mod storage;
+mod table;
 mod tools;
 
 use std::sync::Arc;

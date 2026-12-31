@@ -13,7 +13,7 @@ export const spacesClient = createTaraSpaces({
 
 /** The tools that leave a Space different (`crates/spaces/src/tools.rs`). */
 export const changesSpaces = (tool: string) =>
-  tool === "create_space" || tool === "update_space" || tool === "set_space_access" || tool === "write_space_page" || tool === "save_sandbox_file";
+  tool === "create_space" || tool === "update_space" || tool === "set_space_access" || tool === "write_space_page" || tool === "save_sandbox_file" || tool === "bulk_run";
 
 export const DOORS: Record<SpaceDoor, { name: string; means: string }> = {
   private: { name: "Only you", means: "Nobody else can get in, invited people included." },

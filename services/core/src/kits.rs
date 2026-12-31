@@ -213,6 +213,7 @@ const KITS: &[Of] = &[
         about: "the person's Spaces: list, copy, move, rename files, pages, sharing",
         tools: &[
             "copy_space_file",
+            "show_table",
             "list_spaces",
             "read_space",
             "write_space_page",
@@ -244,7 +245,7 @@ const KITS: &[Of] = &[
     Of {
         name: "data",
         about: "data work: databases, CSV, cleaning, analysis, pipelines, reading thousands of rows (with the kit sandbox)",
-        tools: &["bulk_run", "bulk_sample"],
+        tools: &["bulk_run", "bulk_sample", "show_table"],
         words: &[
             "bulk",
             "batch",
@@ -260,6 +261,8 @@ const KITS: &[Of] = &[
             "rows",
             "dataset",
             "postgres",
+            "compare",
+            "table",
         ],
         ready: &["etl", "bulk", "pipeline", "dataset", "postgres", "csv"],
     },
