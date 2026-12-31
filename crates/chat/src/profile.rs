@@ -52,12 +52,32 @@ impl Profile {
     }
 }
 
+/// Text this long still fits the table's 32 KiB: `jsonb` takes up to twice the room for many small marks.
+const MAX_CORE_BYTES: usize = 16_000;
+
+/// Leaves out marks in the middle of a very long reply until the rest fits, and says how many.
+fn fitted(body: &Value) -> Value {
+    let mut body = body.clone();
+    let mut dropped = 0;
+    while body.to_string().len() > MAX_CORE_BYTES {
+        let Some(marks) = body["marks"].as_array_mut().filter(|marks| marks.len() > 2) else {
+            break;
+        };
+        let cut = (marks.len() / 4).max(1);
+        let from = (marks.len() - cut) / 2;
+        marks.drain(from..from + cut);
+        dropped += cut;
+        body["marks_left_out"] = json!(dropped);
+    }
+    body
+}
+
 /// Keeps a row. A profile that cannot be saved is logged and forgotten: it never fails a reply.
 pub(crate) async fn save(db: &PgPool, turn: Uuid, source: &str, body: &Value) {
     let result = sqlx::query("INSERT INTO core.turn_profile (turn_id, source, body) VALUES ($1, $2, $3)")
         .bind(turn)
         .bind(source)
-        .bind(body)
+        .bind(fitted(body))
         .execute(db)
         .await;
     if let Err(error) = result {
@@ -220,4 +240,26 @@ fn describe(out: &mut String, source: &str, body: &Value, calls: &[sqlx::postgre
         previous = at;
     }
     out.push_str("   └\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_very_long_reply_keeps_its_start_and_end() {
+        let marks: Vec<Value> = (0..MAX_MARKS)
+            .map(|n| json!({"ms": n, "what": "tool", "name": "a_tool_with_a_long_name"}))
+            .collect();
+        let kept = fitted(&json!({"ms": 1, "marks": marks}));
+        assert!(kept.to_string().len() <= MAX_CORE_BYTES);
+        let left = kept["marks"].as_array().unwrap();
+        assert_eq!(
+            (left[0]["ms"].as_u64(), left.last().unwrap()["ms"].as_u64()),
+            (Some(0), Some(MAX_MARKS as u64 - 1))
+        );
+        assert_eq!(left.len() as u64 + kept["marks_left_out"].as_u64().unwrap(), MAX_MARKS as u64);
+        let small = json!({"ms": 1, "marks": [{"ms": 1, "what": "a"}]});
+        assert_eq!(fitted(&small), small);
+    }
 }

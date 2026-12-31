@@ -85,8 +85,12 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   gets "it runs in the background" and carries on, the chat is free, and when the job ends its result starts a new reply
   in the same chat by itself (a hidden note with `tara_job`; `after` on the messages it leads to). That reply costs credit
   like any other. It starts only when nothing else in the chat is open, so it never closes a question that waits.
+  - A reply that is going on in the chat is given what ended before its next step (`read_now`, since 2026-12-31), with no
+    second reply; what the person wrote goes first. A slow call (`Tools::slow`) older than 5 seconds (`GIVE_ROOM`) moves to
+    the background by itself when the person has written or a result waits, because Tara reads only between steps.
   - Only in a person's own chats: not for subagents, scheduled runs, a Fellow's channel or teams. At most 5 at once
-    (`MOST`), 6 hours each (`LONGEST`), and Tara starts at most 10 in a row with no word from the person (`CHAIN`).
+    (`MOST`), 6 hours each (`LONGEST`), and Tara starts at most 10 in a row with no word from the person (`CHAIN`; a reply
+    to the person's own words counts from 0).
   - The core copy that runs it keeps a lease, as for a turn. If that copy dies, a job that would only join its own work
     (`repeatable`, or `Tools::again`: `run_command`, Colab's `execute_code` with an `executionId`) is joined by another;
     any other is told to Tara as `interrupted` and never run twice. A command still running in its sandbox is followed

@@ -309,6 +309,11 @@ fn check(status: reqwest::StatusCode) -> Result<(), String> {
     if status == 403 {
         return Err(format!("{REFUSED}: this account may not do that"));
     }
+    if status == 504 || status == 408 {
+        return Err(format!(
+            "the server stopped waiting ({status}). What it was doing may still be going on there: look before doing it again"
+        ));
+    }
     if !status.is_success() {
         return Err(format!("the server answered {status}"));
     }

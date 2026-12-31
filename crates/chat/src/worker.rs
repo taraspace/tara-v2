@@ -357,6 +357,12 @@ async fn steps(chat: &Chat, claimed: &Claimed, run: &Run) -> Result<Outcome> {
         if claimed.steered(&chat.db).await? {
             return Ok(Outcome::Paused);
         }
+        // So is what ended in the background: waiting for the whole reply to end could take very long.
+        match background::read_now(chat, claimed).await? {
+            None => return Ok(Outcome::Lost),
+            Some(true) => continue,
+            Some(false) => {}
+        }
         // Genius: a helper past its step limit is stopped by the core, and may be replaced.
         if let (true, Some(limit)) = (claimed.parent.is_some() && claimed.genius, claimed.max_steps) {
             let steps = messages.iter().filter(|m| m["role"] == "assistant").count() as i32;

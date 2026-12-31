@@ -187,7 +187,7 @@ export function ChatView() {
           return <Fragment key={message.role === "user" ? message.turn : message.id}>
             <ThreadMessage message={message} parts={parts} look={look} continues={message.role === "assistant" && chat.messages[at - 1]?.role === "assistant" && chat.messages[at - 1].turn === message.turn}>
               {message.role === "user" && turn?.status === "queued" && chat.turns.some((other) => other !== turn && isOpen(other.status) && other.created_at <= turn.created_at)
-                ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">{message.steer ? "Tara will see this in a moment" : "Queued · sent when the reply above ends"}</p> : null}
+                ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">{message.steer ? "Tara reads this after the current step" : "Queued · sent when the reply above ends"}</p> : null}
               {parts.agents && turn ? <AgentList agents={turn.agents} /> : null}
               {asks.map((ask) => ask.kind === "device"
                 ? <DeviceCallCard
