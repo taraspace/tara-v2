@@ -815,7 +815,7 @@ impl Claimed {
     }
 
     /// Locks the turn for this worker, or says it is no longer this worker's.
-    async fn mine<'a>(&self, db: &'a PgPool) -> Result<Option<Transaction<'a, Postgres>>> {
+    pub(crate) async fn mine<'a>(&self, db: &'a PgPool) -> Result<Option<Transaction<'a, Postgres>>> {
         let mut tx = db.begin().await?;
         let row = sqlx::query("SELECT 1 FROM core.turn WHERE id = $1 AND epoch = $2 AND status = 'running' FOR UPDATE")
             .bind(self.turn)
@@ -1870,14 +1870,19 @@ async fn shown_messages(
         .iter()
         .filter_map(|(turn, body)| Some(((*turn, body["tool_call_id"].as_str()?), body["content"].as_str()?)))
         .collect();
-    // The jobs whose end a reply is about, by its turn.
-    let mut ended: HashMap<Uuid, Vec<Value>> = HashMap::new();
-    for (turn, body) in bodies.iter().filter(|(_, body)| body["tara_job"].is_object()) {
-        let job = &body["tara_job"];
-        ended
-            .entry(*turn)
-            .or_default()
-            .push(json!({"id": job["id"], "tool": job["tool"], "status": job["status"]}));
+    // The jobs whose end Tara read right before a message of hers, by that message.
+    let (mut ended, mut told): (HashMap<i64, Vec<Value>>, HashMap<Uuid, Vec<Value>>) = Default::default();
+    for (row, (turn, body)) in rows.iter().zip(&bodies) {
+        if body["tara_job"].is_object() {
+            let job = &body["tara_job"];
+            told.entry(*turn)
+                .or_default()
+                .push(json!({"id": job["id"], "tool": job["tool"], "status": job["status"]}));
+        } else if body["role"] == "assistant"
+            && let Some(jobs) = told.remove(turn)
+        {
+            ended.insert(row.get("id"), jobs);
+        }
     }
     let messages = rows
         .iter()
@@ -1911,7 +1916,7 @@ async fn shown_messages(
             }
             if role == "assistant" {
                 message["model"] = json!(row.get::<String, _>("model"));
-                if let Some(jobs) = ended.get(&turn) {
+                if let Some(jobs) = ended.get(&row.get::<i64, _>("id")) {
                     message["after"] = json!(jobs);
                 }
                 if let Some(update) = body["tara_fellow_update"].as_object() {

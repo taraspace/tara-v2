@@ -16,6 +16,7 @@ no broker (no Vercel Connect). The MCP client, the OAuth calls and the address r
   their own Google account and connects each app by itself; an app asks only for its own scopes. A new Google app needs
   its API and its MCP API enabled in that project, and its scopes on the consent screen (Data Access).
 - Colab runs code on the member's own Colab, never on ours. Its tools get 630 seconds (`wait`); others get 60.
+  Google was seen to end a call after 300 seconds (2026-12-31): the guide tells Tara to run longer work as its own process.
 - **Google's review:** ours are "sensitive" scopes at most, a free review. **Gmail, Drive and Google Chat are left out on
   purpose** (2026-12-28): reading them is "restricted", which needs an outside security check, paid, every year. A test
   keeps their scopes out. Until Google approves, people see an unverified-app warning and 100 people at most may connect,

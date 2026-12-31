@@ -93,7 +93,8 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
   // A question or approval stays at the step that asked it, not at the end of the turn.
   const asks = asksForMessage(message, siblings, turn);
   const files = turn && isOpen(turn.status) ? [] : filesOf(message, siblings);
-  const ended = message.after && siblings.find((other) => other.role === "assistant") === message ? message.after : undefined;
+  // On the message Tara wrote right after she read them.
+  const ended = message.after;
   return <>{ended ? <p className="text-xs text-muted-foreground">{ended.map((job) => `${callWords(job.tool).label} ${JOB_END[job.status]}`).join(" · ")}</p> : null}<ThreadMessage message={message.role === "user" ? { ...message, text: stripEditorNote(message.text) } : message} parts={parts} look={look} continues={continues}>
     {message.role === "assistant" && message.artifacts?.map((artifact) => <button
       key={artifact.id}
@@ -114,7 +115,7 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
       onOpen={(source) => { const panel = usePanelStore.getState(); panel.showPicture(source); panel.setOpen(true, isWide()); }}
     />)}
     {files.map((file) => <SavedFile key={file.id} file={file} />)}
-    {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">{message.steer ? "Tara will see this in a moment" : "Queued · sent when the reply above ends"}</p> : null}
+    {queued ? <p className="-mt-1 self-end text-xs text-muted-foreground" role="status">{message.steer ? "Tara reads this after the current step" : "Queued · sent when the reply above ends"}</p> : null}
     {parts.agents && turn ? <AgentList agents={turn.agents} onOpen={(agent) => {
       const panel = usePanelStore.getState();
       panel.watch({ chat: chatId, turn: turn.id, agent: agent.id });

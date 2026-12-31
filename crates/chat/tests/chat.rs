@@ -1699,8 +1699,15 @@ async fn a_finished_job_does_not_close_a_question_that_waits() {
         request(&s.app, &token, "POST", &path, Some(json!({"text": "red"}))).await.0,
         StatusCode::NO_CONTENT
     );
-    let value = chat_when(&s, &token, chat, "both answers", |value| statuses(value) == ["done", "done", "done"]).await;
-    assert_eq!(said(&value)[3], "got red", "{value}");
+    // The reply that asked goes on with the answer and the result, both in view.
+    let value = chat_when(&s, &token, chat, "both answers", |value| statuses(value) == ["done", "done"]).await;
+    assert_eq!(value["jobs"][0]["reply"], json!(turn), "{value}");
+    let seen = s.model.seen.lock().unwrap().last().unwrap().as_array().unwrap().clone();
+    assert!(seen.iter().any(|m| m["role"] == "tool" && m["content"] == "red"), "{seen:?}");
+    assert!(
+        seen.last().unwrap()["content"].as_str().unwrap().contains("in the middle of a reply"),
+        "{seen:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1727,6 +1734,83 @@ async fn only_so_many_jobs_run_at_once() {
     // Tara's wish is not granted either: the reply waits for the tool.
     let value = settled(&s, &token, chat).await;
     assert!(said(&value)[1].contains(r#""saw":"x""#) && value["jobs"] == json!([]), "{value}");
+}
+
+/// A job that ended in this chat, begun by the call `c` of this turn, whose result Tara has not read.
+async fn ended_job(s: &Setup, user: Uuid, chat: Uuid, turn: Uuid) {
+    sqlx::query("INSERT INTO core.tool_run (turn_id, call_id, name, ok, finished_at) VALUES ($1, 'c', 'note', true, now())")
+        .bind(turn)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO core.background_job (account_id, chat_id, turn_id, call_id, tool, status, result, ended_at)
+         VALUES ($1, $2, $3, 'c', 'note', 'done', '{\"text\": \"the render is ready\"}', now())",
+    )
+    .bind(user)
+    .bind(chat)
+    .bind(turn)
+    .execute(&s.db)
+    .await
+    .unwrap();
+}
+
+/// What ended is read before the next step of the reply that is going on, not in a reply after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_is_read_between_the_steps_of_a_running_reply() {
+    let Some(s) = setup().await else { return };
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_secs(2));
+    let (user, token) = sign_in(&s.db).await;
+    s.worker();
+    let chat = Uuid::new_v4();
+    let first = send(&s, &token, chat, "hello").await;
+    settled(&s, &token, chat).await;
+    let turn = send(&s, &token, chat, "use slow_note").await;
+    until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+    ended_job(&s, user, chat, first).await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(statuses(&value), ["done", "done"], "no reply of its own: {value}");
+    assert_eq!(
+        (&value["jobs"][0]["pending"], &value["jobs"][0]["reply"]),
+        (&json!(false), &json!(turn)),
+        "{value}"
+    );
+    let last = value["messages"].as_array().unwrap().last().unwrap();
+    assert!(last["text"].as_str().unwrap().contains("the render is ready"), "{last}");
+    assert_eq!(last["after"][0]["tool"], "note", "said where she read it: {value}");
+    assert_eq!(value["messages"].as_array().unwrap().iter().filter(|m| !m["after"].is_null()).count(), 1);
+    // Handed over once.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(statuses(&read(&s, &token, chat).await), ["done", "done"]);
+}
+
+/// A slow call gives way by itself when a result or the person's words wait to be read, and still runs once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_call_moves_by_itself_when_something_waits_to_be_read() {
+    for wrote in [false, true] {
+        let Some(s) = setup().await else { return };
+        let (user, token) = sign_in(&s.db).await;
+        s.worker();
+        let chat = Uuid::new_v4();
+        let first = send(&s, &token, chat, "hello").await;
+        settled(&s, &token, chat).await;
+        send(&s, &token, chat, "use slow_note").await;
+        until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+        if wrote {
+            steer(&s, &token, chat, "make it blue").await;
+        } else {
+            ended_job(&s, user, chat, first).await;
+        }
+        // The tool hangs for 30 seconds.
+        let words = if wrote { "make it blue" } else { "the render is ready" };
+        let value = chat_when(&s, &token, chat, "her to read it", |value| {
+            said(value).last().is_some_and(|text| text.contains(words)) && statuses(value).iter().all(|status| *status == "done")
+        })
+        .await;
+        assert_eq!(value["messages"].as_array().unwrap().last().unwrap()["role"], "assistant", "{value}");
+        assert!(job_statuses(&value).contains(&"running"), "{value}");
+        assert_eq!(s.tools.ran("slow_note").len(), 1, "run once");
+    }
 }
 
 async fn steer(s: &Setup, token: &str, chat: Uuid, text: &str) -> Uuid {

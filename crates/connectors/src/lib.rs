@@ -208,7 +208,8 @@ pub const CATALOG: &[Connector] = &[
         examples: &["Which Colab machines can I use?", "Run a short Python test on my Colab"],
         mcp: "https://colaboratory.googleapis.com/mcp",
         auth: google("https://www.googleapis.com/auth/colaboratory"),
-        // Colab itself stops waiting for code after 600 seconds.
+        // Colab says it waits 600 seconds for code; Google was seen to end a call after 300 (2026-12-31), so Tara is told to
+        // start longer work as its own process (`guides.rs`).
         wait: Duration::from_secs(630),
     },
     // Google Workspace, by Google's own MCP servers. Each app is signed in to by itself and asks only for what its tools

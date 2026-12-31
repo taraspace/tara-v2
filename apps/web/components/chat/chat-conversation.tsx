@@ -487,7 +487,7 @@ ${said.text}` : said.text));
     main = <>
         <Thread chat={chat} look={look} working={working} notice={notice} onOpenSession={onOpenSession} />
         <div className="w-full shrink-0 px-[clamp(1rem,4%,2rem)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}><JobList jobs={chat.jobs} onStop={chatClient.stopJob} />{composerBox}</div>
+          <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}><JobList jobs={chat.jobs} state={chat.turns.some((turn) => turn.status === "waiting") ? "waiting" : working ? "working" : "idle"} onStop={chatClient.stopJob} />{composerBox}</div>
         </div>
     </>;
   }
