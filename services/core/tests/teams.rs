@@ -60,6 +60,11 @@ async fn tools(db: &PgPool) -> ChatTools {
         sandboxes: sandboxes.clone(),
         spaces: spaces.clone(),
         attachments: tara_attachments::Attachments::new(db.clone(), auth.clone(), Storage::Off),
+        bulk: tara_bulk::Bulk::new(
+            gateway.clone(),
+            spaces.clone(),
+            tara_attachments::Attachments::new(db.clone(), auth.clone(), Storage::Off),
+        ),
         mcp: tara_mcp::Mcp::new(db.clone(), auth.clone(), |_| None),
         servers,
         people: tara_people::People::new(db.clone()),

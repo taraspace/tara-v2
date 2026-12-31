@@ -242,6 +242,28 @@ const KITS: &[Of] = &[
         ready: &[],
     },
     Of {
+        name: "data",
+        about: "data work: databases, CSV, cleaning, analysis, pipelines, reading thousands of rows (with the kit sandbox)",
+        tools: &["bulk_run", "bulk_sample"],
+        words: &[
+            "bulk",
+            "batch",
+            "etl",
+            "pipeline",
+            "classify",
+            "categorize",
+            "label",
+            "extract",
+            "extraction",
+            "segment",
+            "segmentation",
+            "rows",
+            "dataset",
+            "postgres",
+        ],
+        ready: &["etl", "bulk", "pipeline", "dataset", "postgres", "csv"],
+    },
+    Of {
         name: "code",
         about: "code projects: files, git, pull requests",
         tools: &[

@@ -140,6 +140,8 @@ pub struct ChatTools {
     pub sandboxes: tara_sandboxes::Sandboxes,
     pub spaces: tara_spaces::Spaces,
     pub attachments: tara_attachments::Attachments,
+    /// Thousands of rows at once on our own GPU, for data pipelines.
+    pub bulk: tara_bulk::Bulk,
     /// Servers the person added themselves; off unless `MCP_CUSTOM` is on.
     pub mcp: tara_mcp::Mcp,
     pub servers: tara_cloud::Servers,
@@ -383,6 +385,11 @@ impl ChatTools {
             }
             if self.server_specs().iter().any(|tool| tool.name == name) {
                 let result = self.servers.run(account, name, arguments, once).await.map_err(|error| error.1);
+                record(name, result.is_ok());
+                return result;
+            }
+            if matches!(name, tara_bulk::SAMPLE | tara_bulk::RUN) {
+                let result = self.bulk.run(account, name, arguments, once).await.map_err(|error| error.1);
                 record(name, result.is_ok());
                 return result;
             }
@@ -1406,7 +1413,7 @@ impl Tools for ChatTools {
     fn slow(&self, name: &str) -> bool {
         matches!(
             name,
-            "run_command" | "check_command" | "run_on_server" | "connector_act" | "connector_read" | "mcp_call" | "mcp_read"
+            "run_command" | "check_command" | "run_on_server" | "connector_act" | "connector_read" | "mcp_call" | "mcp_read" | tara_bulk::RUN
         )
     }
 
@@ -1507,6 +1514,15 @@ impl Tools for ChatTools {
                 area: "sandbox".into(),
             }))
             .chain(self.save_sandbox_spec())
+            .chain(self.bulk.specs().into_iter().map(|tool| ToolSpec {
+                name: tool.name.into(),
+                description: tool.description.into(),
+                input_schema: tool.input_schema,
+                // Each run is paid for.
+                repeatable: false,
+                ask_first: tool.ask_first,
+                area: "data".into(),
+            }))
             .chain(self.attachment_specs())
             .chain(self.generate_image_spec())
             .chain(self.adjust_picture_spec())

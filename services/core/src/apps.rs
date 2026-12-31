@@ -656,7 +656,7 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "write_space_page" => ("spaces", arguments["space"].as_str()),
         "copy_space_file" => ("spaces", result["spaceSlug"].as_str()),
         // A file kept from a machine: its Space opens, where pictures show.
-        "save_sandbox_file" | "finish_picture" | "edit_video_file" => ("spaces", result["spaceSlug"].as_str()),
+        "save_sandbox_file" | "finish_picture" | "edit_video_file" | "bulk_run" => ("spaces", result["spaceSlug"].as_str()),
         "send_message" | "reply_message" => ("messages", result["threadId"].as_str()),
         // A declined conversation is gone, so there is nothing to open.
         "update_conversation" if arguments["action"] != "decline" => ("messages", result["threadId"].as_str()),

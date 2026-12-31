@@ -16,6 +16,7 @@ tara-app-kit.workspace = true
 tara-artifacts.workspace = true
 tara-auth.workspace = true
 tara-buddy.workspace = true
+tara-bulk.workspace = true
 tara-calendar.workspace = true
 tara-reviews.workspace = true
 tara-gather.workspace = true

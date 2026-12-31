@@ -39,6 +39,9 @@ async fn tools() -> ChatTools {
     });
     let routing = parse_routing(include_str!("../../../config/routes.json")).unwrap();
     let providers = build_providers(&routing.providers, None, |name| {
+        if name == "BULK_BASE_URL" {
+            return Some("http://127.0.0.1:1/v1".into());
+        }
         (!name.ends_with("_BASE_URL") && !name.ends_with("_REGION")).then(|| "provider-key".into())
     })
     .unwrap();
@@ -64,6 +67,11 @@ async fn tools() -> ChatTools {
         sandboxes: sandboxes.clone(),
         spaces: spaces.clone(),
         attachments: tara_attachments::Attachments::new(db.clone(), auth.clone(), folder()),
+        bulk: tara_bulk::Bulk::new(
+            gateway.clone(),
+            spaces.clone(),
+            tara_attachments::Attachments::new(db.clone(), auth.clone(), folder()),
+        ),
         mcp: tara_mcp::Mcp::new(db.clone(), auth.clone(), sealed),
         servers,
         people: tara_people::People::new(db.clone()),
@@ -159,6 +167,9 @@ const CASES: &[(&str, &[&str])] = &[
     ("เพิ่มนัดในปฏิทิน", &["create_event"]),
     ("แปลภาษา", &["interpreter_translate_text"]),
     ("ส่งข้อความ", &["send_message"]),
+    ("classify thousands of rows in a csv", &["bulk_run", "bulk_sample"]),
+    ("extract fields from customer messages in bulk", &["bulk_run", "bulk_sample"]),
+    ("etl pipeline from postgres", &["bulk_run", "bulk_sample"]),
     // Nothing does these.
     ("shop perfume products for sale", &[]),
     ("perfume fragrance scent cologne", &[]),
@@ -301,6 +312,7 @@ async fn tools_are_found() {
         ("messages", "find_people"),
         ("research", "lsi_novelty"),
         ("video", "see_video"),
+        ("data", "bulk_sample"),
     ] {
         assert!(kits.iter().find(|kit| kit.name == name).unwrap().guide.contains(told), "{name}");
     }
@@ -318,7 +330,15 @@ async fn a_long_command_in_the_background_is_waited_for_where_it_runs() {
     let tools = tools().await;
     let given = json!({"sandboxId": "s", "command": "make"});
     // What is offered as slow is a real tool.
-    for name in ["run_command", "check_command", "connector_act", "connector_read", "mcp_call", "mcp_read"] {
+    for name in [
+        "run_command",
+        "check_command",
+        "connector_act",
+        "connector_read",
+        "mcp_call",
+        "mcp_read",
+        "bulk_run",
+    ] {
         assert!(tools.slow(name) && tools.list().iter().any(|tool| tool.name == name), "{name}");
     }
     assert!(!tools.slow("send_message"));

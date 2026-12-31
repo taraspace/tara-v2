@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod bedrock;
+mod bulk;
 mod call;
 mod chat;
 mod config;
@@ -41,6 +42,7 @@ use tara_auth::Auth;
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
+pub use bulk::{BULK_MODEL, BULK_TEXT_TOKENS, BULK_WAVE, BulkAnswer, BulkMeter, bulk};
 pub use chat::REQUEST_ID;
 pub use config::{Api, KINDS, Provider, RoutingConfig, build_providers, parse_routing};
 pub use image::images as generate_image;
@@ -329,6 +331,8 @@ fn default_first(models: &mut [Value]) {
 /// How a model of this kind is priced, or `None` when its price does not fit: it is then not offered.
 fn pricing(kind: &str, price: &config::Price) -> Option<Value> {
     match kind {
+        // Not a model anyone picks or calls: only Tara's bulk tools use it.
+        "bulk" => None,
         "chat" | "embedding" | "speech" | "translate" => {
             price.rates()?;
             let unit = if matches!(kind, "speech" | "translate") { "characters" } else { "tokens" };

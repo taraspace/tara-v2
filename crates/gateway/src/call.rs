@@ -304,6 +304,12 @@ impl Meter {
         charged
     }
 
+    /// `charge`, for work counted in tokens both ways.
+    pub async fn charge_tokens(mut self, cost: i64, input: i64, output: i64) -> i64 {
+        self.record.output_tokens = Some(output);
+        self.charge(cost, Some(input)).await
+    }
+
     /// Gives the hold back and returns `error` for the caller.
     pub async fn refund(mut self, error: Error) -> Error {
         if let Err(failed) = tara_wallet::refund(&self.gateway.db, self.operation).await {

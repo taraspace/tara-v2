@@ -1715,7 +1715,7 @@ fn made_artifacts(bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Ve
 /// files itself until 2026-12-24; its drafts have no file and are never shown.
 const PICTURE_MAKERS: &[&str] = &["finish_picture", "edit_picture_file", "generate_image", "edit_image"];
 /// Tools that keep any other file in a Space: the app shows a card that opens it there.
-const FILE_MAKERS: &[&str] = &["save_sandbox_file", "edit_video_file", "narrate"];
+const FILE_MAKERS: &[&str] = &["save_sandbox_file", "edit_video_file", "narrate", "bulk_run"];
 
 fn saved_by(makers: &[&str], bodies: &[(Uuid, Value)], turn: &Uuid, calls: &[&Value]) -> Vec<Value> {
     calls
