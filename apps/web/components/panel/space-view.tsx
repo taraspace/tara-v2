@@ -3,7 +3,7 @@
 import type { Space, SpaceFile } from "@tara/sdk";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
-import { Clapperboard, Download, Eye, EyeOff, Flag, MessageSquare, Plus, Scissors, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
+import { Clapperboard, Columns2, Download, Eye, EyeOff, Flag, MessageSquare, Plus, Scissors, Settings, SquarePlus, Trash2, Upload } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
 import { ExportLog, MadeIn } from "@/components/media/export-log";
@@ -19,6 +19,7 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { closeDeck, useDeck, type Track } from "@/lib/media/deck";
+import { isTable, MOST_COMPARED, type TableLook } from "@/lib/spaces/table";
 import { ACCEPTED, buttonLabel, DOORS, fileSize, sniff, spacesClient } from "@/lib/spaces/client";
 import { usePanelStore } from "@/stores/panel-store";
 
@@ -47,7 +48,7 @@ const noteFor = (file: SpaceFile) => (!file.state || (file.state === "hidden" &&
 const DELETE_AT_ONCE = 100;
 
 /** A file being looked at. A quick action knows only the id and its label. */
-type Looking = { id: string; name: string; type?: string };
+type Looking = { id: string; name: string; type?: string; /** Other tables to compare it with, from the first look on. */ beside?: { id: string; name: string }[]; /** How Tara opened it. */ look?: TableLook };
 
 type Props = { slug: string; /** Open on this file. */ first?: Looking; guest: boolean; bar: HTMLElement | null; onBack: () => void; onText: (text: string) => void };
 
@@ -60,6 +61,10 @@ const MediaEditor = dynamic(() => import("@/components/media/editor").then((made
 
 // Its frame loads three.js, so only when a 3D model is opened.
 const ModelView = dynamic(() => import("@/components/panel/model-view"), { ssr: false, loading: () => <TextLoading label="Opening the 3D model" /> });
+
+// A table's screens, fetched when one is opened.
+const TableView = dynamic(() => import("@/components/panel/table-view"), { ssr: false, loading: () => <div className="p-3"><TextLoading label="Opening the table" /></div> });
+const TableCompare = dynamic(() => import("@/components/panel/table-compare"), { ssr: false, loading: () => <div className="p-3"><TextLoading label="Opening the tables" /></div> });
 
 /** One Space: its welcome, buttons and files, and for its owner the settings. */
 export function SpaceView({ slug, first, guest, bar, onBack, onText }: Props) {
@@ -175,6 +180,8 @@ export function SpaceView({ slug, first, guest, bar, onBack, onText }: Props) {
   const owner = space?.role === "owner";
   const mayDelete = (file: SpaceFile) => owner || file.mine;
   const picked = picking ? files?.filter((file) => picking.has(file.id) && mayDelete(file)) ?? [] : [];
+  const pickedTables = picked.filter(({ name }) => isTable(name));
+  const mayCompare = picked.length > 1 && picked.length <= MOST_COMPARED && pickedTables.length === picked.length;
   const stopPicking = () => { setPicking(null); setSure(false); };
   const tap = (file: SpaceFile) => {
     if (!picking) { setLooking({ id: file.id, name: file.name, type: file.type }); return; }
@@ -298,12 +305,13 @@ export function SpaceView({ slug, first, guest, bar, onBack, onText }: Props) {
       </> : <>
         <Button type="button" size="xs" variant="ghost" onClick={() => void pickAll()}>Select all</Button>
         {picked.length ? <Button type="button" size="xs" variant="ghost" onClick={() => setPicking(new Set())}>Clear</Button> : null}
+        {mayCompare ? <Button type="button" size="xs" variant="accent" onClick={() => { const [one, ...beside] = picked; stopPicking(); setLooking({ id: one!.id, name: one!.name, type: one!.type, beside: beside.map(({ id, name }) => ({ id, name })) }); }}><Columns2 aria-hidden="true" />Compare</Button> : null}
         <Button type="button" size="xs" variant="destructive" disabled={!picked.length} onClick={() => setSure(true)}><Trash2 aria-hidden="true" />Delete</Button>
         <Button type="button" size="xs" variant="ghost" onClick={stopPicking}>Cancel</Button>
       </>}
     </div> : null}
     {!space ? (problem ? null : <div className="@container w-full space-y-4 p-4"><FilesLoading /></div>)
-      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} sounds={sounds} files={files ?? []} onUpload={uploadOne} onFollow={({ id, name }) => setLooking({ id, name })} onMade={(made) => { again(); setLooking(made); }} onNew={again} onGone={() => setLooking(null)} onText={onText} />
+      : looking ? <Viewer key={looking.id} space={space} guest={guest} looking={looking} file={shown} bar={bar} read={read} onBack={back} onAct={act} sounds={sounds} files={files ?? []} onUpload={uploadOne} onFollow={({ id, name }) => setLooking({ id, name })} onMade={(made) => { again(); setLooking(made); }} onNew={again} onGone={() => setLooking(null)} onEvery={() => void every()} onText={onText} />
       : settings && owner ? <SpaceSettings space={space} onSaved={(saved) => { setSpace(saved); again(); }} />
       : <ScrollArea className="flex-1">
         <div className="@container mx-auto w-full max-w-6xl space-y-4 p-4">
@@ -370,6 +378,8 @@ type ViewerProps = {
   /** The music went on to this one. */
   onFollow: (file: Looking) => void;
   onText: (text: string) => void;
+  /** Reads the older files too. */
+  onEvery: () => void;
 };
 
 type Content = { url: string; type: string; text: string };
@@ -377,7 +387,7 @@ type Content = { url: string; type: string; text: string };
 const isMedia = (type: string) => type.startsWith("audio/") || type.startsWith("video/");
 
 /** One file, filling the panel: what it is and what can be done with it are in Orbit's bar. */
-function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText, sounds, files, onUpload, onMade, onNew, onFollow }: ViewerProps) {
+function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone, onText, sounds, files, onUpload, onMade, onNew, onFollow, onEvery }: ViewerProps) {
   const [content, setContent] = useState<Content>();
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -419,14 +429,19 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   const name = file?.name ?? looking.name;
   const pdf = content?.type === "application/pdf";
   const picture = !!content?.type?.startsWith("image/");
+  // A workbook is a zip, so its bytes alone do not say it.
+  const table = !!content && isTable(name) && (content.type === "text/plain" || (content.type === "application/octet-stream" && /\.xlsx$/i.test(name)));
+  const [look, setLook] = useState<"table" | "compare" | "text">(looking.beside ? "compare" : "table");
+  /** What the table on screen shows, told to Tara with the next message. */
+  const [about, setAbout] = useState("");
   useEffect(() => {
     if (!owner) return;
     const shownName = plainName(name);
     const what = pdf ? `the PDF "${shownName}"${at ? `, page ${at.page} of ${at.pages},` : ""} (read it with read_pdf)`
-      : picture ? `the picture "${shownName}"` : `the file "${shownName}"`;
+      : picture ? `the picture "${shownName}"` : table && look !== "text" && about ? `the table "${shownName}", ${about} (only what is shown; read the file for its rows)` : `the file "${shownName}"`;
     setScreen(screenNote(slug, what, pdf && at ? `${name} · page ${at.page}` : name));
     return () => setScreen(null);
-  }, [owner, slug, name, pdf, picture, at, setScreen]);
+  }, [owner, slug, name, pdf, picture, at, table, look, about, setScreen]);
 
   const isButton = space.actions.some((action) => action.fileId === looking.id);
   const mayRemove = !!file && (owner || file.mine);
@@ -476,7 +491,7 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
       // eslint-disable-next-line @next/next/no-img-element
       return <img src={content.url} alt={name} onError={() => { if (!content.url.startsWith("blob:") && !retried.current) { retried.current = true; fresh().then((url) => setContent({ ...content, url }), (failure) => setProblem(errorText(failure))); } }} className="mx-auto max-w-full rounded-lg" />;
     }
-    if (/\.(txt|csv|json|srt|vtt|log)$/i.test(name)) return <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{content.text}</pre>;
+    if (/\.(txt|csv|tsv|json|jsonl|ndjson|srt|vtt|log)$/i.test(name)) return <pre className="font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">{content.text}</pre>;
     return <Markdown text={content.text} />;
   };
 
@@ -484,7 +499,8 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
   if (editing && content) return <MediaEditor space={slug} file={file ?? { id: looking.id, name, type: content.type, size: 0, by: "", mine: true, created_at: "", url: content.url }} files={files} bar={bar} onUpload={onUpload} onSaved={onMade} onNew={onNew} onClose={() => setEditing(false)} />;
 
   return <div className="flex min-h-0 flex-1 flex-col">
-    <AppBar slot={bar} crumbs={[{ label: space.name, onSelect: onBack }, { label: name }]} menu={menu}>
+    <AppBar slot={bar} crumbs={[{ label: space.name, onSelect: onBack }, { label: name }]} menu={menu}
+      views={table ? { value: look, options: content.type === "text/plain" ? [["table", "Table"], ["compare", "Compare"], ["text", "Text"]] : [["table", "Table"], ["compare", "Compare"]], onChange: (next) => { setAbout(""); setLook(next); } } : undefined}>
       {owner && file && file.state !== "shown" && !ownersOnly(file) ? <Button type="button" size="xs" variant="outline" onClick={() => void onAct(() => spacesClient.setState(slug, file.id, "shown"))}>{file.state === "waiting" ? "Approve" : file.state === "removed" ? "Restore" : "Show"}</Button> : null}
       {owner && content && isMedia(content.type) && file?.state !== "waiting" && file?.state !== "removed" ? <Button type="button" size="xs" variant="accent" onClick={() => { useDeck.getState().audio?.pause(); setEditing(true); }}><Scissors aria-hidden="true" />Edit</Button> : null}
       {pdf && owner ? <Button type="button" size="xs" variant="accent" onClick={() => onText(at ? `Explain page ${at.page} of this PDF. ` : "Explain this PDF. ")}><MessageSquare aria-hidden="true" />Ask Tara</Button> : null}
@@ -499,6 +515,8 @@ function Viewer({ space, guest, looking, file, bar, read, onBack, onAct, onGone,
     {reporting ? <div className="px-3 py-2"><Report slug={slug} id={looking.id} onClose={() => setReporting(false)} /></div> : null}
     {pdf
       ? <PdfView url={content.url} name={name} onPage={onPage} />
+      : table && look === "compare" ? <TableCompare first={[{ id: looking.id, name }, ...(looking.beside ?? [])]} files={files} read={read} start={looking.look} onEvery={onEvery} onAbout={setAbout} />
+      : table && look === "table" ? <TableView name={name} id={looking.id} read={read} start={looking.look} onAbout={setAbout} instead={shownContent()} />
       : <ScrollArea className="flex-1">
         <div className="p-3">
           {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}

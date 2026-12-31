@@ -640,6 +640,16 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         let action = Some(if tool == "open_app" { "open" } else { "close" });
         return Some(Show { app, id, action });
     }
+    // A table, or several compared: the screen gets what the tool checked, as `table:{...}`.
+    if tool == "show_table" {
+        let view = result["view"].is_object().then(|| result["view"].to_string())?;
+        return Some(Show {
+            app: "spaces",
+            id: format!("table:{view}"),
+            action: Some("open"),
+        })
+        .filter(|show| show.id.len() <= MAX_SHOWN_STEPS);
+    }
     // A page running on a machine: the Code app opens on it, as `preview:SANDBOX:PORT`.
     if tool == "preview_sandbox" {
         let sandbox = arguments["sandboxId"].as_str()?;
@@ -1169,6 +1179,9 @@ mod tests {
         assert_eq!(call("open_app", json!({"app": "settings"})), shown("settings", "", "open"));
         assert_eq!(call("close_app", json!({"app": "paint", "id": "x"})), shown("paint", "", "close"));
         assert_eq!(call("open_app", json!({"app": "bank"})), None);
+        let table = show("show_table", &json!({}), &json!({"view": {"space": "s"}, "note": "x"}));
+        assert_eq!(table, shown("spaces", r#"table:{"space":"s"}"#, "open"));
+        assert_eq!(show("show_table", &json!({}), &json!({"error": "No such file"})), None);
         assert!(screen_run(&json!({"app": "bank"})).is_err());
         // Every app with a screen of its own can be opened; these have none yet.
         for app in APPS.iter().filter(|app| !["people", "tarafold", "design", "factory"].contains(&app.app)) {

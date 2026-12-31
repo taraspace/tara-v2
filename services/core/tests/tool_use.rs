@@ -187,6 +187,8 @@ const HELD_BACK: &[(&str, &[&str])] = &[
     ("add subtitles to my clip", &["edit_video_file", "narrate"]),
     ("make a youtube short", &["edit_video_file", "narrate"]),
     ("rename a file", &["copy_space_file"]),
+    ("compare two csv files", &["show_table"]),
+    ("show the difference between two tables", &["show_table"]),
     ("put this photo in another space", &["copy_space_file"]),
     ("remove the background noise and trim the audio", &["edit_video_file"]),
     ("resize a picture", &["edit_picture_file", "edit_image", "adjust_picture"]),

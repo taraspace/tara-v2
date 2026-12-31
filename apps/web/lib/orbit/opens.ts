@@ -3,6 +3,7 @@ import type { ActionShow, ChatFile, ChatMessage } from "@tara/sdk";
 import type { ChatPictureSource } from "@/stores/panel-store";
 
 import { ORBIT_APPS, isApp, type AppId } from "@/lib/orbit/apps";
+import { readShown } from "@/lib/spaces/table";
 
 /** `open_app` on a picture of the chat: `picture`, `picture:2` or `picture:FILE_ID`. The picture is in the chat already, so it needs no card. */
 export const asksPicture = ({ app, id }: ActionShow) => app === "images" && typeof id === "string" && /^picture(:|$)/.test(id);
@@ -25,6 +26,8 @@ export type OpenLink = { app: AppId | "team-notes"; id: string; title: string };
 const link = ({ app, id }: ActionShow & { app: OpenLink["app"] }): OpenLink => {
   if (app === "team-notes") return { app, id, title: "Team notes" };
   const design = app === "images" && id.startsWith("design:");
+  const tables = app === "spaces" && id.startsWith("table:") ? readShown(id)?.files : undefined;
+  if (tables) return { app, id, title: tables.map(({ name }) => name).join(" and ") };
   return { app, id: app === "images" && !design ? "" : id, title: design ? id.slice(7) : ORBIT_APPS[app].name };
 };
 

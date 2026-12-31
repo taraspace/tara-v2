@@ -7,6 +7,7 @@ import { EMPTY_VIEW, isApp, parseView, type AppId, type OrbitView } from "@/lib/
 import { MAX_PICTURES, type Picture } from "@/lib/pictures";
 import { TOOLS, type PenStep } from "@/lib/images/client";
 import { readAsk, type AiAsk } from "@/lib/images/target";
+import { readShown, type TableLook } from "@/lib/spaces/table";
 
 export type { AppId };
 
@@ -92,7 +93,7 @@ export type PanelState = OrbitView & {
   artifactsChanged: () => void;
   setSpace: (slug: string | null) => void;
   /** The file a Space was opened for. `at` makes the same one open again. */
-  spaceFile: { space: string; id: string; name: string; at: number } | null;
+  spaceFile: { space: string; id: string; name: string; at: number; /** Other tables to compare it with. */ beside?: { id: string; name: string }[]; look?: TableLook } | null;
   showSpaceFile: (file: { space: string; id: string; name: string }) => void;
   /** Tara made or changed one: its tab appears without taking over what is shown. */
   spacesChanged: () => void;
@@ -329,7 +330,13 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         }
         // Only opening: what was selected stays unless something else is named.
         if (id || !action) {
-          if (app === "spaces" && id && id.length <= 60) set({ space: id });
+          if (app === "spaces" && id?.startsWith("table:")) {
+            const shown = readShown(id);
+            if (!shown) return;
+            const [file, ...beside] = shown.files;
+            set({ space: shown.space, spaceFile: { space: shown.space, ...file!, at: Date.now(), look: shown.look, ...(beside.length ? { beside } : {}) } });
+          }
+          else if (app === "spaces" && id && id.length <= 60) set({ space: id });
           else if (app === "messages" && id && id.length <= 36) set({ thread: id });
           // After a change, no id is the person's own reviews, or the list of notes.
           else if (app === "reviews" && id.length <= 120) set({ item: id });

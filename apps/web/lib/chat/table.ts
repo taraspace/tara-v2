@@ -3,6 +3,9 @@ export type Sheet = { name: string; rows: string[][]; /** Rows in the file, whic
 
 export const MAX_ROWS = 500;
 export const MAX_COLUMNS = 60;
+/** How much of a file is kept. A quick look needs little; the table view in Spaces asks for all of it. */
+export type Limits = { rows: number; columns: number };
+const QUICK: Limits = { rows: MAX_ROWS, columns: MAX_COLUMNS };
 /** The most one part of a workbook may unpack to: a small file can hold a huge one. */
 const MAX_UNPACKED = 40 * 1024 ** 2;
 
@@ -12,17 +15,17 @@ function separator(text: string) {
   return [",", ";", "\t", "|"].map((mark) => [mark, line.split(mark).length] as const).sort((a, b) => b[1] - a[1])[0]![0];
 }
 
-export function readCsv(text: string, name = "Table"): Sheet {
+export function readCsv(text: string, name = "Table", most = QUICK): Sheet {
   const mark = separator(text);
   const rows: string[][] = [];
   let total = 0;
   let row: string[] = [];
   let cell = "";
   let quoted = false;
-  const endCell = () => { if (row.length < MAX_COLUMNS) row.push(cell); cell = ""; };
+  const endCell = () => { if (row.length < most.columns) row.push(cell); cell = ""; };
   const endRow = () => {
     endCell();
-    if (row.some(Boolean)) { total += 1; if (rows.length < MAX_ROWS) rows.push(row); }
+    if (row.some(Boolean)) { total += 1; if (rows.length < most.rows) rows.push(row); }
     row = [];
   };
   for (let at = text.charCodeAt(0) === 0xfeff ? 1 : 0; at < text.length; at++) {
@@ -104,7 +107,7 @@ function dated(value: number, from1904: boolean) {
 
 const column = (cell: string) => [...(/^[A-Z]+/.exec(cell)?.[0] ?? "")].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1;
 
-export async function readXlsx(bytes: Uint8Array): Promise<Sheet[]> {
+export async function readXlsx(bytes: Uint8Array, most = QUICK): Promise<Sheet[]> {
   const parts = unzip(bytes);
   const read = async (name: string) => (await parts.get(name)?.()) ?? "";
   const [book, links, shared, styles] = await Promise.all([read("xl/workbook.xml"), read("xl/_rels/workbook.xml.rels"), read("xl/sharedStrings.xml"), read("xl/styles.xml")]);
@@ -118,11 +121,11 @@ export async function readXlsx(bytes: Uint8Array): Promise<Sheet[]> {
     const target = targets.get(attribute(has, "r:id")) ?? "";
     const xml = await read(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
     const found = tags(xml, "row").filter((row) => row.inside);
-    const rows = found.slice(0, MAX_ROWS).map((row) => {
+    const rows = found.slice(0, most.rows).map((row) => {
       const cells: string[] = [];
       tags(row.inside, "c").forEach((cell, nth) => {
         const at = attribute(cell.has, "r") ? column(attribute(cell.has, "r")) : nth;
-        if (at < 0 || at >= MAX_COLUMNS) return;
+        if (at < 0 || at >= most.columns) return;
         const [type, value] = [attribute(cell.has, "t"), plain(tags(cell.inside, "v")[0]?.inside ?? "")];
         cells[at] = type === "s" ? strings[Number(value)] ?? "" : type === "inlineStr" ? words(cell.inside) : type === "b" ? (value === "1" ? "TRUE" : "FALSE")
           : !type && value && dates[Number(attribute(cell.has, "s"))] ? dated(Number(value), from1904) : value;

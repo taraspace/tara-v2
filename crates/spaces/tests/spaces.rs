@@ -598,6 +598,44 @@ async fn a_file_is_copied_moved_and_renamed_between_the_persons_own_spaces_only(
 }
 
 #[tokio::test]
+async fn a_table_is_shown_only_when_its_files_and_columns_are_real() {
+    let Some(world) = world().await else { return };
+    let owner = sign_in(&world.db, true).await;
+    let other = sign_in(&world.db, true).await;
+    let (slug, second) = (world.space(&owner).await, world.space(&owner).await);
+    for (space, name, body) in [
+        (&slug, "a.csv", "id,label\n1,Pop"),
+        (&slug, "b.csv", "id,label\n1,Rock"),
+        (&slug, "n.md", "hi"),
+        (&second, "c.csv", "id\n1"),
+    ] {
+        assert_eq!(world.upload(Some(&owner), space, name, body.as_bytes()).await.0, StatusCode::CREATED);
+    }
+    let show = async |who: Uuid, arguments: Value| world.spaces.call(who, "show_table", arguments, "once").await;
+    let both = json!({"space": slug, "files": ["a.csv", "b.csv"], "key": "id"});
+    let made = show(owner.id, both.clone()).await.unwrap();
+    assert_eq!(
+        (&made["view"]["space"], &made["view"]["key"], &made["view"]["files"][1]["name"]),
+        (&json!(slug), &json!("id"), &json!("b.csv"))
+    );
+    assert!(show(other.id, both).await.is_err());
+    let one =
+        json!({"space": slug, "files": ["a.csv"], "filters": [{"column": "label", "is": "same", "value": "Pop"}], "sort": {"column": "id", "down": true}});
+    assert_eq!(show(owner.id, one).await.unwrap()["view"]["filters"][0]["value"], "Pop");
+    for (arguments, says) in [
+        (json!({"space": slug, "files": ["a.csv"], "sort": {"column": "Label"}}), "id, label"),
+        (json!({"space": slug, "files": ["a.csv", "a.csv"]}), "twice"),
+        (json!({"space": slug, "files": ["n.md"]}), "not a table"),
+        (json!({"space": slug, "files": ["gone.csv"]}), "No such file"),
+        (json!({"files": [format!("{slug}/a.csv"), format!("{second}/c.csv")]}), "different Spaces"),
+        (json!({"space": slug, "files": ["a.csv", "b.csv"], "sort": {"column": "id"}}), "one file"),
+    ] {
+        let error = show(owner.id, arguments).await.unwrap_err();
+        assert!(error.contains(says), "{error}");
+    }
+}
+
+#[tokio::test]
 async fn a_photos_preview_is_small_and_behind_the_same_door_and_goes_with_it() {
     let Some(world) = world().await else { return };
     let owner = sign_in(&world.db, true).await;

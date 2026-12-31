@@ -9,6 +9,7 @@ use crate::{
     Spaces,
     data::{self, Space},
     rules::{self, Action, Door, Standing},
+    table,
 };
 
 const MAX_PAGE_CHARS: usize = 60_000;
@@ -38,6 +39,15 @@ fn spec(name: &'static str, action: &'static str, description: &'static str, inp
         input_schema,
         ask_first: false,
     }
+}
+
+/// One of the person's own files, found by name or id.
+pub(crate) struct Own {
+    space: Uuid,
+    pub(crate) slug: String,
+    pub(crate) id: Uuid,
+    pub(crate) name: String,
+    size: i64,
 }
 
 const OWNER: Standing = Standing {
@@ -132,6 +142,15 @@ impl Spaces {
                     &["file"],
                 ),
             ));
+            specs.push(spec(
+                "show_table",
+                "show-table",
+                "Open a CSV, Excel or JSON table from the person's Spaces on their screen: searched, filtered and sorted, or 2 to 6 of them compared, with the rows added, removed and changed and every cell that differs. Use it when they ask to see, open or compare tables, or offer it after making one. It shows and reads nothing: to work out numbers yourself, use a sandbox.",
+                object(
+                    table::properties(&json!({"type": "string", "description": "The Space the files are in (slug); the private 'Sandbox files' Space if left out."})),
+                    &["files"],
+                ),
+            ));
         }
         specs
     }
@@ -192,6 +211,7 @@ impl Spaces {
                 let input: CopyFile = parse(arguments)?;
                 self.copy_file(account, input, once).await
             }
+            "show_table" => self.show_table(account, parse(arguments)?).await,
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such tool.".into())),
         }
     }
@@ -309,6 +329,19 @@ impl Spaces {
     /// A file, by its id or its name (the newest of that name), in one of the person's own Spaces (default: their "Sandbox files" Space), read from
     /// the bucket. Only the owner's own Space; anything else is a 404.
     pub async fn read_own_file(&self, account: Uuid, space: Option<&str>, name: &str, most: usize) -> tara_db::Result<Vec<u8>> {
+        let found = self.own_file(account, space, name).await?;
+        if usize::try_from(found.size).unwrap_or(usize::MAX) > most {
+            return Err(tara_db::bad("That file is too big"));
+        }
+        self.own_bytes(&found).await
+    }
+
+    pub(crate) async fn own_bytes(&self, file: &Own) -> tara_db::Result<Vec<u8>> {
+        Ok(self.storage.get(&format!("spaces/{}/{}", file.space, file.id)).await?.to_vec())
+    }
+
+    /// Finds what `read_own_file` reads.
+    pub(crate) async fn own_file(&self, account: Uuid, space: Option<&str>, name: &str) -> tara_db::Result<Own> {
         if !self.storing() {
             return Err(tara_db::bad("Files are not set up on this server"));
         }
@@ -322,19 +355,21 @@ impl Spaces {
             Some(slug) => data::owned(&self.db, slug, account).await?,
             None => self.named(account, SANDBOX_SPACE).await?.ok_or_else(|| tara_db::bad("No such file"))?,
         };
-        let found: Option<(Uuid, i64)> = sqlx::query_as(
-            "SELECT id, size FROM core.space_file WHERE space_id = $1 AND (name = $2 OR id::text = $2) AND state IN ('shown', 'hidden') ORDER BY id::text = $2 DESC, created_at DESC LIMIT 1",
+        let found: Option<(Uuid, String, i64)> = sqlx::query_as(
+            "SELECT id, name, size FROM core.space_file WHERE space_id = $1 AND (name = $2 OR id::text = $2) AND state IN ('shown', 'hidden') ORDER BY id::text = $2 DESC, created_at DESC LIMIT 1",
         )
         .bind(space.id)
         .bind(name)
         .fetch_optional(&self.db)
         .await?;
-        let (id, size) = found.ok_or_else(|| tara_db::bad("No such file"))?;
-        if usize::try_from(size).unwrap_or(usize::MAX) > most {
-            return Err(tara_db::bad("That file is too big"));
-        }
-        let body = self.storage.get(&format!("spaces/{}/{id}", space.id)).await?;
-        Ok(body.to_vec())
+        let (id, name, size) = found.ok_or_else(|| tara_db::bad("No such file"))?;
+        Ok(Own {
+            space: space.id,
+            slug: space.slug,
+            id,
+            name,
+            size,
+        })
     }
 
     /// Both Spaces must be the person's own; anything else is not found.
