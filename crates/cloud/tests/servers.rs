@@ -13,10 +13,10 @@ use tara_wallet::FREE_WEEKLY;
 use uuid::Uuid;
 
 const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@laptop";
-const PRICE: i64 = 9_100;
+const PRICE: i64 = 14_000;
 /// The first hour of the smallest plan, and what must be there to start it (72 hours).
-const HOUR: i64 = 13;
-const START: i64 = 881;
+const HOUR: i64 = (PRICE + 743) / 744;
+const START: i64 = (PRICE * 72 + 743) / 744;
 
 #[derive(Default)]
 struct Aws {
@@ -125,7 +125,7 @@ async fn buy(servers: &Servers, account: Uuid, once: &str) -> Result<Server, (St
         image: "ubuntu_24_04",
         ssh_key: Some(KEY),
         tara_access: false,
-        price_usd: 9.10,
+        price_usd: 14.0,
     };
     servers.create(account, new, once).await.map_err(|error| (error.0, error.1))
 }
@@ -253,7 +253,10 @@ async fn hours_are_paid_up_to_the_months_price_and_unpaid_servers_stop_then_go()
     one.unwrap();
     two.unwrap();
     let now = servers.get(user, made.id).await.unwrap();
-    assert_eq!((now.status.as_str(), now.hours_paid, paid(&db, user).await), ("active", 2, PRICE * 2 - 25));
+    assert_eq!(
+        (now.status.as_str(), now.hours_paid, paid(&db, user).await),
+        ("active", 2, PRICE * 2 - (PRICE * 2 + 743) / 744)
+    );
 
     // Hours missed while the core was away are paid together, in the month each was in, and no month over its price.
     let month = "date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
@@ -276,7 +279,7 @@ async fn hours_are_paid_up_to_the_months_price_and_unpaid_servers_stop_then_go()
         (PRICE * hours.min(744) + 743) / 744,
         "only this month's hours cost"
     );
-    assert!(now.month_usd <= 9.1 && now.hours_paid == 4 + hours);
+    assert!(now.month_usd <= 14.0 && now.hours_paid == 4 + hours);
 
     // Out of credit: stopped, with a date for deletion.
     let left = paid(&db, user).await;
@@ -331,7 +334,7 @@ async fn someone_can_always_sign_in() {
         image: "ubuntu_24_04",
         ssh_key: None,
         tara_access,
-        price_usd: 9.10,
+        price_usd: 14.0,
     };
     assert_eq!(servers.create(user, new(false), "1").await.unwrap_err().0, StatusCode::BAD_REQUEST);
     assert_eq!(servers.create(user, new(true), "2").await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
@@ -362,4 +365,22 @@ async fn limits_missing_machines_and_no_keys() {
     assert_eq!(buy(&off, user, "5").await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(off.delete(user, first.id).await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(off.list(user).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_kept_key_is_its_owners_and_never_a_private_one() {
+    let Some((db, servers, _)) = setup().await else { return };
+    let (user, other) = (account(&db, 0).await, account(&db, 0).await);
+    let made = servers.save_ssh_key(user, "Laptop", KEY).await.unwrap();
+    assert!(!made["publicKey"].as_str().unwrap().contains("me@laptop"));
+    // The same key again is the same one, renamed.
+    assert_eq!(servers.save_ssh_key(user, "Work", KEY).await.unwrap()["id"], made["id"]);
+    assert_eq!(servers.ssh_keys(user).await.unwrap().len(), 1);
+    let private = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc";
+    assert_eq!(servers.save_ssh_key(user, "Oops", private).await.unwrap_err().0, StatusCode::BAD_REQUEST);
+    let id: Uuid = made["id"].as_str().unwrap().parse().unwrap();
+    assert!(servers.ssh_keys(other).await.unwrap().is_empty());
+    assert_eq!(servers.forget_ssh_key(other, id).await.unwrap_err().0, StatusCode::NOT_FOUND);
+    servers.forget_ssh_key(user, id).await.unwrap();
+    assert!(servers.ssh_keys(user).await.unwrap().is_empty());
 }

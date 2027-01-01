@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod access;
+mod keys;
 mod lightsail;
 mod rules;
 mod tools;
@@ -802,20 +803,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prices_are_the_providers_cost_with_30_percent() {
+    fn prices_are_twice_the_providers_cost() {
         assert!(CATALOG.start_hours >= 1 && CATALOG.suspend_grace_days >= 0 && !CATALOG.images.is_empty());
         for plan in &CATALOG.plans {
             let cost: f64 = plan.aws_usd_per_month.parse().unwrap();
-            assert_eq!(plan.price, (cost * 1300.0).round() as i64, "{}", plan.id);
+            assert_eq!(plan.price, (cost * 2000.0).round() as i64, "{}", plan.id);
         }
     }
 
     #[test]
     fn only_the_shown_price_is_agreed() {
-        assert!(agreed(9.1, 9_100).is_ok());
-        assert!(agreed(15.6, 15_600).is_ok());
+        assert!(agreed(14.0, 14_000).is_ok());
+        assert!(agreed(24.0, 24_000).is_ok());
         for wrong in [0.0, 9.0, 91.0, f64::NAN] {
-            assert!(agreed(wrong, 9_100).is_err(), "{wrong}");
+            assert!(agreed(wrong, 14_000).is_err(), "{wrong}");
         }
     }
 }

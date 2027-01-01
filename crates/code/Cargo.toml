@@ -12,6 +12,7 @@ serde_json.workspace = true
 sqlx.workspace = true
 tara-connectors.workspace = true
 tara-db.workspace = true
+tara-deployments.workspace = true
 tara-files.workspace = true
 tara-sandboxes.workspace = true
 tara-secrets.workspace = true

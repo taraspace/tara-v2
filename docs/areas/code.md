@@ -35,13 +35,21 @@ Coding in two places, both through chat.
   `page.log`, and the project stays open. With `E2B_TEMPLATE_WEB` set, the `web` size starts with the packages installed
   and the dev server running; without it, `small` installs them. Build that template again after changing the starter.
 - While a file is being written, the reply's stream says `{"type":"writing","name","path"}` once per file, and web and desktop show "Writing app/page.tsx…".
-- **Taking a project out (`publish.rs`), both `ask_first`:** `save_to_github` makes a repository on the person's GitHub (private
+- **Taking a project out (`publish.rs`), all `ask_first`:** `save_to_github` makes a repository on the person's GitHub (private
   unless they asked for public), pushes everything but secrets and packages, and the project lives there from then on.
   `deploy_to_vercel` sends the files (pictures too, 4 MB in all) and the project's Environment values through Vercel's MCP
   server with the person's sign-in, waits for the build and gives the project's public domain: a deployment's own address
   asks strangers to sign in. `vercel_project` and `site_url` on `core.code_project` keep where it went. Both were tried for
   real on 2027-01-01; a site with Environment values was not.
-- Gaps: no screen button for GitHub or Vercel, only Tara; the CLI does not show `writing`; no MCP for Code (`ask_first` guards chat only); no save before a machine's time runs out, so unsaved work
+- **On the person's own server (`deploy_to_server`, `0100_code_server.sql`):** `to_server` packs the files and
+  `Deployments::put_site` (`crates/deployments/src/site.rs`) builds them there with Docker: the project's Dockerfile, or one
+  made for a `package.json` or an `index.html`. The new container takes the old one's place only once it answers on its
+  port. It shares the apps' Caddy, so it has a certificate and a free `sslip.io` address; a domain of theirs may be added. The
+  Environment values are a build secret and the container's environment, in no image layer. A server under 3.5 GB gets 2 GB of swap.
+  Needs `taraAccess`. Tried for real on 2027-01-01: a Next.js site on the 1 GB plan, 124 seconds the first time. Not tried:
+  a project's own Dockerfile or database, a domain of theirs, Environment values. The free address changes with the server's.
+- A new machine's `FOLDER` is cleared before a clone or a saved copy is put there: the website machine comes with the starter in it.
+- Gaps: no screen button for GitHub, Vercel or a server, only Tara; the CLI does not show `writing`; no MCP for Code (`ask_first` guards chat only); no save before a machine's time runs out, so unsaved work
   on an expired machine is lost; never run against real E2B; Monaco loads from the jsDelivr CDN, not from our own build; a closed project's
   files cannot be read without opening it; desktop has no
   screen and no local tools; the CLI polls the chat every second rather than watching the stream; a device ask left

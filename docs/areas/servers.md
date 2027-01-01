@@ -1,6 +1,6 @@
 # Servers
 
-`crates/cloud` rents Amazon Lightsail machines (Singapore); plans, images and prices (the provider's cost plus 30%,
+`crates/cloud` rents Amazon Lightsail machines (Singapore); plans, images and prices (twice the provider's cost,
 held by a test) are in `crates/cloud/servers.json`. People reach it as the Servers app, so signed in only, API keys
 refused, and someone else's server is a 404. Off without both `LIGHTSAIL_*` keys.
 
@@ -26,10 +26,14 @@ provider's graphs and need `lightsail:GetInstanceMetricData`. Without it the scr
 **Screen:** `servers-app.tsx`, `lib/servers/client.ts`: the list, New server, and a page with Overview (live, every 10
 seconds while shown), Containers with logs, Console (one command at a time) and Settings (access, ports, power, delete).
 
+**The person's own key** (`keys.rs`, `0101_ssh_key.sql`): public keys are kept by name and picked for each new server. New server
+offers to make one (`lib/servers/ssh-key.ts`: in the browser, the private half is downloaded and never sent), to upload a
+`.pub`, or to paste it; a private key is refused in the browser and again in the core. Taking one off the list does not take it off a server.
+
 Tara acts only on the instance names in `core.server` (`tara2-{SERVERS_ENV}-...`): the provider account also holds
 other machines. Request bodies hold SSH keys and are never logged, nor are commands or their output. Tests use a
 stand-in provider; **a run against real keys makes billed machines, so ask first.** Tried on real Lightsail on
 2027-01-01 from a laptop: made in 10 seconds, Tara signed in after 26, a container served the web after about 75.
 Gaps: no real terminal (editors do not work), no adding of the person's key after the server is made except by asking
-Tara, the address changes when a server is stopped and started (no fixed address), no alerts, no snapshots, no single
-step from a Code project to a server, no CLI or desktop screen, and staff see only the charges.
+Tara, the address changes when a server is stopped and started (no fixed address), no alerts (also none before credit
+runs out), no snapshots, no CLI or desktop screen, and staff see only the charges.

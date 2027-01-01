@@ -80,6 +80,16 @@ impl Code {
                 false,
             ),
             spec(
+                "deploy_to_server",
+                "to_server",
+                "Run a project on the person's own server (create_server), for anyone on the internet to open: its files go over, are built there with Docker (its Dockerfile, or one made for a package.json or an index.html) and get an https address, with its Environment values (never shown to you). Again updates the same site, and the old version stays if the new one does not start. Get it working in the sandbox first. Takes a few minutes. Needs taraAccess on the server.".into(),
+                json!({"projectId": id, "serverId": {"type": "string", "format": "uuid", "description": "Left out: the one it is on, or their only one."},
+                    "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "Where the program listens; it is told in PORT. Default 3000."},
+                    "domain": {"type": "string", "maxLength": 253, "description": "Their own domain, already pointing to the server's address."}}),
+                &["projectId"],
+                true,
+            ),
+            spec(
                 "save_to_github",
                 "to_github",
                 "Put a project that is not on GitHub yet into a new repository on the person's own GitHub account, private unless they asked for public. From then on save_code_project pushes to it. Environment values and installed packages are left out. GitHub must be connected (Connectors).".into(),
@@ -294,6 +304,11 @@ impl Code {
                 let first = [("app/globals.css", input.styles), ("app/page.tsx", input.page)];
                 self.website(account, &input.name, &first, input.minutes, once).await?
             }
+            "deploy_to_server" => {
+                let input: ToServer = parse(arguments)?;
+                self.to_server(account, input.project_id, input.server_id, input.port, input.domain.as_deref(), once)
+                    .await?
+            }
             "deploy_to_vercel" => {
                 let input: ToVercel = parse(arguments)?;
                 self.to_vercel(account, input.project_id, input.name.as_deref(), once).await?
@@ -346,6 +361,15 @@ struct Create {
 struct Open {
     project_id: Uuid,
     minutes: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ToServer {
+    project_id: Uuid,
+    server_id: Option<Uuid>,
+    port: Option<u16>,
+    domain: Option<String>,
 }
 
 #[derive(Deserialize)]

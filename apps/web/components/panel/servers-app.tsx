@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Box, Check, Copy, Cpu, HardDrive, MemoryStick, MessageSquare, Play, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, X } from "lucide-react";
+import { Box, Check, Copy, Cpu, HardDrive, KeyRound, MemoryStick, MessageSquare, Play, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -16,7 +16,8 @@ import { AppBar } from "@/components/panel/app-bar";
 import { Plot } from "@/components/panel/markets-charts";
 import { useAct } from "@/components/panel/use-act";
 import { errorText } from "@/lib/api";
-import { howLong, portRule, serversClient as client, size, stateOf, type Live, type Metrics, type Plans, type Points, type Rule, type Server } from "@/lib/servers/client";
+import { howLong, portRule, serversClient as client, size, stateOf, type Live, type Metrics, type Plans, type Points, type Rule, type Server, type SshKey } from "@/lib/servers/client";
+import { makeKey } from "@/lib/servers/ssh-key";
 import { cn } from "@/lib/utils";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -137,7 +138,7 @@ function Make({ plans, onMade }: { plans: Plans; onMade: (server: Server) => voi
   const [image, setImage] = useState(plans.images[0].id);
   const [tara, setTara] = useState(true);
   const [mine, setMine] = useState(false);
-  const [sshKey, setSshKey] = useState("");
+  const [sshKey, setSshKey] = useState<SshKey | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const purchase = useRef<{ what: string; key: string } | null>(null);
@@ -145,7 +146,7 @@ function Make({ plans, onMade }: { plans: Plans; onMade: (server: Server) => voi
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const input = { name: name.trim(), plan: plan.id, image, taraAccess: tara, priceUsd: plan.priceUsd, ...(mine && sshKey.trim() ? { sshKey: sshKey.trim() } : {}) };
+    const input = { name: name.trim(), plan: plan.id, image, taraAccess: tara, priceUsd: plan.priceUsd, ...(mine && sshKey ? { sshKey: sshKey.publicKey } : {}) };
     const what = JSON.stringify(input);
     if (purchase.current?.what !== what) purchase.current = { what, key: crypto.randomUUID() };
     setBusy(true);
@@ -175,15 +176,86 @@ function Make({ plans, onMade }: { plans: Plans; onMade: (server: Server) => voi
     <fieldset className="space-y-2"><legend className="text-sm font-medium">Who can sign in</legend>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-accent" checked={tara} onChange={(event) => setTara(event.target.checked)} />
         <span>Tara, so she can set it up and show how it is doing<span className={cn(quiet, "block")}>She gets an SSH key of her own, kept in your Secrets. You can take it back any time.</span></span></label>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-accent" checked={mine} onChange={(event) => setMine(event.target.checked)} /><span>Me, with my SSH key</span></label>
-      {mine ? <Textarea aria-label="Your SSH public key" rows={3} spellCheck={false} placeholder="ssh-ed25519 AAAA… the .pub file, never the private key" value={sshKey} onChange={(event) => setSshKey(event.target.value)} /> : null}
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-accent" checked={mine} onChange={(event) => setMine(event.target.checked)} /><span>Me, from my own computer<span className={cn(quiet, "block")}>With an SSH key: a file that opens your server in place of a password.</span></span></label>
+      {mine ? <PickKey chosen={sshKey} onChoose={setSshKey} /> : null}
     </fieldset>
     {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
     <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" variant="accent" disabled={busy || !plans.available || !name.trim() || !(tara || (mine && sshKey.trim()))}>{busy ? "Creating…" : `Create for $${plan.hourlyUsd.toFixed(3)} an hour`}</Button>
+      <Button type="submit" variant="accent" disabled={busy || !plans.available || !name.trim() || !(tara || (mine && sshKey)) || (mine && !sshKey)}>{busy ? "Creating…" : `Create for $${plan.hourlyUsd.toFixed(3)} an hour`}</Button>
       <p className={cn(quiet, "min-w-0 flex-1 basis-60")}>Paid from your credit by the hour while the server exists, stopped or not. Deleting it ends the charges.</p>
     </div>
   </form>;
+}
+
+/** The person's SSH key for a new server: one they keep, a new one made here, or their own public key file. */
+function PickKey({ chosen, onChoose }: { chosen: SshKey | null; onChoose: (key: SshKey | null) => void }) {
+  const [keys, setKeys] = useState<SshKey[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const chooseFirst = useRef(onChoose);
+  useEffect(() => { chooseFirst.current = onChoose; });
+  useEffect(() => {
+    let stale = false;
+    client.keys().then((found) => { if (!stale) { setKeys(found); if (found[0]) chooseFirst.current(found[0]); } }, (failure) => { if (!stale) { setKeys([]); setProblem(errorText(failure)); } });
+    return () => { stale = true; };
+  }, []);
+
+  const keep = async (work: () => Promise<SshKey>) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const made = await work();
+      setKeys((before) => [made, ...(before ?? []).filter((each) => each.id !== made.id)]);
+      onChoose(made);
+      setAdding(false);
+      setText("");
+    } catch (failure) { setProblem(errorText(failure)); }
+    finally { setBusy(false); }
+  };
+  const make = () => keep(async () => {
+    const pair = await makeKey("tara");
+    const name = `Made ${new Date().toLocaleDateString()}`;
+    const saved = await client.saveKey(name, pair.publicKey);
+    const url = URL.createObjectURL(new Blob([pair.privateKey], { type: "application/octet-stream" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: pair.fileName });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setFresh(pair.fileName);
+    return saved;
+  });
+  const own = (key: string) => keep(() => {
+    if (key.includes("PRIVATE KEY")) throw new Error("That is the private key. Choose the file that ends in .pub, and keep this one to yourself.");
+    return client.saveKey(key.trim().split(/\s+/).slice(2).join(" ").slice(0, 60) || "My key", key);
+  });
+
+  if (!keys) return <p className="pl-6 text-sm text-muted-foreground">Loading…</p>;
+  return <div className="space-y-3 pl-6">
+    {keys.length ? <ul className="space-y-2">{keys.map((each) => <li key={each.id}>
+      <label className={cn(card, "flex cursor-pointer items-center gap-3 p-3 has-focus-visible:ring-2 has-focus-visible:ring-ring", chosen?.id === each.id && "border-accent")}>
+        <input type="radio" name="ssh-key" className="accent-accent" checked={chosen?.id === each.id} onChange={() => onChoose(each)} />
+        <span className="min-w-0 flex-1"><span className="block truncate text-sm">{each.name}</span><span className={cn(quiet, "block truncate font-mono")}>{each.fingerprint}</span></span>
+      </label>
+    </li>)}</ul> : null}
+    {fresh ? <p role="status" className="rounded-lg bg-muted p-3 text-sm">Your key was downloaded as <code>{fresh}</code>. Keep that file safe and never share it: we do not have a copy, and only it opens your server.</p> : null}
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" size="sm" variant={keys.length ? "secondary" : "accent"} disabled={busy} onClick={() => void make()}><KeyRound aria-hidden="true" />Make a key for me</Button>
+      <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => file.current?.click()}><Upload aria-hidden="true" />Upload my key (.pub)</Button>
+      <Button type="button" size="sm" variant="ghost" aria-expanded={adding} onClick={() => setAdding(!adding)}>Paste it</Button>
+      <input ref={file} type="file" accept=".pub,text/plain" className="hidden" aria-label="Your public key file" onChange={(event) => {
+        const picked = event.target.files?.[0];
+        event.target.value = "";
+        if (!picked) return;
+        if (picked.size > 16_384) setProblem("That file is too big to be a public key.");
+        else void picked.text().then(own);
+      }} />
+    </div>
+    {adding ? <div className="space-y-2"><Textarea aria-label="Your SSH public key" rows={3} spellCheck={false} placeholder="ssh-ed25519 AAAA…" value={text} onChange={(event) => setText(event.target.value)} /><Button type="button" size="sm" disabled={busy || !text.trim()} onClick={() => void own(text)}>Use this key</Button></div> : null}
+    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+  </div>;
 }
 
 /** What is happening inside, looked at again every few seconds while it is on screen. */

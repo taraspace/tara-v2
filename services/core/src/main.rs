@@ -319,7 +319,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let projects = tara_projects::Projects::new(db.clone());
     let tipitaka = tara_tipitaka::Tipitaka::new(var);
     // Code projects run on sandboxes and keep snapshots in the same storage as Spaces, under `code/`.
-    let code = tara_code::Code::new(db.clone(), sandboxes.clone(), storage.clone(), connectors.clone(), secrets.clone());
+    let code = tara_code::Code::new(db.clone(), sandboxes.clone(), storage.clone(), connectors.clone(), secrets.clone()).with_deployments(deployments.clone());
     let chat = Chat::new(
         db.clone(),
         auth.clone(),

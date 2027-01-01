@@ -2,12 +2,13 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use sqlx::Row;
 use tara_db::{Error, Result, StatusCode, bad};
 use tara_files::SKIP;
 use tara_sandboxes::quote;
 use uuid::Uuid;
 
-use crate::{Code, FOLDER, Project, auth_header, failed};
+use crate::{Code, FOLDER, Project, auth_header, failed, missing};
 
 /// Where the files travel, each as Vercel takes it.
 const BUNDLE: &str = "/tmp/tara-site.json";
@@ -132,6 +133,73 @@ impl Code {
         tracing::info!(project = %id, %account, was = %project.home, "code project moved to github");
         let files = output.stdout.trim().parse::<u64>().ok();
         Ok(json!({"repo": repo, "url": address, "private": !public, "branch": "main", "files": files}))
+    }
+
+    /// Runs the project on a server of the member's own: the one named, the one it is on, or the only one they have.
+    pub async fn to_server(&self, account: Uuid, id: Uuid, server: Option<Uuid>, port: Option<u16>, domain: Option<&str>, once: &str) -> Result<Value> {
+        let deployments = self.deployments.as_ref().ok_or_else(|| bad("Servers are not available right now"))?;
+        let row = sqlx::query("SELECT server_id, server_domain FROM core.code_project WHERE id = $1 AND account_id = $2")
+            .bind(id)
+            .bind(account)
+            .fetch_optional(&self.db)
+            .await?
+            .ok_or_else(missing)?;
+        let (kept, kept_domain): (Option<Uuid>, Option<String>) = (row.get("server_id"), row.get("server_domain"));
+        let theirs: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM core.server WHERE account_id = $1 AND status = 'active'")
+            .bind(account)
+            .fetch_all(&self.db)
+            .await?;
+        let server = match (server.or(kept.filter(|kept| theirs.contains(kept))), theirs.as_slice()) {
+            (Some(server), _) => server,
+            (None, [only]) => *only,
+            (None, []) => return Err(bad("They have no running server. Rent one first with create_server")),
+            (None, _) => return Err(bad("They have more than one server: say which with serverId, from list_servers")),
+        };
+        // Another account's server does not exist, and is refused before any machine starts.
+        if !theirs.contains(&server) {
+            return Err(Error(StatusCode::NOT_FOUND, "Server not found".into()));
+        }
+        let domain = domain.map(str::to_owned).or(kept_domain);
+        let (project, sandbox) = self.awake(account, id, once).await?;
+        let skip: String = SKIP
+            .iter()
+            .copied()
+            .chain([".env", ".env.local"])
+            .map(|name| format!(" --exclude={name}"))
+            .collect();
+        let packed = "/tmp/tara-server.tgz";
+        let output = self
+            .sandboxes
+            .run(account, sandbox, &format!("tar czf {packed}{skip} -C {FOLDER}/.. project"), None, Some(60))
+            .await?;
+        if output.exit_code != Some(0) {
+            return Err(failed("Packing the project", &output));
+        }
+        let files = self.sandboxes.read_archive(account, sandbox, packed).await?;
+        let name: String = repo_name(&project.name)
+            .unwrap_or_else(|_| "site".into())
+            .replace(['_', '.'], "-")
+            .chars()
+            .take(30)
+            .collect();
+        let site = tara_deployments::Site {
+            slug: &format!("{}-{}", name.trim_matches('-'), &id.simple().to_string()[..6]),
+            files,
+            env: &self.env_values(account, id).await?,
+            port: port.unwrap_or(3000),
+            domain: domain.as_deref(),
+        };
+        let done = deployments.put_site(account, server, site).await?;
+        sqlx::query("UPDATE core.code_project SET server_id = $3, server_domain = $4, server_url = $5, updated_at = now() WHERE id = $1 AND account_id = $2")
+            .bind(id)
+            .bind(account)
+            .bind(server)
+            .bind(done["domain"].as_str())
+            .bind(done["url"].as_str())
+            .execute(&self.db)
+            .await?;
+        tracing::info!(project = %id, %account, %server, "code project put on a server");
+        Ok(done)
     }
 
     /// The project's name on Vercel: the one it has, or a new one that is not another project's of theirs.

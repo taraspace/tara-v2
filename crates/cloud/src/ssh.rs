@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use bytes::Bytes;
 use russh::{
     ChannelMsg, client,
     keys::{Certificate, HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, decode_secret_key},
@@ -76,8 +77,8 @@ fn failed(why: impl std::fmt::Display) -> Error {
     Error(StatusCode::BAD_GATEWAY, format!("Could not reach the server over SSH: {why}"))
 }
 
-/// Gives the exit code and the end of stdout and stderr, and the host's key.
-pub async fn run(login: Login, command: &str, timeout: Duration) -> Result<(Value, Option<String>)> {
+/// `input` is what the command reads. Gives the exit code and the end of stdout and stderr, and the host's key.
+pub async fn run(login: Login, command: &str, input: Option<Bytes>, timeout: Duration) -> Result<(Value, Option<String>)> {
     let Login {
         ip,
         user,
@@ -118,6 +119,10 @@ pub async fn run(login: Login, command: &str, timeout: Duration) -> Result<(Valu
         }
         let mut channel = session.channel_open_session().await.map_err(failed)?;
         channel.exec(true, command).await.map_err(failed)?;
+        if let Some(input) = input {
+            channel.data(&input[..]).await.map_err(failed)?;
+            channel.eof().await.map_err(failed)?;
+        }
         let (mut out, mut err, mut code) = (Vec::new(), Vec::new(), None);
         while let Some(message) = channel.wait().await {
             match message {

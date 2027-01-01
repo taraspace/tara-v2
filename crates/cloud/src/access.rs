@@ -2,6 +2,7 @@
 //! and the private half is used only here: no tool, screen or model is given it. Taking it back removes both.
 use std::time::Duration;
 
+use bytes::Bytes;
 use serde_json::{Value, json};
 use sqlx::Row;
 use tara_db::{Error, Result, StatusCode, bad};
@@ -70,6 +71,7 @@ impl Servers {
                     &server,
                     &instance,
                     "sed -i '/ tara-access$/d' ~/.ssh/authorized_keys",
+                    None,
                     Duration::from_secs(20),
                 )
                 .await;
@@ -81,7 +83,9 @@ impl Servers {
         let public = self.new_key(account, id, &server.name).await?;
         let add = format!("install -d -m 700 ~/.ssh && printf '%s\\n' '{public}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys");
         let added = match self.provider_login(&instance).await {
-            Ok(login) => ssh::run(login, &add, Duration::from_secs(20)).await.is_ok_and(|(out, _)| out["exitCode"] == 0),
+            Ok(login) => ssh::run(login, &add, None, Duration::from_secs(20))
+                .await
+                .is_ok_and(|(out, _)| out["exitCode"] == 0),
             Err(_) => false,
         };
         self.allow(id, true).await?;
@@ -110,7 +114,7 @@ impl Servers {
         Ok(ssh::Login::lightsail(&access["accessDetails"]))
     }
 
-    async fn signed_in(&self, account: Uuid, server: &Server, instance: &str, command: &str, limit: Duration) -> Result<Value> {
+    async fn signed_in(&self, account: Uuid, server: &Server, instance: &str, command: &str, input: Option<Bytes>, limit: Duration) -> Result<Value> {
         let key = match &self.secrets {
             Some(vault) => vault.named(account, &key_name(server.id)).await?,
             None => None,
@@ -132,7 +136,7 @@ impl Servers {
             }
             None => self.provider_login(instance).await?,
         };
-        let (out, host) = match ssh::run(login, command, limit).await {
+        let (out, host) = match ssh::run(login, command, input, limit).await {
             // A new machine answers before its keys are in place.
             Err(Error(StatusCode::BAD_GATEWAY, _)) if self.just_made(server.id).await? => {
                 return Err(Error(
@@ -163,6 +167,22 @@ impl Servers {
 
     /// Runs a shell command on the server as its SSH user, for Tara: to set it up, deploy and look at it.
     pub async fn exec(&self, account: Uuid, id: Uuid, command: &str, seconds: u64) -> Result<Value> {
+        self.exec_with(account, id, command, None, seconds).await
+    }
+
+    /// Puts a file on the server. `path` is ours, never a person's.
+    pub async fn send_file(&self, account: Uuid, id: Uuid, path: &str, body: Bytes) -> Result<()> {
+        let out = self.exec_with(account, id, &format!("umask 077; cat > '{path}'"), Some(body), 300).await?;
+        if out["exitCode"] == 0 {
+            return Ok(());
+        }
+        Err(Error(
+            StatusCode::BAD_GATEWAY,
+            "The files could not be written to the server. Its disk may be full".into(),
+        ))
+    }
+
+    async fn exec_with(&self, account: Uuid, id: Uuid, command: &str, input: Option<Bytes>, seconds: u64) -> Result<Value> {
         self.aws()?;
         let (server, instance) = self.owned(account, id).await?;
         if server.status != "active" {
@@ -178,7 +198,7 @@ impl Servers {
             return Err(bad("Give a command of at most 64,000 characters"));
         }
         tracing::info!(server = %id, %account, "command run on server");
-        self.signed_in(account, &server, &instance, command, Duration::from_secs(seconds.clamp(5, 900)))
+        self.signed_in(account, &server, &instance, command, input, Duration::from_secs(seconds.clamp(5, 900)))
             .await
     }
 }

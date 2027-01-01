@@ -16,6 +16,7 @@ export type Points = [number, number][];
 export type Metrics = { hours: number; cpuPercent: Points; networkInBytes: Points; networkOutBytes: Points; healthy: boolean | null };
 export type Rule = { protocol: string; fromPort: number; toPort: number; sources: string[] };
 export type Ran = { exitCode: number | null; stdout: string; stderr: string };
+export type SshKey = { id: string; name: string; publicKey: string; fingerprint: string };
 export type Access = { taraAccess: boolean; installed?: boolean; publicKey?: string; removedFromServer?: boolean };
 
 const run = async <T>(action: string, input: Record<string, unknown> = {}, key: string = crypto.randomUUID()) =>
@@ -26,6 +27,9 @@ export const serversClient = {
   plans: () => run<Plans>("plans"),
   /** `key` names the purchase: pressing again after a lost answer buys nothing twice. */
   create: (input: { name: string; plan: string; image: string; sshKey?: string; taraAccess: boolean; priceUsd: number }, key: string) => run<Server>("create", input, key),
+  keys: () => run<{ keys: SshKey[] }>("ssh-keys").then((answer) => answer.keys),
+  saveKey: (name: string, publicKey: string) => run<SshKey>("save-ssh-key", { name, publicKey }),
+  forgetKey: (keyId: string) => run("forget-ssh-key", { keyId }),
   live: (serverId: string) => run<Live>("live", { serverId }),
   metrics: (serverId: string, hours: number) => run<Metrics>("metrics", { serverId, hours }),
   logs: (serverId: string, container: string) => run<{ log: string }>("logs", { serverId, container, lines: 200 }).then((answer) => answer.log),

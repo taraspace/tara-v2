@@ -121,6 +121,33 @@ impl Servers {
                 )
             },
             spec(
+                "list_ssh_keys",
+                "ssh-keys",
+                "The SSH public keys the person keeps. Pass one's publicKey as sshKey to create_server.",
+                object(json!({}), &[]),
+            ),
+            Spec {
+                ask_first: true,
+                ..spec(
+                    "save_ssh_key",
+                    "save-ssh-key",
+                    "Keep one of the person's SSH public keys for their next servers. Never a private key, and never one you made up.",
+                    object(
+                        json!({"name": {"type": "string", "maxLength": 60}, "publicKey": {"type": "string", "maxLength": 4000}}),
+                        &["name", "publicKey"],
+                    ),
+                )
+            },
+            Spec {
+                ask_first: true,
+                ..spec(
+                    "forget_ssh_key",
+                    "forget-ssh-key",
+                    "Take an SSH public key off the person's list. Servers that have it keep it.",
+                    object(json!({"keyId": {"type": "string", "format": "uuid"}}), &["keyId"]),
+                )
+            },
+            spec(
                 "look_at_server",
                 "live",
                 "How one of the person's servers is doing right now: processor, memory, disk, uptime and its Docker containers. Needs taraAccess.",
@@ -215,6 +242,19 @@ impl Servers {
                 let input: Access = parse(arguments)?;
                 self.set_access(account, input.server_id, input.tara_access).await?
             }
+            "list_ssh_keys" => {
+                let _: Nothing = parse(arguments)?;
+                json!({"keys": self.ssh_keys(account).await?})
+            }
+            "save_ssh_key" => {
+                let input: SaveKey = parse(arguments)?;
+                self.save_ssh_key(account, &input.name, &input.public_key).await?
+            }
+            "forget_ssh_key" => {
+                let input: OneKey = parse(arguments)?;
+                self.forget_ssh_key(account, input.key_id).await?;
+                json!({"forgotten": input.key_id})
+            }
             "look_at_server" => {
                 let input: One = parse(arguments)?;
                 self.live(account, input.server_id).await?
@@ -283,6 +323,19 @@ struct Power {
 struct Access {
     server_id: Uuid,
     tara_access: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveKey {
+    name: String,
+    public_key: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OneKey {
+    key_id: Uuid,
 }
 
 #[derive(Deserialize)]

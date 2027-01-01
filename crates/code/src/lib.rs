@@ -54,6 +54,7 @@ pub struct Code {
     connectors: Connectors,
     secrets: tara_secrets::Secrets,
     files: tara_files::Files,
+    deployments: Option<tara_deployments::Deployments>,
 }
 
 #[derive(Debug, Serialize)]
@@ -167,7 +168,14 @@ impl Code {
             storage,
             connectors,
             secrets,
+            deployments: None,
         }
+    }
+
+    /// With what runs a project on a server of the member's own.
+    pub fn with_deployments(mut self, deployments: tara_deployments::Deployments) -> Self {
+        self.deployments = Some(deployments);
+        self
     }
 
     /// A project's own working files, for its owner only (404 for anyone else's project).
@@ -422,6 +430,8 @@ impl Code {
         Ok(())
     }
 
+    /// Only for a machine just started: a website machine comes with a starter in `FOLDER`, which is cleared first so it
+    /// neither stops a clone nor mixes with what was saved.
     async fn restore(&self, account: Uuid, found: &Project, sandbox: Uuid) -> Result<()> {
         let run = |command: String, seconds: u64| async move { self.sandboxes.run(account, sandbox, &command, None, Some(seconds)).await };
         match found.home.as_str() {
@@ -432,8 +442,9 @@ impl Code {
                 let auth = auth_header(&token);
                 let url = quote(&format!("https://github.com/{repo}.git"));
                 let b = quote(branch);
-                let command =
-                    format!("git {auth} clone --quiet {url} {FOLDER} && cd {FOLDER} && (git checkout --quiet {b} 2>/dev/null || git checkout --quiet -b {b})");
+                let command = format!(
+                    "rm -rf {FOLDER} && git {auth} clone --quiet {url} {FOLDER} && cd {FOLDER} && (git checkout --quiet {b} 2>/dev/null || git checkout --quiet -b {b})"
+                );
                 let output = run(command, 160).await?;
                 if output.exit_code != Some(0) {
                     return Err(failed("Cloning the repository", &output));
@@ -442,7 +453,7 @@ impl Code {
             "snapshot" if found.snapshot_bytes.is_some() => {
                 let packed = self.storage.get(&key(account, found.id)).await?;
                 self.sandboxes.write_archive(account, sandbox, ARCHIVE, packed).await?;
-                let output = run(format!("mkdir -p /home/user && tar xzf {ARCHIVE} -C /home/user && rm -f {ARCHIVE}"), 120).await?;
+                let output = run(format!("mkdir -p {FOLDER} && find {FOLDER} -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {{}} + && tar xzf {ARCHIVE} -C /home/user && rm -f {ARCHIVE}"), 120).await?;
                 if output.exit_code != Some(0) {
                     return Err(failed("Unpacking the project", &output));
                 }

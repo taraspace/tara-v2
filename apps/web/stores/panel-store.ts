@@ -130,7 +130,9 @@ export type PanelState = OrbitView & {
 
 export const viewOf = ({ tabs, active, artifact, space, thread, item, note }: OrbitView): OrbitView => ({ tabs, active, artifact, space, thread, item, note });
 
-const KEPT_KEY = "tara:v2:kept";
+export const KEPT_KEY = "tara:v2:kept";
+/** In the kept views, the session not started yet: a reload of it brings its apps back. */
+export const NEW_SESSION = "new";
 const MAX_KEPT = 20;
 
 /** Views this browser held, so a reload restores them before the server answers. */
@@ -193,7 +195,12 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       init: (wide) => {
         const saved = quietly(() => JSON.parse(session()?.getItem(ATTACHED_KEY) ?? "[]") as Picture[]) ?? [];
         const attached = get().attached.length ? get().attached : saved;
+        const { ready, session: current, tabs } = get();
+        const { [NEW_SESSION]: started, ...kept } = get().kept;
+        const before = !ready && !current && !tabs.length ? started : undefined;
         set({
+          ...before,
+          kept,
           ready: true,
           open: wide && quietly(() => local()?.getItem(OPEN_KEY)) !== "shut",
           attached,
