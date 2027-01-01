@@ -107,6 +107,15 @@ if up && [ "$code" -lt 500 ]; then echo ready; else tail -c 3000 $log; echo; ech
     )
 }
 
+/// Asks the page the machine already serves, without installing or starting anything: `ready`, `failed` after the end of
+/// its log, or `none` when nothing answers.
+fn check(port: u16) -> String {
+    format!(
+        r#"code=$(curl -s -o /dev/null -m 30 -w '%{{http_code}}' http://localhost:{port}/)
+if [ "$code" = 000 ]; then echo none; elif [ "$code" -lt 500 ]; then echo ready; else tail -c 3000 /tmp/tara-dev.log; echo; echo failed; fi"#
+    )
+}
+
 /// The starter's layout with the site's name as its title.
 fn titled(name: &str) -> String {
     let (_, layout) = WEBSITE.iter().find(|(path, _)| *path == "app/layout.tsx").unwrap_or(&("", ""));
@@ -254,7 +263,12 @@ impl Code {
     /// The project's page on its running machine: installed, started and answering, or the end of the log that says why not.
     /// `None` when there is nothing to serve.
     pub async fn serve(&self, account: Uuid, sandbox: Uuid) -> Result<Option<Value>> {
-        let output = self.sandboxes.run(account, sandbox, &serve(PORT), None, Some(SERVE_SECONDS)).await?;
+        self.page(account, sandbox, &serve(PORT), SERVE_SECONDS).await
+    }
+
+    /// What `command` (`serve` or `check`) says of the page.
+    async fn page(&self, account: Uuid, sandbox: Uuid, command: &str, seconds: u64) -> Result<Option<Value>> {
+        let output = self.sandboxes.run(account, sandbox, command, None, Some(seconds)).await?;
         let said = output.stdout.trim_end();
         let (log, last) = said.rsplit_once('\n').unwrap_or(("", said));
         Ok(match last {
@@ -262,6 +276,22 @@ impl Code {
             "ready" => Some(json!({"port": PORT, "url": self.sandboxes.preview(account, sandbox, PORT).await?, "ready": true})),
             _ => Some(json!({"port": PORT, "ready": false, "log": log.trim(), "logFile": "/tmp/tara-dev.log"})),
         })
+    }
+
+    /// Saves, and says whether the page works as it is now, so a fix is never called done unseen.
+    pub async fn saved(&self, account: Uuid, id: Uuid, message: Option<&str>) -> Result<Value> {
+        let project = self.save(account, id, message).await?;
+        let page = match machine_of(&project) {
+            // The work is saved either way.
+            Some(sandbox) => self.page(account, sandbox, &check(PORT), 40).await.unwrap_or(None),
+            None => None,
+        };
+        let mut out = json!(project);
+        if let Some(page) = page {
+            out["sandboxId"] = json!(project.sandbox_id);
+            out["page"] = page;
+        }
+        Ok(out)
     }
 
     /// A new website: a Next.js project with its files in place, on a machine that already serves it. `first` is what the

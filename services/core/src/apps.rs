@@ -709,8 +709,8 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "meet_someone" | "accept_match" => ("gather", Some(result["code"].as_str().unwrap_or(""))),
         "save_meeting_profile" | "answer_meeting" | "host_open_meeting" | "change_open_meeting" => ("gather", Some("")),
         "create_server" | "connect_server" | "disconnect_server" | "power_server" | "set_server_access" | "set_server_firewall" => ("servers", Some("")),
-        "create_code_project" | "save_code_project" | "close_code_project" => ("code", result["id"].as_str()),
-        "open_code_project" | "start_website" => {
+        "create_code_project" | "close_code_project" => ("code", result["id"].as_str()),
+        "open_code_project" | "start_website" | "save_code_project" => {
             // Its page, when it has one that answers.
             if let (Some(sandbox), Some(port), Some(true)) = (result["sandboxId"].as_str(), result["page"]["port"].as_u64(), result["page"]["ready"].as_bool())
             {
@@ -720,7 +720,7 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
                     action: None,
                 });
             }
-            ("code", result["project"]["id"].as_str())
+            ("code", result["project"]["id"].as_str().or(result["id"].as_str()))
         }
         "archive_code_project" => ("code", Some("")),
         // The paste form, filled in: `new:NAME:kind`. The value goes from there to the core, never into the chat.
@@ -1234,6 +1234,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!((page.app, page.id.as_str()), ("code", "preview:0b1c:8080"));
+        // Saving shows the page once it works; a broken one, or none, is the project alone.
+        let saved = |page: Value| {
+            show("save_code_project", &json!({}), &json!({"id": "p1", "sandboxId": "0b1c", "page": page}))
+                .unwrap()
+                .id
+        };
+        assert_eq!(saved(json!({"port": 3000, "ready": true})), "preview:0b1c:3000");
+        assert_eq!(saved(json!({"port": 3000, "ready": false, "log": "Build Error"})), "p1");
+        assert_eq!(saved(Value::Null), "p1");
         assert_eq!(show("update_note", &json!({}), &json!({"noteId": "n2", "archived": true})).unwrap().id, "");
     }
 

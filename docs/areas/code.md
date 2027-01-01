@@ -34,6 +34,11 @@ Coding in two places, both through chat.
   Bun when `package.json` changed, starts `dev` on port 3000 and waits for it; a page that does not come up is said in
   `page.log`, and the project stays open. With `E2B_TEMPLATE_WEB` set, the `web` size starts with the packages installed
   and the dev server running; without it, `small` installs them. Build that template again after changing the starter.
+- **A page is checked when it is saved:** `save_code_project` asks the running page (`check`, never an install or a start) and answers `page.ready`, with the log when
+  it is broken; a working page is then shown. Tara saves by itself after her last change and may not call a page done before that is true: on
+  2027-01-01 a site in production was called fixed while its build was failing (an icon `lucide-react` does not have).
+- `/v1/code`, `/v1/deployments`, `/v1/designs` and `/v1/background-jobs` need their own lines in `apps/web/next.config.ts`; without one an address goes
+  to the sign-in service and is a 401. Gap: `/v1/ads` and `/v1/tools` have none, so they do not work on the website.
 - While a file is being written, the reply's stream says `{"type":"writing","name","path"}` once per file, and web and desktop show "Writing app/page.tsx…".
 - **Taking a project out (`publish.rs`), all `ask_first`:** `save_to_github` makes a repository on the person's GitHub (private
   unless they asked for public), pushes everything but secrets and packages, and the project lives there from then on.
