@@ -13,6 +13,7 @@ mod keys;
 mod lightsail;
 mod rules;
 mod tools;
+mod traffic;
 mod watch;
 
 use std::{
@@ -64,6 +65,10 @@ pub struct Catalog {
     pub start_hours: i64,
     pub suspend_grace_days: i32,
     pub max_per_account: i64,
+    #[cfg_attr(not(test), allow(dead_code))]
+    extra_gb_aws_usd: String,
+    /// Wallet units for each GB sent over a plan's monthly allowance.
+    pub extra_gb_price: i64,
     pub plans: Vec<Plan>,
     pub images: Vec<Image>,
 }
@@ -120,6 +125,10 @@ pub struct Server {
     pub hourly_usd: f64,
     /// Since the first of this month, UTC.
     pub month_usd: f64,
+    /// Data in and out since the first of this month, what the plan includes, and what the data over it has cost.
+    pub traffic_gb: f64,
+    pub traffic_limit_gb: f64,
+    pub extra_usd: f64,
     pub hours_paid: i64,
     pub paid_until: String,
     /// Whether the person lets Tara sign in.
@@ -140,6 +149,8 @@ macro_rules! iso {
 const COLUMNS: &str = concat!(
     "id, name, plan, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, power, public_ip, price, hours_paid, tara_access, error, ",
     "CASE WHEN bill_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN month_charged ELSE 0 END AS month_now, ",
+    "CASE WHEN traffic_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN traffic_in + traffic_out ELSE 0 END AS traffic_now, traffic_limit, ",
+    "CASE WHEN traffic_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN traffic_charged ELSE 0 END AS extra_now, ",
     iso!("expires_at", "expires"),
     ", ",
     iso!("suspended_at", "suspended"),
@@ -150,10 +161,13 @@ const COLUMNS: &str = concat!(
 );
 
 fn server(row: &PgRow) -> Server {
+    let gb = |bytes: i64| (bytes as f64 / f64::from(1 << 30) * 100.0).round() / 100.0;
+    let plan: String = row.get("plan");
+    let included = CATALOG.plans.iter().find(|each| each.id == plan).map_or(0.0, |each| each.transfer_gb as f64);
     Server {
         id: row.get("id"),
         name: row.get("name"),
-        plan: row.get("plan"),
+        plan,
         image: row.get("image"),
         region: row.get("region"),
         ssh_user: row.get("ssh_user"),
@@ -163,7 +177,10 @@ fn server(row: &PgRow) -> Server {
         public_ip: row.get("public_ip"),
         price_usd: usd(row.get("price")),
         hourly_usd: (usd(row.get("price")) / rules::MONTH_HOURS as f64 * 10_000.0).round() / 10_000.0,
-        month_usd: usd(row.get("month_now")),
+        month_usd: usd(row.get::<i64, _>("month_now") + row.get::<i64, _>("extra_now")),
+        traffic_gb: gb(row.get("traffic_now")),
+        traffic_limit_gb: row.get::<Option<i64>, _>("traffic_limit").map_or(included, gb),
+        extra_usd: usd(row.get("extra_now")),
         hours_paid: row.get("hours_paid"),
         paid_until: row.get("expires"),
         tara_access: row.get("tara_access"),
@@ -560,6 +577,10 @@ impl Servers {
             "provisioning" => Err(bad("Wait until the server has started, then delete it")),
             _ => {
                 self.aws()?;
+                // The last of its data is paid for before it goes. Not being able to read it does not keep the server.
+                if let Err(error) = self.look_at_traffic(id, &instance).await {
+                    tracing::warn!(server = %id, error = %error.1, "a deleted server's last traffic could not be read");
+                }
                 sqlx::query("UPDATE core.server SET status = 'deleting' WHERE id = $1")
                     .bind(id)
                     .execute(&self.db)
@@ -655,6 +676,7 @@ impl Servers {
         let instances = aws.instances(&self.client).await.map_err(upstream)?;
         self.sync(&instances, None).await?;
         let found = by_name(&instances);
+        self.settle_traffic().await?;
         self.pay_due(&found).await?;
         self.stop_unpaid(aws, &found).await?;
         self.delete_unpaid().await?;
@@ -678,7 +700,10 @@ impl Servers {
                 tracing::error!(server = %id, "server is missing at the provider; not charged");
                 continue;
             }
-            if row.get::<String, _>("status") == "suspended" && self.can_start(row.get("account_id"), row.get("price")).await.is_err() {
+            // Stopped ones first pay for the data they owe.
+            if row.get::<String, _>("status") == "suspended"
+                && (self.charge_traffic(id).await? > 0 || self.can_start(row.get("account_id"), row.get("price")).await.is_err())
+            {
                 continue;
             }
             loop {

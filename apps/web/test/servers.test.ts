@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { howLong, portRule, size, stateOf } from "@/lib/servers/client";
+import { byMonthEnd, costFor, data, health, howLong, lasts, money, portRule, size, stateOf } from "@/lib/servers/client";
 
 test("a server's state is said in plain words", () => {
   expect(stateOf({ status: "provisioning", power: null })).toEqual({ label: "Starting up", tone: "wait", busy: true });
@@ -15,4 +15,28 @@ test("sizes, times and ports", () => {
   expect(portRule("443")?.toPort).toBe(443);
   expect(portRule("8000-8010")?.fromPort).toBe(8000);
   for (const bad of ["", "0", "70000", "90-80", "80;ls"]) expect(portRule(bad)).toBeNull();
+});
+
+test("costs are said before they are spent", () => {
+  expect([costFor({ priceUsd: 14 }, 24).toFixed(2), costFor({ priceUsd: 14 }, 9999)]).toEqual(["0.45", 14]);
+  expect([money(0.0188), money(0.24), money(14), money(0)]).toEqual(["$0.019", "$0.24", "$14.00", "$0.00"]);
+  const server = { status: "active" as const, priceUsd: 14, monthUsd: 7, extraUsd: 0 };
+  // One day left: what is spent and that day. A whole month never costs over its price, apart from extra data.
+  expect(byMonthEnd(server, new Date("2027-01-31T00:00:00Z"))).toBeCloseTo(7.45, 2);
+  expect(byMonthEnd({ ...server, monthUsd: 19, extraUsd: 5 }, new Date("2027-01-02T00:00:00Z"))).toBe(19);
+  expect(byMonthEnd({ ...server, status: "suspended" }, new Date("2027-01-02T00:00:00Z"))).toBe(7);
+  expect([lasts(0), lasts(1.5), lasts(30), lasts(72), lasts(2000)]).toEqual(["is used up", "lasts about 1 hour", "lasts about 30 hours", "lasts about 3 days", "lasts about 2 months"]);
+  expect([data(0), data(0.4), data(900), data(2048), data(3200)]).toEqual(["0 GB", "410 MB", "900 GB", "2 TB", "3.1 TB"]);
+});
+
+test("how a server is doing is said in words, the worst thing first", () => {
+  const server = { status: "active" as const, power: "running", taraAccess: true, trafficGb: 1, trafficLimitGb: 2048 };
+  const live = { docker: true, containers: [{ name: "shop", image: "a", state: "running", status: "Up" }], memory: { usedMb: 400, totalMb: 900 }, disk: { usedMb: 1, totalMb: 100 } };
+  expect(health(server, live)).toMatchObject({ tone: "good", title: "Running well" });
+  expect(health(server, { ...live, memory: { usedMb: 850, totalMb: 900 } })).toMatchObject({ tone: "bad", fix: true });
+  expect(health(server, { ...live, containers: [{ ...live.containers[0], state: "exited" }] }).says).toBe("shop is not running.");
+  expect(health({ ...server, trafficGb: 2048 }, live).title).toBe("Over its data");
+  expect(health({ ...server, taraAccess: false }).tone).toBe("good");
+  expect(health({ ...server, power: "stopped" }).tone).toBe("off");
+  expect(health({ ...server, status: "suspended" }).tone).toBe("bad");
 });

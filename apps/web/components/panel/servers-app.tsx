@@ -1,32 +1,31 @@
 "use client";
 
-/** Servers in Orbit: the person's own Linux machines. What each is doing, how to get in, and renting one in a press.
- * The rules, prices and the signing in are in the core (`crates/cloud`); this shows them. */
+/** Servers in Orbit: the person's own Linux machines, all of them at a glance. How each is doing, what is on it and what it
+ * costs are said in plain words; the numbers are behind them. The rules, prices and the signing in are in the core
+ * (`crates/cloud`); this shows them. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Box, Check, Copy, Cpu, HardDrive, KeyRound, MemoryStick, MessageSquare, Play, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Box, Check, CircleHelp, Cpu, Database, ExternalLink, Globe, HardDrive, LayoutGrid, LoaderCircle, MemoryStick, MessageSquare, PackageOpen, Play, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, X } from "lucide-react";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
-import { Textarea } from "@tara/ui/ui/textarea";
 
 import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
 import { Plot } from "@/components/panel/markets-charts";
+import { AddCredit, NewServer } from "@/components/panel/servers-new";
+import { Bar, card, CopyText, Dot, quiet, Section, State } from "@/components/panel/servers-parts";
 import { useAct } from "@/components/panel/use-act";
 import { errorText } from "@/lib/api";
-import { howLong, portRule, serversClient as client, size, stateOf, type Live, type Metrics, type Plans, type Points, type Rule, type Server, type SshKey } from "@/lib/servers/client";
-import { makeKey } from "@/lib/servers/ssh-key";
+import { byMonthEnd, data, health, howLong, lasts, money, portRule, serversClient as client, size, stateOf, type Live, type Listed, type Metrics, type Plans, type Points, type Rule, type Server, type Site } from "@/lib/servers/client";
 import { cn } from "@/lib/utils";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
-const LOOK_EVERY = 10_000;
 const SEEN = 60;
-const card = "rounded-xl border border-border bg-card";
-const quiet = "text-xs text-muted-foreground";
-const money = (usd: number) => `$${usd.toFixed(usd < 1 ? 3 : 2)}`;
+/** With less credit than this, in hours, the screen says so. */
+const LOW = 72;
 
 export function ServersApp({ bar, onText }: { bar: HTMLElement | null; onText: (text: string) => void }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
@@ -39,12 +38,13 @@ export function ServersApp({ bar, onText }: { bar: HTMLElement | null; onText: (
 }
 
 type Tab = "overview" | "containers" | "console" | "settings";
-const TABS = [["overview", "Overview"], ["containers", "Containers"], ["console", "Console"], ["settings", "Settings"]] as const;
+const TABS = [["overview", "Overview"], ["containers", "Running"], ["console", "Terminal"], ["settings", "Settings"]] as const;
+type Ask = (text: string) => void;
 
-function Servers({ bar, onText }: { bar: HTMLElement | null; onText: (text: string) => void }) {
+function Servers({ bar, onText }: { bar: HTMLElement | null; onText: Ask }) {
   const looking = usePanelStore((state) => state.active === "servers");
   const changed = usePanelStore((state) => state.changed);
-  const [servers, setServers] = useState<Server[] | null>(null);
+  const [listed, setListed] = useState<Listed | null>(null);
   const [plans, setPlans] = useState<Plans | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
@@ -56,20 +56,23 @@ function Servers({ bar, onText }: { bar: HTMLElement | null; onText: (text: stri
   useEffect(() => {
     if (!looking) return;
     let stale = false;
-    client.list().then((list) => { if (!stale) { setServers(list); setProblem(null); } }, (failure) => { if (!stale) setProblem(errorText(failure)); });
+    client.list().then((found) => { if (!stale) { setListed(found); setProblem(null); } }, (failure) => { if (!stale) setProblem(errorText(failure)); });
     return () => { stale = true; };
   }, [looking, changed, again]);
   useEffect(() => { client.plans().then(setPlans, () => {}); }, []);
 
-  const busy = looking && !!servers?.some((server) => stateOf(server).busy);
+  const servers = listed?.servers ?? [];
+  const busy = looking && servers.some((server) => stateOf(server).busy);
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(() => setAgain((n) => n + 1), 3000);
     return () => clearInterval(timer);
   }, [busy]);
 
-  const server = servers?.find((each) => each.id === open);
+  const server = servers.find((each) => each.id === open);
+  const inside = useInside(looking && !making ? (server ? [server] : servers) : [], server ? 10_000 : 20_000);
   const home = () => { setOpen(null); setMaking(false); };
+  const go = (id: string, to: Tab = "overview") => { setMaking(false); setTab(to); setOpen(id); };
   const crumbs = server ? [{ label: "Servers", onSelect: home }, { label: server.name }]
     : making ? [{ label: "Servers", onSelect: home }, { label: "New server" }] : [{ label: "Servers" }];
   const menu = [
@@ -79,269 +82,248 @@ function Servers({ bar, onText }: { bar: HTMLElement | null; onText: (text: stri
 
   return <ScrollArea className="min-h-0 flex-1">
     <AppBar slot={bar} crumbs={crumbs} menu={menu} views={server?.status === "active" ? { value: tab, options: TABS, onChange: setTab } : undefined} />
-    <div className="@container mx-auto w-full max-w-4xl space-y-4 p-4">
+    <div className="@container mx-auto w-full max-w-5xl space-y-5 p-4">
       {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
-      {servers === null ? (problem ? null : <p className="text-sm text-muted-foreground">Loading…</p>)
-        : server ? <One key={server.id} server={server} tab={tab} onTab={setTab} looking={looking} onChange={refresh} onGone={() => { home(); refresh(); }} onText={onText} />
-          : making && plans ? <Make plans={plans} onMade={(made) => { setServers([made, ...servers]); setMaking(false); setTab("overview"); setOpen(made.id); }} />
-            : <Home servers={servers} plans={plans} onOpen={(id) => { setTab("overview"); setOpen(id); }} onNew={() => setMaking(true)} />}
+      {server && servers.length > 1 ? <nav aria-label="Your servers" className="flex flex-wrap gap-1">
+        {servers.map((each) => <Button key={each.id} type="button" size="sm" variant={each.id === server.id ? "secondary" : "ghost"} aria-current={each.id === server.id ? "true" : undefined} onClick={() => go(each.id, each.status === "active" ? tab : "overview")}><Dot tone={stateOf(each).tone} /><span className="max-w-40 truncate">{each.name}</span></Button>)}
+      </nav> : null}
+      {listed === null ? (problem ? null : <p className="text-sm text-muted-foreground">Loading…</p>)
+        : server ? <One key={server.id} server={server} inside={inside[server.id]} sites={listed.sites.filter((site) => site.serverId === server.id)} tab={tab} onTab={setTab} looking={looking} onChange={refresh} onGone={() => { home(); refresh(); }} onText={onText} />
+          : making && plans ? <NewServer plans={plans} creditUsd={listed.creditUsd} others={servers.reduce((sum, each) => sum + (each.status === "active" || each.status === "provisioning" ? each.priceUsd : 0), 0)} taken={servers.map((each) => each.name)} onMade={(made) => { setListed({ ...listed, servers: [made, ...servers] }); go(made.id); }} />
+            : servers.length ? <Dashboard listed={listed} inside={inside} plans={plans} onOpen={go} onNew={() => setMaking(true)} onText={onText} />
+              : <Welcome plans={plans} onNew={() => setMaking(true)} onText={onText} />}
     </div>
   </ScrollArea>;
 }
 
-function State({ server }: { server: Server }) {
-  const { label, tone } = stateOf(server);
-  return <span className="inline-flex items-center gap-1.5 text-xs">
-    <span aria-hidden="true" className={cn("size-2 rounded-full", { good: "bg-emerald-500", wait: "bg-amber-500", off: "bg-muted-foreground/50", bad: "bg-destructive" }[tone])} />{label}
-  </span>;
+/** What is known of one server from inside it: the last look, and the processor since this screen opened. */
+type Inside = { live: Live | null; seen: Points; problem: string | null };
+const canLook = (server: Server) => server.status === "active" && server.taraAccess && server.power !== "stopped";
+
+/** Looks into each of these servers again and again while they are on screen. */
+function useInside(servers: Server[], every: number): Record<string, Inside> {
+  const [inside, setInside] = useState<Record<string, Inside>>({});
+  const ids = servers.filter(canLook).map((server) => server.id).sort().join();
+  useEffect(() => {
+    if (!ids) return;
+    let stale = false;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const look = async (id: string) => {
+      if (!document.hidden) {
+        const put = (change: (before: Inside) => Inside) => { if (!stale) setInside((all) => ({ ...all, [id]: change(all[id] ?? { live: null, seen: [], problem: null }) })); };
+        try {
+          const live = await client.live(id);
+          const { cpuPercent } = live;
+          put((before) => ({ live, problem: null, seen: cpuPercent === undefined ? before.seen : [...before.seen, [Date.now() / 1000, cpuPercent] as [number, number]].slice(-SEEN) }));
+        } catch (failure) { put((before) => ({ ...before, problem: errorText(failure) })); }
+      }
+      if (!stale) timers.add(setTimeout(() => void look(id), every));
+    };
+    ids.split(",").forEach((id) => void look(id));
+    return () => { stale = true; timers.forEach(clearTimeout); };
+  }, [ids, every]);
+  return inside;
 }
 
-function CopyText({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return <Button type="button" size="icon-xs" variant="ghost" aria-label={done ? "Copied" : label} title={label}
-    onClick={() => void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {})}>
-    {done ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-  </Button>;
-}
+const part = (of?: { usedMb: number; totalMb: number }) => (of?.totalMb ? (of.usedMb / of.totalMb) * 100 : undefined);
 
-function Home({ servers, plans, onOpen, onNew }: { servers: Server[]; plans: Plans | null; onOpen: (id: string) => void; onNew: () => void }) {
+/** The first time here: what a server is, and three things to do with one. */
+function Welcome({ plans, onNew, onText }: { plans: Plans | null; onNew: () => void; onText: Ask }) {
   const cheapest = plans?.plans[0];
   const off = plans?.available === false;
-  if (!servers.length) return <section className="flex flex-col items-center gap-3 py-12 text-center">
-    <ServerIcon aria-hidden="true" className="size-8 text-muted-foreground" />
-    <h3 className="text-base font-medium">A server of your own, ready in under a minute</h3>
-    <p className="max-w-md text-sm text-muted-foreground">It stays on, has its own address and comes with Docker. Tara can set it up, put your project on it and keep an eye on it.</p>
-    {off ? <p className="text-sm">New servers are not available right now.</p> : <Button variant="accent" disabled={!plans} onClick={onNew}><Plus aria-hidden="true" />New server</Button>}
-    {cheapest && !off ? <p className={quiet}>From {money(cheapest.hourlyUsd)} an hour, at most {money(cheapest.priceUsd)} a month. Delete it any time and the charges end.</p> : null}
-  </section>;
-  const full = !!plans && servers.filter((server) => server.status !== "failed").length >= plans.maxServers;
-  return <>
-    <div className="flex items-center gap-2">
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">{money(servers.reduce((sum, server) => sum + server.monthUsd, 0))} so far this month</p>
-      <Button variant="accent" size="sm" disabled={!plans || off || full} title={full ? `You can have up to ${plans?.maxServers}` : undefined} onClick={onNew}><Plus aria-hidden="true" />New server</Button>
-    </div>
-    <ul className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
-      {servers.map((server) => <li key={server.id}>
-        <button type="button" onClick={() => onOpen(server.id)} className={cn(card, "flex w-full flex-col gap-2 p-4 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}>
-          <span className="flex w-full items-center gap-2"><span className="min-w-0 flex-1 truncate text-sm font-medium">{server.name}</span><State server={server} /></span>
-          <span className={quiet}>{server.publicIp ?? "Address on its way"}</span>
-          <span className={quiet}>{plans?.plans.find((plan) => plan.id === server.plan)?.ramGb ?? "?"} GB memory · {money(server.monthUsd)} this month</span>
-        </button>
-      </li>)}
-    </ul>
-  </>;
-}
-
-function Make({ plans, onMade }: { plans: Plans; onMade: (server: Server) => void }) {
-  const [name, setName] = useState("My server");
-  const [planId, setPlanId] = useState(plans.plans[1]?.id ?? plans.plans[0].id);
-  const [image, setImage] = useState(plans.images[0].id);
-  const [tara, setTara] = useState(true);
-  const [mine, setMine] = useState(false);
-  const [sshKey, setSshKey] = useState<SshKey | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const purchase = useRef<{ what: string; key: string } | null>(null);
-  const plan = plans.plans.find((each) => each.id === planId) ?? plans.plans[0];
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const input = { name: name.trim(), plan: plan.id, image, taraAccess: tara, priceUsd: plan.priceUsd, ...(mine && sshKey ? { sshKey: sshKey.publicKey } : {}) };
-    const what = JSON.stringify(input);
-    if (purchase.current?.what !== what) purchase.current = { what, key: crypto.randomUUID() };
-    setBusy(true);
-    setProblem(null);
-    try { onMade(await client.create(input, purchase.current.key)); }
-    // A refusal is an answer: the next press is a new try, not the same one.
-    catch (failure) { if (!(failure instanceof TypeError)) purchase.current = null; setProblem(errorText(failure)); }
-    finally { setBusy(false); }
-  };
-
-  return <form onSubmit={submit} className="space-y-5">
-    <label className="block space-y-1.5"><span className="text-sm font-medium">Name</span>
-      <Input value={name} maxLength={40} onChange={(event) => setName(event.target.value)} /></label>
-    <fieldset className="space-y-1.5"><legend className="text-sm font-medium">Size</legend>
-      <div className="grid grid-cols-1 gap-2 @md:grid-cols-2">
-        {plans.plans.map((each) => <label key={each.id} className={cn(card, "flex cursor-pointer items-start gap-3 p-3 has-focus-visible:ring-2 has-focus-visible:ring-ring", each.id === plan.id && "border-accent")}>
-          <input type="radio" name="plan" className="mt-1 accent-accent" checked={each.id === plan.id} onChange={() => setPlanId(each.id)} />
-          <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{each.ramGb} GB memory</span><span className={quiet}>{each.vcpu} processors · {each.diskGb} GB disk</span></span>
-          <span className="text-right"><span className="block text-sm">{`$${each.hourlyUsd.toFixed(3)}`}/hour</span><span className={quiet}>at most {money(each.priceUsd)}/month</span></span>
-        </label>)}
-      </div>
-    </fieldset>
-    <label className="block space-y-1.5"><span className="text-sm font-medium">System</span>
-      <select value={image} onChange={(event) => setImage(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
-        {plans.images.map((each) => <option key={each.id} value={each.id}>{each.name}</option>)}
-      </select></label>
-    <fieldset className="space-y-2"><legend className="text-sm font-medium">Who can sign in</legend>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-accent" checked={tara} onChange={(event) => setTara(event.target.checked)} />
-        <span>Tara, so she can set it up and show how it is doing<span className={cn(quiet, "block")}>She gets an SSH key of her own, kept in your Secrets. You can take it back any time.</span></span></label>
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-accent" checked={mine} onChange={(event) => setMine(event.target.checked)} /><span>Me, from my own computer<span className={cn(quiet, "block")}>With an SSH key: a file that opens your server in place of a password.</span></span></label>
-      {mine ? <PickKey chosen={sshKey} onChoose={setSshKey} /> : null}
-    </fieldset>
-    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
-    <div className="flex flex-wrap items-center gap-3">
-      <Button type="submit" variant="accent" disabled={busy || !plans.available || !name.trim() || !(tara || (mine && sshKey)) || (mine && !sshKey)}>{busy ? "Creating…" : `Create for $${plan.hourlyUsd.toFixed(3)} an hour`}</Button>
-      <p className={cn(quiet, "min-w-0 flex-1 basis-60")}>Paid from your credit by the hour while the server exists, stopped or not. Deleting it ends the charges.</p>
-    </div>
-  </form>;
-}
-
-/** The person's SSH key for a new server: one they keep, a new one made here, or their own public key file. */
-function PickKey({ chosen, onChoose }: { chosen: SshKey | null; onChoose: (key: SshKey | null) => void }) {
-  const [keys, setKeys] = useState<SshKey[] | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [text, setText] = useState("");
-  const [fresh, setFresh] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const chooseFirst = useRef(onChoose);
-  useEffect(() => { chooseFirst.current = onChoose; });
-  useEffect(() => {
-    let stale = false;
-    client.keys().then((found) => { if (!stale) { setKeys(found); if (found[0]) chooseFirst.current(found[0]); } }, (failure) => { if (!stale) { setKeys([]); setProblem(errorText(failure)); } });
-    return () => { stale = true; };
-  }, []);
-
-  const keep = async (work: () => Promise<SshKey>) => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      const made = await work();
-      setKeys((before) => [made, ...(before ?? []).filter((each) => each.id !== made.id)]);
-      onChoose(made);
-      setAdding(false);
-      setText("");
-    } catch (failure) { setProblem(errorText(failure)); }
-    finally { setBusy(false); }
-  };
-  const make = () => keep(async () => {
-    const pair = await makeKey("tara");
-    const name = `Made ${new Date().toLocaleDateString()}`;
-    const saved = await client.saveKey(name, pair.publicKey);
-    const url = URL.createObjectURL(new Blob([pair.privateKey], { type: "application/octet-stream" }));
-    const link = Object.assign(document.createElement("a"), { href: url, download: pair.fileName });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    setFresh(pair.fileName);
-    return saved;
-  });
-  const own = (key: string) => keep(() => {
-    if (key.includes("PRIVATE KEY")) throw new Error("That is the private key. Choose the file that ends in .pub, and keep this one to yourself.");
-    return client.saveKey(key.trim().split(/\s+/).slice(2).join(" ").slice(0, 60) || "My key", key);
-  });
-
-  if (!keys) return <p className="pl-6 text-sm text-muted-foreground">Loading…</p>;
-  return <div className="space-y-3 pl-6">
-    {keys.length ? <ul className="space-y-2">{keys.map((each) => <li key={each.id}>
-      <label className={cn(card, "flex cursor-pointer items-center gap-3 p-3 has-focus-visible:ring-2 has-focus-visible:ring-ring", chosen?.id === each.id && "border-accent")}>
-        <input type="radio" name="ssh-key" className="accent-accent" checked={chosen?.id === each.id} onChange={() => onChoose(each)} />
-        <span className="min-w-0 flex-1"><span className="block truncate text-sm">{each.name}</span><span className={cn(quiet, "block truncate font-mono")}>{each.fingerprint}</span></span>
-      </label>
-    </li>)}</ul> : null}
-    {fresh ? <p role="status" className="rounded-lg bg-muted p-3 text-sm">Your key was downloaded as <code>{fresh}</code>. Keep that file safe and never share it: we do not have a copy, and only it opens your server.</p> : null}
-    <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant={keys.length ? "secondary" : "accent"} disabled={busy} onClick={() => void make()}><KeyRound aria-hidden="true" />Make a key for me</Button>
-      <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => file.current?.click()}><Upload aria-hidden="true" />Upload my key (.pub)</Button>
-      <Button type="button" size="sm" variant="ghost" aria-expanded={adding} onClick={() => setAdding(!adding)}>Paste it</Button>
-      <input ref={file} type="file" accept=".pub,text/plain" className="hidden" aria-label="Your public key file" onChange={(event) => {
-        const picked = event.target.files?.[0];
-        event.target.value = "";
-        if (!picked) return;
-        if (picked.size > 16_384) setProblem("That file is too big to be a public key.");
-        else void picked.text().then(own);
-      }} />
-    </div>
-    {adding ? <div className="space-y-2"><Textarea aria-label="Your SSH public key" rows={3} spellCheck={false} placeholder="ssh-ed25519 AAAA…" value={text} onChange={(event) => setText(event.target.value)} /><Button type="button" size="sm" disabled={busy || !text.trim()} onClick={() => void own(text)}>Use this key</Button></div> : null}
-    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+  return <div className="space-y-8 py-6">
+    <section className="mx-auto max-w-xl space-y-4 text-center">
+      <ServerIcon aria-hidden="true" className="mx-auto size-8 text-accent" />
+      <h3 className="text-2xl font-medium text-balance">Your own computer on the internet</h3>
+      <p className="text-sm text-pretty text-muted-foreground">A server stays on day and night, so your website or app is always there for anyone to open. You do not need to know how one works: tell Tara what you want on it and she does the rest.</p>
+      {off ? <p className="text-sm">New servers are not available right now.</p> : <Button variant="accent" disabled={!plans} onClick={onNew}><Plus aria-hidden="true" />Get a server</Button>}
+      {cheapest && !off ? <p className={quiet}>From ${cheapest.hourlyUsd.toFixed(3)} an hour, never more than {money(cheapest.priceUsd)} a month. Ready in about a minute.</p> : null}
+    </section>
+    <Ideas onText={onText} />
   </div>;
 }
 
-/** What is happening inside, looked at again every few seconds while it is on screen. */
-function useLive(server: Server, on: boolean) {
-  const [live, setLive] = useState<Live | null>(null);
-  const [seen, setSeen] = useState<Points>([]);
-  const [problem, setProblem] = useState<string | null>(null);
-  const ready = on && server.taraAccess && !stateOf(server).busy && server.power === "running";
-  useEffect(() => {
-    if (!ready) return;
-    let stale = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const look = async () => {
-      if (!document.hidden) {
-        try {
-          const found = await client.live(server.id);
-          if (stale) return;
-          setLive(found);
-          setProblem(null);
-          const { cpuPercent } = found;
-          if (cpuPercent !== undefined) setSeen((before) => [...before, [Date.now() / 1000, cpuPercent] as [number, number]].slice(-SEEN));
-        } catch (failure) { if (!stale) setProblem(errorText(failure)); }
-      }
-      if (!stale) timer = setTimeout(look, LOOK_EVERY);
-    };
-    void look();
-    return () => { stale = true; clearTimeout(timer); };
-  }, [ready, server.id]);
-  return { live: ready ? live : null, seen, problem: ready ? problem : null, ready };
+/** Things to do with a server, as the person would say them. With none yet, Tara offers to get one first. */
+function Ideas({ server, onText }: { server?: Server; onText: Ask }) {
+  const where = server ? ` on my server "${server.name}"` : " on a server of my own";
+  return <ul className="grid grid-cols-1 gap-3 @xl:grid-cols-3">{[
+    { icon: Globe, title: "Put my website online", note: "One you made with Tara, at its own web address", run: () => onText(`Put my website${where}. Show me my projects so I can pick one.`) },
+    { icon: PackageOpen, title: "Install a ready-made app", note: "A blog, a form builder, automations and more", run: () => usePanelStore.getState().launch("deployments") },
+    { icon: Database, title: "Something else", note: "A bot, a database, a game server: just say it", run: () => onText(`I want to run this${where}: `) },
+  ].map(({ icon: Icon, title, note, run }) => <li key={title}>
+    <button type="button" onClick={run} className={cn(card, "flex h-full w-full items-start gap-3 p-4 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring")}>
+      <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-accent" /><span><span className="block text-sm font-medium">{title}</span><span className={quiet}>{note}</span></span>
+    </button>
+  </li>)}</ul>;
+}
+
+/** Every server at a glance: is all well, what it costs, and each one live. */
+function Dashboard({ listed, inside, plans, onOpen, onNew, onText }: { listed: Listed; inside: Record<string, Inside>; plans: Plans | null; onOpen: (id: string, tab?: Tab) => void; onNew: () => void; onText: Ask }) {
+  const { servers, sites, creditHours, creditUsd } = listed;
+  const well = servers.map((server) => health(server, inside[server.id]?.live));
+  const wrong = well.filter((each) => each.tone === "bad").length;
+  const waiting = well.some((each) => each.tone === "wait");
+  const sum = (of: (server: Server) => number) => servers.reduce((total, server) => total + of(server), 0);
+  const full = !!plans && servers.filter((server) => server.status !== "failed").length >= plans.maxServers;
+  return <>
+    <header className="flex flex-wrap items-center gap-3">
+      <h3 className="min-w-0 flex-1 basis-60 text-xl font-medium text-balance">{wrong ? `${wrong === 1 ? "One server needs" : `${wrong} servers need`} your attention` : creditHours !== null && creditHours < LOW ? "Your credit is running low" : waiting ? "Getting things ready" : servers.length === 1 ? "Your server is doing well" : "All your servers are doing well"}</h3>
+      <Button variant="accent" size="sm" disabled={!plans || plans.available === false || full} title={full ? `You can have up to ${plans?.maxServers}` : undefined} onClick={onNew}><Plus aria-hidden="true" />New server</Button>
+    </header>
+    <LowCredit hours={creditHours} />
+    <dl className={cn(card, "grid grid-cols-2 gap-px overflow-hidden bg-border @2xl:grid-cols-4 [&>div]:bg-card [&>div]:p-4 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:text-xl [&_dd]:font-medium [&_dd]:tabular-nums [&_p]:text-xs [&_p]:text-muted-foreground")}>
+      <div><dt>Spent this month</dt><dd>{money(sum((server) => server.monthUsd))}</dd><p>{servers.length === 1 ? "1 server" : `${servers.length} servers`}</p></div>
+      <div><dt>By the end of the month</dt><dd>{money(sum((server) => byMonthEnd(server)))}</dd><p>if you keep {servers.length === 1 ? "it" : "them"}</p></div>
+      <div><dt>Your credit</dt><dd>{money(creditUsd)}</dd><p>{creditHours === null ? "nothing uses it" : lasts(creditHours)}</p></div>
+      <div><dt>Data used</dt><dd>{data(sum((server) => server.trafficGb))}</dd><p>of {data(sum((server) => server.trafficLimitGb))} included</p></div>
+    </dl>
+    <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+      {servers.map((server, at) => <Tile key={server.id} server={server} live={inside[server.id]?.live ?? null} well={well[at]} sites={sites.filter((site) => site.serverId === server.id)} onOpen={onOpen} />)}
+    </ul>
+    <section aria-label="Ask Tara" className="space-y-2">
+      <h4 className="text-sm font-medium">Ask Tara</h4>
+      <div className="flex flex-wrap gap-2">{[
+        "Check all my servers and tell me if anything needs fixing.",
+        servers.length > 1 ? "Which of my servers costs the most for what it does, and can I save money?" : "Can I save money on my server?",
+        "Put one of my websites on my server.",
+      ].map((text) => <Button key={text} type="button" size="sm" variant="secondary" className="h-auto min-h-9 text-left whitespace-normal" onClick={() => onText(text)}>{text}</Button>)}</div>
+    </section>
+  </>;
+}
+
+function LowCredit({ hours }: { hours: number | null }) {
+  if (hours === null || hours >= LOW) return null;
+  return <p role="status" className="rounded-xl border border-destructive/50 p-4 text-sm">Your credit {lasts(hours)}. After that your servers stop, and 3 days later they are deleted with everything on them. <AddCredit /></p>;
+}
+
+function Tile({ server, live, well, sites, onOpen }: { server: Server; live: Live | null; well: ReturnType<typeof health>; sites: Site[]; onOpen: (id: string, tab?: Tab) => void }) {
+  const running = live?.containers.filter((each) => each.state === "running").length ?? 0;
+  return <li className={cn(card, "relative flex flex-col gap-4 p-4 hover:bg-muted has-[h4_button:focus-visible]:ring-2 has-[h4_button:focus-visible]:ring-ring")}>
+    <div className="space-y-1">
+      <div className="flex items-center gap-2"><h4 className="min-w-0 flex-1 truncate text-base font-medium">
+        {/* The whole card opens the server; what is over it stays its own. */}
+        <button type="button" onClick={() => onOpen(server.id)} className="max-w-full truncate outline-none after:absolute after:inset-0 after:rounded-xl">{server.name}</button>
+      </h4><State server={server} /></div>
+      <p className={cn("text-sm", well.tone === "bad" ? "text-destructive" : "text-muted-foreground")}>{well.says}</p>
+    </div>
+    {canLook(server) ? <div className="grid grid-cols-3 gap-4">{([["Processor", live?.cpuPercent], ["Memory", part(live?.memory)], ["Disk", part(live?.disk)]] as const).map(([label, percent]) => <div key={label} className="space-y-1.5">
+      <p className="flex justify-between gap-1 text-xs"><span className="text-muted-foreground">{label}</span><span className="tabular-nums">{percent === undefined ? "–" : `${Math.round(percent)}%`}</span></p><Bar label={`${label} of ${server.name}`} percent={percent} />
+    </div>)}</div> : null}
+    <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      {sites.map((site) => <SiteLink key={site.projectId} site={site} className="relative z-10" />)}
+      {!sites.length && live ? <span>{running ? `${running} running` : "Nothing on it yet"}</span> : null}
+      <span className="ml-auto tabular-nums">{money(server.monthUsd)} this month</span>
+    </div>
+  </li>;
+}
+
+function SiteLink({ site, className }: { site: Site; className?: string }) {
+  return <a href={site.url} target="_blank" rel="noreferrer" className={cn("inline-flex min-h-6 min-w-0 items-center gap-1 rounded-sm text-foreground underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}><Globe aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">{site.name}</span><ExternalLink aria-hidden="true" className="size-3 shrink-0" /></a>;
 }
 
 type Act = ReturnType<typeof useAct>["act"];
 
-function One({ server, tab, onTab, looking, onChange, onGone, onText }: { server: Server; tab: Tab; onTab: (tab: Tab) => void; looking: boolean; onChange: () => void; onGone: () => void; onText: (text: string) => void }) {
+function One({ server, inside, sites, tab, onTab, looking, onChange, onGone, onText }: { server: Server; inside?: Inside; sites: Site[]; tab: Tab; onTab: (tab: Tab) => void; looking: boolean; onChange: () => void; onGone: () => void; onText: Ask }) {
   const { busy, problem, act } = useAct(onChange);
-  const inside = useLive(server, looking && (tab === "overview" || tab === "containers"));
+  const live = inside?.live ?? null;
+  // Docker is set up in the first minutes. One without it later is as its owner wants it.
+  const [isNew] = useState(() => Date.now() - Date.parse(server.createdAt) < 600_000);
   const ssh = `ssh ${server.sshUser}@${server.publicIp ?? ""}`;
+  const well = health(server, live);
+  const alert = problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null;
 
+  if (server.status === "provisioning" || (server.status === "active" && canLook(server) && !live?.docker && isNew)) return <>{alert}<GettingReady server={server} live={live} /></>;
   if (server.status !== "active") return <section className={cn(card, "space-y-3 p-4")}>
     <State server={server} />
-    <p className="text-sm">{server.status === "provisioning" ? "Your server is being made. This usually takes under a minute."
-      : server.status === "suspended" ? "Credit ran out, so it was stopped. Add credit and it starts again by itself within a few minutes."
-        : server.error ?? "It is going away."}</p>
+    <p className="text-sm">{server.status === "suspended" ? <>Credit ran out, so it was stopped. Nothing on it is lost: <AddCredit /> and it starts again by itself within a few minutes.</> : server.error ?? "It is going away."}</p>
     {server.deleteAfter ? <p className="text-sm text-destructive">Without credit it is deleted with everything on it on {new Date(server.deleteAfter).toLocaleString()}.</p> : null}
     {server.status === "suspended" || server.status === "failed" ? <Remove server={server} busy={busy} act={act} onGone={onGone} /> : null}
-    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+    {alert}
   </section>;
 
   return <>
-    {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
+    {alert}
     {tab === "overview" ? <>
-      <section className={cn(card, "flex flex-wrap items-center gap-x-4 gap-y-2 p-4")}>
-        <State server={server} />
-        {server.publicIp ? <span className="inline-flex items-center gap-1 font-mono text-sm">{server.publicIp}<CopyText text={server.publicIp} label="Copy the address" /></span> : null}
-        {inside.live?.uptimeSeconds ? <span className={quiet}>Up {howLong(inside.live.uptimeSeconds)}</span> : null}
-        <span className={cn(quiet, "ml-auto")}>{money(server.monthUsd)} this month · ${server.hourlyUsd.toFixed(3)}/hour</span>
+      <section className="space-y-2">
+        <h3 className="flex items-center gap-2 text-xl font-medium"><Dot tone={well.tone} />{well.title}</h3>
+        <p className="text-sm text-muted-foreground">{well.says}{live?.uptimeSeconds ? ` On for ${howLong(live.uptimeSeconds)}.` : ""}</p>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {well.fix ? <Button size="sm" variant="accent" onClick={() => onText(`My server "${server.name}" has a problem: ${well.says} Find out why and tell me how to fix it.`)}><MessageSquare aria-hidden="true" />Ask Tara to fix it</Button> : null}
+          {server.power === "stopped" ? <Button size="sm" variant="accent" disabled={busy} onClick={() => void act(() => client.power(server.id, "start"))}><Play aria-hidden="true" />Switch it on</Button> : null}
+          {server.publicIp ? <span className="inline-flex items-center gap-1 text-sm"><span className="text-muted-foreground">Address</span><span className="font-mono">{server.publicIp}</span><CopyText text={server.publicIp} label="Copy the address" /></span> : null}
+        </div>
       </section>
-      {server.power === "stopped" ? <p className="text-sm text-muted-foreground">It is stopped, and still costs the same. <button type="button" className="text-foreground underline underline-offset-2" onClick={() => onTab("settings")}>Start it</button>, or delete it to end the charges.</p>
-        : !server.taraAccess ? <LetIn server={server} busy={busy} act={act} />
-          : <Meters live={inside.live} problem={inside.problem} />}
-      <Graphs server={server} seen={inside.seen} looking={looking} />
+      {server.power !== "stopped" && !server.taraAccess ? <LetIn server={server} busy={busy} act={act} /> : null}
+      {live ? <>
+        <section aria-label="On this server" className="space-y-2">
+          <h4 className="text-sm font-medium">{live.containers.length ? "On this server" : "What do you want on it?"}</h4>
+          {live.containers.length ? <div className={cn(card, "flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm")}>
+            {sites.map((site) => <SiteLink key={site.projectId} site={site} />)}
+            <span className="text-muted-foreground">{live.containers.filter((each) => each.state === "running").length} of {live.containers.length} programs running</span>
+            <span className="ml-auto flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => onTab("containers")}><LayoutGrid aria-hidden="true" />See them</Button><Button size="sm" variant="secondary" onClick={() => onText(`Put this on my server "${server.name}": `)}><Plus aria-hidden="true" />Add something</Button></span>
+          </div> : <Ideas server={server} onText={onText} />}
+        </section>
+        <Meters live={live} problem={inside?.problem ?? null} />
+      </> : null}
+      <Cost server={server} />
+      <Graphs server={server} seen={inside?.seen ?? []} looking={looking} />
     </> : null}
-    {tab === "containers" ? (server.taraAccess ? <Containers server={server} live={inside.live} problem={inside.problem} onText={onText} /> : <LetIn server={server} busy={busy} act={act} />) : null}
+    {tab === "containers" ? (server.taraAccess ? <Containers server={server} live={live} problem={inside?.problem ?? null} onText={onText} /> : <LetIn server={server} busy={busy} act={act} />) : null}
     {tab === "console" ? (server.taraAccess ? <Console server={server} /> : <LetIn server={server} busy={busy} act={act} />) : null}
     {tab === "settings" ? <>
-      <Section title="Sign in yourself">
-        {server.sshKeyFingerprint ? <p className="flex items-center gap-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-sm">{ssh}<CopyText text={ssh} label="Copy the command" /></p>
-          : <p className="text-sm text-muted-foreground">You did not give an SSH key, so only Tara can sign in. Ask her to add yours, or use the Console.</p>}
-      </Section>
-      <Section title="Tara's access"><Access server={server} busy={busy} act={act} /></Section>
-      <Section title="Open ports"><Ports server={server} /></Section>
-      <Section title="Power">
+      <Section title="On and off">
         <div className="flex flex-wrap gap-2">
-          {server.power === "stopped" ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => client.power(server.id, "start"))}><Play aria-hidden="true" />Start</Button> : <>
+          {server.power === "stopped" ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => client.power(server.id, "start"))}><Play aria-hidden="true" />Switch on</Button> : <>
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => void confirmAction({ title: `Restart ${server.name}?`, description: "What runs on it is away for about a minute.", confirm: "Restart" }).then((yes) => { if (yes) void act(() => client.power(server.id, "reboot")); })}><RotateCw aria-hidden="true" />Restart</Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void confirmAction({ title: `Stop ${server.name}?`, description: "What runs on it goes offline. A stopped server still costs the same.", confirm: "Stop" }).then((yes) => { if (yes) void act(() => client.power(server.id, "stop")); })}><Power aria-hidden="true" />Stop</Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => void confirmAction({ title: `Switch off ${server.name}?`, description: "What runs on it goes offline. It still costs the same while it is off, and its address changes when it is on again.", confirm: "Switch off" }).then((yes) => { if (yes) void act(() => client.power(server.id, "stop")); })}><Power aria-hidden="true" />Switch off</Button>
           </>}
-          <Remove server={server} busy={busy} act={act} onGone={onGone} />
         </div>
       </Section>
+      <Section title="Tara's access"><Access server={server} busy={busy} act={act} /></Section>
+      <Section title="Sign in from your computer">
+        {server.sshKeyFingerprint ? <><p className="text-sm text-muted-foreground">Paste this into a terminal on the computer that has your key.</p><p className="flex items-center gap-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-sm">{ssh}<CopyText text={ssh} label="Copy the command" /></p></>
+          : <p className="text-sm text-muted-foreground">You did not give an SSH key, so only Tara can sign in. Ask her to add yours, or use the Terminal here.</p>}
+      </Section>
+      <Section title="Doors open to the internet"><p className="text-sm text-muted-foreground">Each number is a port: a door that people and programs can reach. Keep closed what you do not use.</p><Ports server={server} /></Section>
+      <Section title="Delete this server"><p className="text-sm text-muted-foreground">Everything on it is gone for good, and the charges end.</p><Remove server={server} busy={busy} act={act} onGone={onGone} /></Section>
     </> : null}
   </>;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section aria-label={title} className={cn(card, "space-y-3 p-4")}><h3 className="text-sm font-medium">{title}</h3>{children}</section>;
+/** A new server on its way: each step is ticked when it is really done. */
+function GettingReady({ server, live }: { server: Server; live: Live | null }) {
+  const made = server.status === "active";
+  const steps = [
+    { title: "Your server is made", done: made },
+    { title: "It has its own address", done: made && !!server.publicIp, note: server.publicIp },
+    ...(server.taraAccess ? [{ title: "Tara is inside", done: !!live }, { title: "Ready for websites and apps", done: !!live?.docker }] : []),
+  ];
+  const now = steps.findIndex((step) => !step.done);
+  return <section aria-live="polite" className={cn(card, "mx-auto max-w-md space-y-5 p-6")}>
+    <div className="space-y-1"><h3 className="text-xl font-medium">{made && live === null ? "Almost there" : "Getting your server ready"}</h3><p className="text-sm text-muted-foreground">This takes about a minute. You can leave this screen; it carries on.</p></div>
+    <ol className="space-y-3">{steps.map((step, at) => <li key={step.title} className={cn("flex items-center gap-3 text-sm", !step.done && at !== now && "text-muted-foreground")}>
+      {step.done ? <Check aria-label="Done" className="size-4 text-accent" /> : at === now ? <LoaderCircle aria-label="Working" className="size-4 animate-spin motion-reduce:animate-none" /> : <span aria-hidden="true" className="mx-1 size-2 rounded-full bg-muted" />}
+      <span>{step.title}</span>{step.done && "note" in step && step.note ? <span className="ml-auto font-mono text-xs text-muted-foreground">{step.note}</span> : null}
+    </li>)}</ol>
+  </section>;
+}
+
+/** What it costs and the data it used, before either is a surprise. */
+function Cost({ server }: { server: Server }) {
+  const used = server.trafficLimitGb ? (server.trafficGb / server.trafficLimitGb) * 100 : 100;
+  return <section aria-label="Cost and data" className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
+    <div className={cn(card, "space-y-2 p-4")}>
+      <p className={quiet}>Cost this month</p>
+      <p className="text-2xl font-medium tabular-nums">{money(server.monthUsd)}</p>
+      <p className={quiet}>About {money(byMonthEnd(server))} by the end of the month if you keep it. ${server.hourlyUsd.toFixed(3)} an hour, never more than {money(server.priceUsd)} a month{server.extraUsd ? `, and ${money(server.extraUsd)} of extra data so far` : ""}.</p>
+    </div>
+    <div className={cn(card, "space-y-2 p-4")}>
+      <p className={quiet}>Data this month</p>
+      <p className="text-2xl font-medium tabular-nums">{data(server.trafficGb)}<span className="text-sm font-normal text-muted-foreground"> of {data(server.trafficLimitGb)}</span></p>
+      <Bar label="Data used this month" percent={used} />
+      <p className={quiet}>{used >= 100 ? "All that was included is used. Each GB sent now costs extra." : used >= 80 ? "Nearly all used. After that each GB sent costs extra." : "Visitors opening your sites use this. There is plenty left."}</p>
+    </div>
+  </section>;
 }
 
 function Remove({ server, busy, act, onGone }: { server: Server; busy: boolean; act: Act; onGone: () => void }) {
@@ -350,7 +332,7 @@ function Remove({ server, busy, act, onGone }: { server: Server; busy: boolean; 
 }
 
 function LetIn({ server, busy, act }: { server: Server; busy: boolean; act: Act }) {
-  return <Section title="Tara cannot see inside this server"><p className="text-sm text-muted-foreground">Let her in to see memory, disk and containers, and to have her set things up.</p><Access server={server} busy={busy} act={act} /></Section>;
+  return <Section title="Tara cannot see inside this server"><p className="text-sm text-muted-foreground">Let her in and she can show how it is doing, set things up and fix problems. She asks before she changes anything.</p><Access server={server} busy={busy} act={act} /></Section>;
 }
 
 function Access({ server, busy, act }: { server: Server; busy: boolean; act: Act }) {
@@ -364,26 +346,22 @@ function Access({ server, busy, act }: { server: Server; busy: boolean; act: Act
   </div>;
 }
 
-function Meter({ icon: Icon, label, percent, detail }: { icon: typeof Cpu; label: string; percent?: number; detail: string }) {
-  const high = percent !== undefined && percent >= 90;
+function Meter({ icon: Icon, label, hint, percent, detail }: { icon: typeof Cpu; label: string; hint: string; percent?: number; detail: string }) {
   return <div className={cn(card, "space-y-2 p-4")}>
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon aria-hidden="true" className="size-3.5" />{label}</p>
-    <p className={cn("text-2xl font-medium tabular-nums", high && "text-destructive")}>{percent === undefined ? "–" : `${Math.round(percent)}%`}</p>
-    <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent === undefined ? undefined : Math.round(percent)} className="h-1.5 overflow-hidden rounded-sm bg-muted">
-      <div className={cn("h-full transition-[width] duration-500", high ? "bg-destructive" : "bg-accent")} style={{ width: `${Math.min(100, percent ?? 0)}%` }} />
-    </div>
+    <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon aria-hidden="true" className="size-3.5" />{label}<span title={hint} className="ml-auto"><CircleHelp aria-hidden="true" className="size-3.5" /><span className="sr-only">{hint}</span></span></p>
+    <p className={cn("text-2xl font-medium tabular-nums", percent !== undefined && percent >= 90 && "text-destructive")}>{percent === undefined ? "–" : `${Math.round(percent)}%`}</p>
+    <Bar label={label} percent={percent} />
     <p className={quiet}>{detail}</p>
   </div>;
 }
 
-function Meters({ live, problem }: { live: Live | null; problem: string | null }) {
-  const part = (of?: { usedMb: number; totalMb: number }) => (of?.totalMb ? (of.usedMb / of.totalMb) * 100 : undefined);
-  const detail = (of?: { usedMb: number; totalMb: number }) => (of ? `${size(of.usedMb)} of ${size(of.totalMb)}` : "Looking…");
+function Meters({ live, problem }: { live: Live; problem: string | null }) {
+  const detail = (of?: { usedMb: number; totalMb: number }) => (of ? `${size(of.usedMb)} of ${size(of.totalMb)} used` : "Looking…");
   return <section aria-label="Right now" className="space-y-2">
     <div className="grid grid-cols-1 gap-3 @md:grid-cols-3">
-      <Meter icon={Cpu} label="Processor" percent={live?.cpuPercent} detail={live?.cpus ? `${live.cpus} processors` : "Looking…"} />
-      <Meter icon={MemoryStick} label="Memory" percent={part(live?.memory)} detail={detail(live?.memory)} />
-      <Meter icon={HardDrive} label="Disk" percent={part(live?.disk)} detail={detail(live?.disk)} />
+      <Meter icon={Cpu} label="Processor" hint="How hard it is thinking. Short peaks are normal." percent={live.cpuPercent} detail={live.cpus ? `${live.cpus} processors` : "Looking…"} />
+      <Meter icon={MemoryStick} label="Memory" hint="Room for programs that are running. When it is full, they can stop." percent={part(live.memory)} detail={detail(live.memory)} />
+      <Meter icon={HardDrive} label="Disk" hint="Room for files, pictures and databases." percent={part(live.disk)} detail={detail(live.disk)} />
     </div>
     {problem ? <p role="status" className={quiet}>{problem}</p> : null}
   </section>;

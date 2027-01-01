@@ -5,10 +5,16 @@ export type Server = {
   id: string; name: string; plan: string; image: string; sshUser: string; sshKeyFingerprint: string;
   status: "provisioning" | "active" | "suspended" | "deleting" | "failed";
   power: string | null; publicIp: string | null; priceUsd: number; hourlyUsd: number; monthUsd: number;
+  /** Data in and out this month, what is included, and what the data over it has cost. */
+  trafficGb: number; trafficLimitGb: number; extraUsd: number;
   paidUntil: string; taraAccess: boolean; suspendedAt: string | null; deleteAfter: string | null; error: string | null; createdAt: string;
 };
 export type Plan = { id: string; vcpu: number; ramGb: number; diskGb: number; transferGb: number; priceUsd: number; hourlyUsd: number };
-export type Plans = { available: boolean; startHours: number; maxServers: number; graceDays: number; plans: Plan[]; images: { id: string; name: string }[] };
+export type Plans = { available: boolean; startHours: number; maxServers: number; graceDays: number; extraGbUsd: number; plans: Plan[]; images: { id: string; name: string }[] };
+/** A Code project that runs on a server. */
+export type Site = { projectId: string; name: string; serverId: string; url: string };
+/** `creditHours` is how long the credit keeps every server on; null without one. */
+export type Listed = { servers: Server[]; sites: Site[]; creditHours: number | null; creditUsd: number };
 export type Container = { name: string; image: string; state: string; status: string };
 type Size = { usedMb: number; totalMb: number };
 export type Live = { cpuPercent?: number; cpus?: number; load?: number[]; uptimeSeconds?: number; memory?: Size; disk?: Size; docker: boolean; containers: Container[] };
@@ -23,7 +29,7 @@ const run = async <T>(action: string, input: Record<string, unknown> = {}, key: 
   (await appsClient.run("servers", action, input, { yes: true, key })).result as T;
 
 export const serversClient = {
-  list: () => run<{ servers: Server[] }>("list").then((answer) => answer.servers),
+  list: () => run<Listed>("list"),
   plans: () => run<Plans>("plans"),
   /** `key` names the purchase: pressing again after a lost answer buys nothing twice. */
   create: (input: { name: string; plan: string; image: string; sshKey?: string; taraAccess: boolean; priceUsd: number }, key: string) => run<Server>("create", input, key),
@@ -67,4 +73,48 @@ export function portRule(text: string): Rule | null {
   if (!match) return null;
   const from = Number(match[1]), to = Number(match[2] ?? match[1]);
   return from >= 1 && to <= 65_535 && from <= to ? { protocol: "tcp", fromPort: from, toPort: to, sources: [] } : null;
+}
+
+/** Cents for most amounts; what is under ten cents keeps a third digit, so an hour is never "$0.02" for two prices. */
+export const money = (usd: number) => `$${usd.toFixed(usd > 0 && usd < 0.1 ? 3 : 2)}`;
+
+/** An amount of data, from GB. */
+export function data(gb: number): string {
+  if (gb >= 1024) { const tb = gb / 1024; return `${Number.isInteger(tb) ? tb : tb.toFixed(1)} TB`; }
+  return gb >= 10 || gb === 0 ? `${Math.round(gb)} GB` : size(gb * 1024);
+}
+
+const MONTH_HOURS = 744;
+export const costFor = (plan: Pick<Plan, "priceUsd">, hours: number) => (plan.priceUsd * Math.min(hours, MONTH_HOURS)) / MONTH_HOURS;
+
+/** What a server will have cost when the month (UTC) ends, if it is kept. */
+export function byMonthEnd(server: Pick<Server, "status" | "priceUsd" | "monthUsd" | "extraUsd">, now = new Date()): number {
+  if (server.status !== "active" && server.status !== "provisioning") return server.monthUsd;
+  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1);
+  const hours = server.monthUsd - server.extraUsd + costFor(server, Math.floor((end - now.getTime()) / 3_600_000));
+  return Math.min(server.priceUsd, hours) + server.extraUsd;
+}
+
+/** How long credit lasts, as the end of a sentence: "lasts about 5 days". */
+export function lasts(hours: number): string {
+  if (hours < 1) return "is used up";
+  const days = Math.floor(hours / 24);
+  if (days >= 60) return `lasts about ${Math.floor(days / 30)} months`;
+  return days >= 2 ? `lasts about ${days} days` : `lasts about ${Math.floor(hours)} ${Math.floor(hours) === 1 ? "hour" : "hours"}`;
+}
+
+/** How a server is doing, in words anyone understands. `fix`: something Tara can look into. */
+export function health(server: Pick<Server, "status" | "power" | "taraAccess" | "trafficGb" | "trafficLimitGb">, live?: Live | null): { tone: "good" | "wait" | "off" | "bad"; title: string; says: string; fix?: boolean } {
+  const { label, tone } = stateOf(server);
+  if (server.status === "suspended") return { tone, title: label, says: "Add credit and it starts again by itself." };
+  if (tone !== "good") return { tone, title: label, says: tone === "off" ? "It is off, so nothing on it can be opened. It still costs the same." : tone === "wait" ? "This takes a minute or so." : "Delete it and make a new one. Your credit was returned." };
+  const bad = (says: string) => ({ tone: "bad" as const, title: "Needs attention", says, fix: true });
+  const down = live?.containers.filter((each) => each.state !== "running" || each.status.includes("unhealthy")) ?? [];
+  const full = (of?: Size) => !!of?.totalMb && of.usedMb / of.totalMb >= 0.9;
+  if (full(live?.disk)) return bad("The disk is almost full, and programs fail when it is.");
+  if (full(live?.memory)) return bad("The memory is almost full, so programs may stop.");
+  if (down.length) return bad(down.length === 1 ? `${down[0].name} is not running.` : `${down.length} programs are not running.`);
+  if (server.trafficGb >= server.trafficLimitGb) return { tone: "bad", title: "Over its data", says: "The data included this month is used up. What it sends now costs extra." };
+  if (!server.taraAccess) return { tone, title: "Running", says: "It is on. Tara is not let in, so what happens inside is not shown." };
+  return live ? { tone, title: "Running well", says: "Everything is fine." } : { tone, title: "Running", says: "Looking inside…" };
 }

@@ -13,6 +13,14 @@ is refunded. Hours missed while the core was down are paid in the next round. `t
 drop them in a later release. The watch runs every five minutes, maybe on several copies of the core, so every step
 rechecks its row.
 
+**Data** (`traffic.rs`, `0102_server_traffic.sql`): a plan includes `transfer_gb` a month, in and out together. Over it, each GB
+**sent** costs `extra_gb_price` ($0.24, twice the provider's, held by a test), rounded up, from added credit. Read from the provider's
+metrics each hour, or every round once half is used; the month's totals are kept, so a late number is still counted. What
+credit cannot pay is owed: the server stops, and the debt is paid before it starts again. Deleting one reads it a last
+time, and what it used counts against the next server of the same plan that month, as the provider does it. Without
+`lightsail:GetInstanceMetricData` nothing is counted, and an error is logged: **the key must have it in production.**
+Gaps: the provider's numbers are some minutes late, so the last minutes before a delete, or a debt left at a delete, are ours.
+
 **Tara's access** (`access.rs`): only when the person says so (`taraAccess`). An Ed25519 key is made in their vault
 (`SERVER_{12 hex}_KEY`, not usable as `{{secret.NAME}}`), its public half goes to the server marked `tara-access`, and
 only `exec` reads the private half. Turned off, the line leaves the server and the key is archived. The host key of the
@@ -23,8 +31,11 @@ certificate once, which needs `lightsail:GetInstanceAccessDetails`; without that
 **How it is doing** (`watch.rs`): a fixed command reads processor, memory, disk and containers; `metrics` are the
 provider's graphs and need `lightsail:GetInstanceMetricData`. Without it the screen draws what it saw since it opened.
 
-**Screen:** `servers-app.tsx`, `lib/servers/client.ts`: the list, New server, and a page with Overview (live, every 10
-seconds while shown), Containers with logs, Console (one command at a time) and Settings (access, ports, power, delete).
+**Screen:** `servers-app.tsx` (Welcome for someone with none, the dashboard of all servers live, one server's page with a switch
+between servers), `servers-new.tsx` (New server: what it is for, what it costs for a day, a week or a month, who may go in),
+`servers-parts.tsx`, `lib/servers/client.ts`. `health()` says how one is doing in words, the worst thing first, and `byMonthEnd()`
+what it will have cost; both are tested. `list` also gives the projects on the servers, the credit and how many hours it lasts;
+under 72 hours the screen warns. Words for people who never had a server: no "container", "instance" or "SSH" without saying what it is.
 
 **The person's own key** (`keys.rs`, `0101_ssh_key.sql`): public keys are kept by name and picked for each new server. New server
 offers to make one (`lib/servers/ssh-key.ts`: in the browser, the private half is downloaded and never sent), to upload a
@@ -35,5 +46,5 @@ other machines. Request bodies hold SSH keys and are never logged, nor are comma
 stand-in provider; **a run against real keys makes billed machines, so ask first.** Tried on real Lightsail on
 2027-01-01 from a laptop: made in 10 seconds, Tara signed in after 26, a container served the web after about 75.
 Gaps: no real terminal (editors do not work), no adding of the person's key after the server is made except by asking
-Tara, the address changes when a server is stopped and started (no fixed address), no alerts (also none before credit
-runs out), no snapshots, no CLI or desktop screen, and staff see only the charges.
+Tara, the address changes when a server is stopped and started (no fixed address), no alerts outside this screen (the buddy does not
+say that credit runs out), no snapshots, no CLI or desktop screen, and staff see only the charges.

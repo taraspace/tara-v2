@@ -25,6 +25,8 @@ struct Aws {
     calls: Vec<String>,
     /// What the next create answers instead of making a machine.
     refuse: Option<Http>,
+    /// GB in and out this month, of every instance.
+    traffic: (i64, i64),
 }
 
 type Shared = Arc<Mutex<Aws>>;
@@ -74,6 +76,10 @@ async fn lightsail() -> (String, Shared) {
                         None => gone(),
                     },
                     "GetInstancePortStates" => done(json!({"portStates": [{"protocol": "tcp", "fromPort": 22, "toPort": 22, "cidrs": ["0.0.0.0/0"]}]})),
+                    "GetInstanceMetricData" => {
+                        let gb = if body["metricName"] == "NetworkIn" { aws.traffic.0 } else { aws.traffic.1 };
+                        done(json!({"metricData": [{"timestamp": 1, "sum": (gb << 30) as f64}]}))
+                    }
                     "PutInstancePublicPorts" => done(json!({})),
                     _ => gone(),
                 }
@@ -383,4 +389,53 @@ async fn a_kept_key_is_its_owners_and_never_a_private_one() {
     assert_eq!(servers.forget_ssh_key(other, id).await.unwrap_err().0, StatusCode::NOT_FOUND);
     servers.forget_ssh_key(user, id).await.unwrap();
     assert!(servers.ssh_keys(user).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn data_over_the_plan_is_paid_for_and_unpaid_stops_the_server() {
+    let Some((db, servers, aws)) = setup().await else { return };
+    let user = account(&db, PRICE * 10).await;
+    let made = buy(&servers, user, "a").await.unwrap();
+    servers.maintain().await.unwrap();
+    let start = paid(&db, user).await;
+    let look = || pass(&db, made.id, "traffic_at = now() - interval '2 hours'");
+
+    // The micro plan has 2,048 GB. Within it nothing costs; 100 GB sent over it costs $24, once.
+    aws.lock().unwrap().traffic = (1000, 1000);
+    look().await;
+    servers.maintain().await.unwrap();
+    assert_eq!(paid(&db, user).await, start);
+    aws.lock().unwrap().traffic = (1000, 1148);
+    for _ in 0..2 {
+        look().await;
+        servers.maintain().await.unwrap();
+    }
+    let now = servers.get(user, made.id).await.unwrap();
+    assert_eq!((start - paid(&db, user).await, now.extra_usd, now.traffic_gb), (24_000, 24.0, 2148.0));
+
+    // More than there is credit for: all of it is taken, the server stops, and it stays so until the rest is paid.
+    aws.lock().unwrap().traffic = (1000, 2148);
+    look().await;
+    servers.maintain().await.unwrap();
+    let state = || aws.lock().unwrap().instances.values().next().cloned();
+    assert_eq!((paid(&db, user).await, state().as_deref()), (0, Some("stopped")));
+    assert_eq!(servers.get(user, made.id).await.unwrap().status, "suspended");
+    add(&db, user, START).await;
+    servers.maintain().await.unwrap();
+    assert_eq!(
+        (paid(&db, user).await, servers.get(user, made.id).await.unwrap().status.as_str()),
+        (0, "suspended")
+    );
+    add(&db, user, 264_000).await;
+    servers.maintain().await.unwrap();
+    assert_eq!(servers.get(user, made.id).await.unwrap().status, "active");
+
+    // Deleting it and making another does not give the allowance again.
+    servers.delete(user, made.id).await.unwrap();
+    aws.lock().unwrap().traffic = (0, 10);
+    let second = buy(&servers, user, "b").await.unwrap();
+    servers.maintain().await.unwrap();
+    servers.maintain().await.unwrap();
+    let now = servers.get(user, second.id).await.unwrap();
+    assert_eq!((now.traffic_limit_gb, now.extra_usd), (0.0, 2.4));
 }

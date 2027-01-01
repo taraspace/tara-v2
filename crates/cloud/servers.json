@@ -3,6 +3,8 @@
   "region_name": "Singapore",
   "start_hours": 72,
   "markup": "2.00",
+  "extra_gb_aws_usd": "0.12",
+  "extra_gb_price": 240,
   "suspend_grace_days": 3,
   "max_per_account": 3,
   "plans": [

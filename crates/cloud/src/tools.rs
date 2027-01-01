@@ -44,13 +44,13 @@ impl Servers {
             spec(
                 "list_server_plans",
                 "plans",
-                "The server sizes, their prices by the hour and at most by the month, and the systems they can run.",
+                "The server sizes, their prices by the hour and at most by the month, the data each includes in a month (transferGb) with the price of each GB sent over it (extraGbUsd), and the systems they can run.",
                 object(json!({}), &[]),
             ),
             spec(
                 "list_servers",
                 "list",
-                "List the person's servers: status, address, what each has cost this month, and whether you may sign in (taraAccess). The person signs in with ssh <sshUser>@<publicIp>.",
+                "List the person's servers: status, address, what each has cost this month, data used of what is included, and whether you may sign in (taraAccess); the projects on them (sites); and their credit (creditUsd) with how many hours it keeps the servers on (creditHours). The person signs in with ssh <sshUser>@<publicIp>.",
                 object(json!({}), &[]),
             ),
             Spec {
@@ -210,6 +210,7 @@ impl Servers {
                     "region": CATALOG.region_name,
                     "startHours": CATALOG.start_hours,
                     "graceDays": CATALOG.suspend_grace_days,
+                    "extraGbUsd": usd(CATALOG.extra_gb_price),
                     "maxServers": CATALOG.max_per_account,
                     "plans": CATALOG.plans.iter().map(|plan| json!({
                         "id": plan.id, "vcpu": plan.vcpu, "ramGb": plan.ram_gb, "diskGb": plan.disk_gb,
@@ -220,7 +221,8 @@ impl Servers {
             }
             "list_servers" => {
                 let _: Nothing = parse(arguments)?;
-                json!({"servers": self.list(account).await?})
+                json!({"servers": self.list(account).await?, "sites": self.sites(account).await?, "creditHours": self.credit_hours(account).await?,
+                    "creditUsd": usd(tara_wallet::balance(&self.db, account).await?.paid)})
             }
             "create_server" => {
                 let input: Create = parse(arguments)?;
