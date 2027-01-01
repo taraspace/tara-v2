@@ -71,7 +71,7 @@ tower-http = { version = "0.6", features = ["request-id", "trace"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 sha2.workspace = true
 
 [dev-dependencies]

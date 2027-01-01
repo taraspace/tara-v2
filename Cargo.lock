@@ -2324,7 +2324,7 @@ dependencies = [
 name = "pentool"
 version = "1.0.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "image",
  "pdf-writer",
  "resvg",
@@ -3958,7 +3958,7 @@ name = "tara-argus"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "serde",
  "serde_json",
@@ -4032,7 +4032,7 @@ name = "tara-audit"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "reqwest",
  "serde",
@@ -4166,7 +4166,7 @@ name = "tara-cloud"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "hmac 0.12.1",
  "reqwest",
@@ -4189,7 +4189,7 @@ dependencies = [
 name = "tara-code"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "serde",
  "serde_json",
@@ -4212,7 +4212,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "jsonwebtoken",
  "reqwest",
@@ -4234,7 +4234,7 @@ name = "tara-core"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "dotenvy",
  "futures-util",
  "reqwest",
@@ -4320,7 +4320,7 @@ dependencies = [
 name = "tara-deployments"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "serde",
  "serde_json",
@@ -4337,7 +4337,7 @@ dependencies = [
 name = "tara-design"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "jsonwebtoken",
  "pentool",
  "reqwest",
@@ -4432,7 +4432,7 @@ name = "tara-gateway"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures-util",
  "reqwest",
@@ -4494,7 +4494,7 @@ name = "tara-interpreter"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "serde",
  "serde_json",
  "sqlx",
@@ -4554,7 +4554,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "jsonwebtoken",
  "reqwest",
@@ -4670,7 +4670,7 @@ name = "tara-platform"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures-util",
  "hmac 0.12.1",
@@ -4694,7 +4694,7 @@ name = "tara-polar"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "hmac 0.12.1",
  "jsonwebtoken",
  "reqwest",
@@ -4780,7 +4780,7 @@ name = "tara-sandboxes"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "futures-util",
  "reqwest",
@@ -4802,7 +4802,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "russh",
  "serde",
  "serde_json",
@@ -4920,7 +4920,7 @@ name = "tara-unslop"
 version = "0.1.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bytes",
  "hmac 0.12.1",
  "serde",
