@@ -2,10 +2,11 @@
 
 import { memo, useMemo } from "react";
 import { ChevronRight, NotebookPen, Play } from "lucide-react";
-import { asksForMessage, callWords, isOpen, liveParts, parseScheduledRun, threadParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
+import { asksForMessage, callWords, createTaraSandboxes, isOpen, liveParts, parseScheduledRun, threadParts, type ChatMessage, type ChatTurn, type ChatView, type ThreadStyle } from "@tara/sdk";
 
 import { AgentList } from "@tara/ui/chat/agent-list";
 import { AskCard } from "@tara/ui/chat/ask-card";
+import { LinkOpener } from "@tara/ui/chat/message";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@tara/ui/chat/conversation";
 import { ThinkingStatus } from "@tara/ui/chat/thinking-status";
 import { LiveReply, THREAD_CONTINUES, THREAD_SPACING, THREAD_WIDTH, ThreadMessage } from "@tara/ui/chat/thread-message";
@@ -14,7 +15,9 @@ import { FellowUpdateCard } from "@/components/chat/fellow-update";
 import { SavedFile } from "@/components/chat/saved-file";
 import { ScheduledRunCard } from "@/components/chat/scheduled-run";
 import { preloadApp } from "@/components/panel/orbit-app-view";
+import { authorization } from "@/lib/core";
 import { ORBIT_APPS } from "@/lib/orbit/apps";
+import { ownPage } from "@/lib/orbit/preview-link";
 import { filesOf, linksOf, type OpenLink } from "@/lib/orbit/opens";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
@@ -35,6 +38,20 @@ function LiveTail({ id, look, working, movable }: { id: string; look: ThreadStyl
     {shown ? <LiveReply parts={shown} look={look} turn={movable ? live?.turn : undefined} /> : null}
     <ThinkingStatus label={shown ? shown.status : "Tuning in…"} active={working} progress={live ? `${live.text.length}:${live.reasoning.length}:${live.steps.map((step) => step.state).join()}` : ""} />
   </>;
+}
+
+const sandboxes = createTaraSandboxes({
+  baseUrl: "",
+  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
+});
+
+/** A page on the person's own machine opens beside the chat (over it on a phone). In a team Orbit is not theirs alone. */
+async function openPage(address: string) {
+  if (useTeamStore.getState().place) return false;
+  const page = await ownPage(address, sandboxes).catch(() => undefined);
+  if (!page) return false;
+  usePanelStore.getState().reveal({ app: "code", id: `preview:${page.sandboxId}:${page.port}`, action: "open" }, isWide());
+  return true;
 }
 
 const JOB_END = { running: "is running in the background", done: "finished in the background", failed: "failed in the background", stopped: "was stopped", interrupted: "was interrupted" } as const;
@@ -140,7 +157,7 @@ export const Thread = memo(function Thread({ chat, look, working, notice, onOpen
     }
     return { siblings, turns: new Map(turns.map((turn) => [turn.id, turn])) };
   }, [messages, turns]);
-  return <Conversation className="min-h-0 flex-1">
+  return <LinkOpener value={openPage}><Conversation className="min-h-0 flex-1">
     <ConversationContent className={`mx-auto w-full px-4 py-6 sm:px-8 ${THREAD_WIDTH[look.width]} ${THREAD_SPACING[look.spacing]}`}>
       {messages.map((message, at) => {
         const turn = byTurn.turns.get(message.turn);
@@ -166,7 +183,7 @@ export const Thread = memo(function Thread({ chat, look, working, notice, onOpen
       {notice ? <Notice text={notice} /> : null}
     </ConversationContent>
     <ConversationScrollButton />
-  </Conversation>;
+  </Conversation></LinkOpener>;
 });
 
 export function Notice({ text }: { text: string }) {

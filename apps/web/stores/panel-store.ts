@@ -323,7 +323,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         // A change Tara made (no `open`) never takes the screen from someone who is looking at an app: the app is added
         // behind it and its list is refreshed, and the note, thread or file being read stays as it is.
         // A form Tara filled in for the person (a picture description, a secret) is what they asked for, so it opens.
-        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("ai:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"));
+        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("ai:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"))
+          // A page Tara started is what they asked to see, and nothing else tells them it is up.
+          || (app === "code" && id?.startsWith("preview:"));
         if (!action && !asked && get().active !== null) {
           get().appChanged(app);
           return;
