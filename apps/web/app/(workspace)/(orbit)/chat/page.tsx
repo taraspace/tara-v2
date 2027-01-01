@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
-import { NewChat } from "@/components/chat/new-chat";
+import { ChatScreen } from "@/components/chat/chat-screen";
 
 export const metadata: Metadata = { title: "Chat", robots: { index: false } };
 
 export default function Page() {
-  return <NewChat />;
+  return <ChatScreen />;
 }
