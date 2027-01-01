@@ -15,10 +15,15 @@ use serde_json::{Value, json};
 use tara_db::{Error, Result, StatusCode};
 
 const MAX_OUTPUT: usize = 16_000;
+/// Of what a command prints, the most held here: the end of it is what is shown.
+const HELD: usize = 1 << 20;
+/// A machine that does not answer at all is told so, well before the command's own time limit.
+const KNOCK: Duration = Duration::from_secs(15);
 
 /// How to sign in.
 pub struct Login {
     pub ip: String,
+    pub port: u16,
     pub user: String,
     /// The private key, OpenSSH format.
     pub key: String,
@@ -34,6 +39,7 @@ impl Login {
         let text = |name: &str| details[name].as_str().unwrap_or_default().to_owned();
         Self {
             ip: text("ipAddress"),
+            port: 22,
             user: text("username"),
             key: text("privateKey"),
             certificate: Some(text("certKey").trim().to_owned()),
@@ -77,10 +83,34 @@ fn failed(why: impl std::fmt::Display) -> Error {
     Error(StatusCode::BAD_GATEWAY, format!("Could not reach the server over SSH: {why}"))
 }
 
-/// `input` is what the command reads. Gives the exit code and the end of stdout and stderr, and the host's key.
-pub async fn run(login: Login, command: &str, input: Option<Bytes>, timeout: Duration) -> Result<(Value, Option<String>)> {
+/// What a command printed, and the host's key.
+pub struct Done {
+    pub code: Option<u32>,
+    pub out: Vec<u8>,
+    pub err: Vec<u8>,
+    pub host: Option<String>,
+}
+
+impl Done {
+    /// As Tara and the screen get it: the exit code and the end of what was printed.
+    pub fn told(&self, user: &str, ip: &str) -> Value {
+        json!({"exitCode": self.code, "stdout": tail(&self.out), "stderr": tail(&self.err), "user": user, "host": ip})
+    }
+}
+
+/// Keeps the end of what does not fit.
+fn hold(kept: &mut Vec<u8>, more: &[u8]) {
+    kept.extend_from_slice(more);
+    if kept.len() > 2 * HELD {
+        kept.drain(..kept.len() - HELD);
+    }
+}
+
+/// `input` is what the command reads. With `whole`, all it prints is wanted, and more than that many bytes is refused.
+pub async fn run(login: Login, command: &str, input: Option<Bytes>, timeout: Duration, whole: Option<usize>) -> Result<Done> {
     let Login {
         ip,
+        port,
         user,
         key,
         certificate,
@@ -105,7 +135,10 @@ pub async fn run(login: Login, command: &str, input: Option<Bytes>, timeout: Dur
     });
 
     let work = async {
-        let mut session = client::connect(config, (ip.as_str(), 22), host).await.map_err(failed)?;
+        let mut session = tokio::time::timeout(KNOCK, client::connect(config, (ip.as_str(), port), host))
+            .await
+            .map_err(|_| failed("it did not answer"))?
+            .map_err(failed)?;
         // Only RSA keys use this. Without it they sign with SHA-1, which OpenSSH refuses since 8.8 (Ubuntu 22.04).
         let hash = session.best_supported_rsa_hash().await.map_err(failed)?.unwrap_or(Some(HashAlg::Sha512));
         let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
@@ -126,19 +159,30 @@ pub async fn run(login: Login, command: &str, input: Option<Bytes>, timeout: Dur
         let (mut out, mut err, mut code) = (Vec::new(), Vec::new(), None);
         while let Some(message) = channel.wait().await {
             match message {
-                ChannelMsg::Data { data } => out.extend_from_slice(&data),
-                ChannelMsg::ExtendedData { data, .. } => err.extend_from_slice(&data),
+                ChannelMsg::Data { data } => match whole {
+                    Some(most) if out.len() + data.len() > most => {
+                        return Err(Error(StatusCode::PAYLOAD_TOO_LARGE, format!("That is more than {} MB", most >> 20)));
+                    }
+                    Some(_) => out.extend_from_slice(&data),
+                    None => hold(&mut out, &data),
+                },
+                ChannelMsg::ExtendedData { data, .. } => hold(&mut err, &data),
                 ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
                 _ => {}
             }
         }
         let _ = session.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-        Ok(json!({"exitCode": code, "stdout": tail(&out), "stderr": tail(&err), "user": user, "host": ip}))
+        Ok((code, out, err))
     };
-    let out = tokio::time::timeout(timeout, work)
+    let (code, out, err) = tokio::time::timeout(timeout, work)
         .await
         .map_err(|_| Error(StatusCode::GATEWAY_TIMEOUT, "The command ran past its time limit and was cut off.".into()))??;
-    Ok((out, seen.lock().ok().and_then(|mut seen| seen.take())))
+    Ok(Done {
+        code,
+        out,
+        err,
+        host: seen.lock().ok().and_then(|mut seen| seen.take()),
+    })
 }
 
 /// The last `MAX_OUTPUT` characters, where what matters usually is.

@@ -11,6 +11,7 @@
 mod access;
 mod keys;
 mod lightsail;
+mod own;
 mod rules;
 mod tools;
 mod traffic;
@@ -134,6 +135,11 @@ pub struct Server {
     /// Whether the person lets Tara sign in.
     pub tara_access: bool,
     pub suspended_at: Option<String>,
+    /// Theirs, from anywhere, not rented from Tara: it costs nothing here, and she only signs in to it.
+    pub own: bool,
+    pub ssh_port: u16,
+    /// What the person runs on their own server to let Tara in, until she has been in once.
+    pub setup: Option<String>,
     /// When a suspended server and its disk are deleted for good.
     pub delete_after: Option<String>,
     pub error: Option<String>,
@@ -147,7 +153,8 @@ macro_rules! iso {
 }
 /// `$1` in every query that uses these is the days of grace.
 const COLUMNS: &str = concat!(
-    "id, name, plan, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, power, public_ip, price, hours_paid, tara_access, error, ",
+    "id, name, plan, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, power, public_ip, price, hours_paid, tara_access, error, own, ssh_port, ",
+    "CASE WHEN own AND connected_at IS NULL THEN tara_key END AS waiting_key, ",
     "CASE WHEN bill_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN month_charged ELSE 0 END AS month_now, ",
     "CASE WHEN traffic_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN traffic_in + traffic_out ELSE 0 END AS traffic_now, traffic_limit, ",
     "CASE WHEN traffic_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN traffic_charged ELSE 0 END AS extra_now, ",
@@ -184,6 +191,9 @@ fn server(row: &PgRow) -> Server {
         hours_paid: row.get("hours_paid"),
         paid_until: row.get("expires"),
         tara_access: row.get("tara_access"),
+        own: row.get("own"),
+        ssh_port: u16::try_from(row.get::<i32, _>("ssh_port")).unwrap_or(22),
+        setup: row.get::<Option<String>, _>("waiting_key").map(|key| own::setup(&key)),
         suspended_at: row.get("suspended"),
         delete_after: row.get("delete_after"),
         error: row.get("error"),
@@ -297,6 +307,17 @@ impl Servers {
         Ok((server(&row), row.get("instance_name")))
     }
 
+    /// The same, for what only works on a server rented from Tara.
+    async fn rented(&self, account: Uuid, id: Uuid) -> Result<(Server, String)> {
+        let found = self.owned(account, id).await?;
+        if found.0.own {
+            return Err(bad(
+                "This is the person's own server, rented somewhere else. Its power, firewall, graphs and deletion are in that provider's panel; disconnect_server takes it off this list",
+            ));
+        }
+        Ok(found)
+    }
+
     pub async fn get(&self, account: Uuid, id: Uuid) -> Result<Server> {
         Ok(self.owned(account, id).await?.0)
     }
@@ -369,11 +390,12 @@ impl Servers {
             tx.commit().await?;
             return self.get(account, before).await;
         }
-        let have: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM core.server WHERE account_id = $1 AND status IN ('provisioning', 'active', 'suspended', 'deleting')")
-                .bind(account)
-                .fetch_one(&mut *tx)
-                .await?;
+        let have: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM core.server WHERE account_id = $1 AND NOT own AND status IN ('provisioning', 'active', 'suspended', 'deleting')",
+        )
+        .bind(account)
+        .fetch_one(&mut *tx)
+        .await?;
         if have >= CATALOG.max_per_account {
             return Err(bad(&format!("You can have up to {} servers. Delete one first.", CATALOG.max_per_account)));
         }
@@ -460,8 +482,8 @@ impl Servers {
 
     /// `action` is start, stop or reboot. A stopped server is still paid for, as the provider bills it.
     pub async fn power(&self, account: Uuid, id: Uuid, action: &str) -> Result<Server> {
+        let (server, instance) = self.rented(account, id).await?;
         let aws = self.aws()?;
-        let (server, instance) = self.owned(account, id).await?;
         if server.status != "active" {
             return Err(bad(match server.status.as_str() {
                 "suspended" => "This server was stopped because credit ran out. Add credit and it starts by itself within a few minutes.",
@@ -570,7 +592,7 @@ impl Servers {
 
     /// Deletes the server and its disk, and with it the charges. The hour that has started is not given back.
     pub async fn delete(&self, account: Uuid, id: Uuid) -> Result<()> {
-        let (server, instance) = self.owned(account, id).await?;
+        let (server, instance) = self.rented(account, id).await?;
         match server.status.as_str() {
             // The provider never made it, so there is nothing to ask it to delete.
             "failed" => self.mark_deleted(id).await,
@@ -610,8 +632,8 @@ impl Servers {
     }
 
     pub async fn firewall(&self, account: Uuid, id: Uuid) -> Result<Vec<Value>> {
+        let (_, instance) = self.rented(account, id).await?;
         let aws = self.aws()?;
-        let (_, instance) = self.owned(account, id).await?;
         let states = aws.port_states(&self.client, &instance).await.map_err(upstream)?;
         Ok(states
             .iter()
@@ -624,8 +646,8 @@ impl Servers {
 
     /// Replaces every rule.
     pub async fn set_firewall(&self, account: Uuid, id: Uuid, rules: &[PortRule]) -> Result<()> {
+        let (server, instance) = self.rented(account, id).await?;
         let aws = self.aws()?;
-        let (server, instance) = self.owned(account, id).await?;
         if server.status != "active" {
             return Err(bad("Firewall rules can be changed while the server is active"));
         }
@@ -639,7 +661,7 @@ impl Servers {
         let found = by_name(instances);
         let rows = sqlx::query(
             "SELECT id, instance_name, status, created_at < now() - interval '15 minutes' AS late FROM core.server
-             WHERE status IN ('provisioning', 'active', 'suspended') AND ($1::uuid IS NULL OR account_id = $1)",
+             WHERE NOT own AND status IN ('provisioning', 'active', 'suspended') AND ($1::uuid IS NULL OR account_id = $1)",
         )
         .bind(only)
         .fetch_all(&self.db)
@@ -688,7 +710,7 @@ impl Servers {
     async fn pay_due(&self, found: &HashMap<&str, &Value>) -> Result<()> {
         let rows = sqlx::query(
             "SELECT id, account_id, instance_name, status, price FROM core.server
-             WHERE (status = 'active' AND expires_at <= now()) OR status = 'suspended'",
+             WHERE NOT own AND ((status = 'active' AND expires_at <= now()) OR status = 'suspended')",
         )
         .fetch_all(&self.db)
         .await?;

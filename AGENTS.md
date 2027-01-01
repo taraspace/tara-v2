@@ -107,6 +107,7 @@ everywhere. A new area gets a new file and one line below.
 - `files.md`: `crates/files`, stored text files
 - `pdf.md`: `crates/pdf`, opening and reading PDFs
 - `tipitaka.md`: `crates/tipitaka`, the Pali canon, own database
+- `myanmar.md`: `crates/myanmar`, Yangon buses, proverbs, recipes, read live from a site whose data we may not copy
 - `ml.md`: `ml/` (Python)
 - `tarac.md`: `tarac/` (C training stack)
 - `tarafold.md`: `crates/tarafold`, dataset analysis
@@ -117,7 +118,7 @@ everywhere. A new area gets a new file and one line below.
 - `video.md`: `crates/video`, ffmpeg
 - `voice.md`: speaking in chat, speech-to-text providers
 - `deployments.md`: `crates/deployments`, one-click apps
-- `servers.md`: `crates/cloud`, Lightsail. **Real keys make billed machines: ask first**
+- `servers.md`: `crates/cloud`, Lightsail, and a person's own VPS over SSH. **Real keys make billed machines: ask first**
 - `people-messages.md`: `crates/people`, `crates/messages`, `crates/realtime`
 - `teams.md`: `crates/teams`, team sessions, credit and shared notes. **Read before any query on `core.chat` or `core.note`**
 - `calendar.md`: `crates/calendar`

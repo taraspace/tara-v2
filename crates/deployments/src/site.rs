@@ -39,7 +39,7 @@ fn script(site: &Site<'_>, hosts: &str, free: &str) -> String {
 umask 022
 S={slug}
 P={port}
-command -v docker >/dev/null || {{ echo "Docker is still being set up on this server. Try again in a minute"; exit 1; }}
+command -v docker >/dev/null || {{ echo "Docker is not on this server yet. A new one from Tara has it in a minute; on their own, install it with: curl -fsSL https://get.docker.com | sudo sh"; exit 1; }}
 {CADDY}
 mkdir -p /opt/tara/sites/$S
 cd /opt/tara/sites/$S

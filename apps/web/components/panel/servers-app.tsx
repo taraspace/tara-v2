@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Box, Check, CircleHelp, Cpu, Database, ExternalLink, Globe, HardDrive, LayoutGrid, LoaderCircle, MemoryStick, MessageSquare, PackageOpen, Play, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, X } from "lucide-react";
+import { Box, Check, CircleHelp, Cpu, Database, ExternalLink, Globe, HardDrive, LayoutGrid, LoaderCircle, MemoryStick, MessageSquare, PackageOpen, Play, Plug, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, X } from "lucide-react";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -15,6 +15,7 @@ import { confirmAction } from "@/components/confirm-host";
 import { AppBar } from "@/components/panel/app-bar";
 import { Plot } from "@/components/panel/markets-charts";
 import { AddCredit, NewServer } from "@/components/panel/servers-new";
+import { ConnectServer, Disconnect, NotYet } from "@/components/panel/servers-own";
 import { Bar, card, CopyText, Dot, quiet, Section, State } from "@/components/panel/servers-parts";
 import { useAct } from "@/components/panel/use-act";
 import { errorText } from "@/lib/api";
@@ -47,7 +48,7 @@ function Servers({ bar, onText }: { bar: HTMLElement | null; onText: Ask }) {
   const [listed, setListed] = useState<Listed | null>(null);
   const [plans, setPlans] = useState<Plans | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [making, setMaking] = useState(false);
+  const [making, setMaking] = useState<false | "rent" | "connect">(false);
   const [tab, setTab] = useState<Tab>("overview");
   const [problem, setProblem] = useState<string | null>(null);
   const [again, setAgain] = useState(0);
@@ -74,14 +75,14 @@ function Servers({ bar, onText }: { bar: HTMLElement | null; onText: Ask }) {
   const home = () => { setOpen(null); setMaking(false); };
   const go = (id: string, to: Tab = "overview") => { setMaking(false); setTab(to); setOpen(id); };
   const crumbs = server ? [{ label: "Servers", onSelect: home }, { label: server.name }]
-    : making ? [{ label: "Servers", onSelect: home }, { label: "New server" }] : [{ label: "Servers" }];
+    : making ? [{ label: "Servers", onSelect: home }, { label: making === "connect" ? "Connect a server" : "New server" }] : [{ label: "Servers" }];
   const menu = [
     { label: "Refresh", icon: RefreshCw, onSelect: refresh },
     { label: server ? `Ask Tara about ${server.name}` : "Ask Tara to set up a server", icon: MessageSquare, onSelect: () => onText(server ? `Look at my server "${server.name}" and tell me how it is doing.` : "Set up a server for me: ") },
   ];
 
   return <ScrollArea className="min-h-0 flex-1">
-    <AppBar slot={bar} crumbs={crumbs} menu={menu} views={server?.status === "active" ? { value: tab, options: TABS, onChange: setTab } : undefined} />
+    <AppBar slot={bar} crumbs={crumbs} menu={menu} views={server?.status === "active" && !server.setup ? { value: tab, options: TABS, onChange: setTab } : undefined} />
     <div className="@container mx-auto w-full max-w-5xl space-y-5 p-4">
       {problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null}
       {server && servers.length > 1 ? <nav aria-label="Your servers" className="flex flex-wrap gap-1">
@@ -89,16 +90,17 @@ function Servers({ bar, onText }: { bar: HTMLElement | null; onText: Ask }) {
       </nav> : null}
       {listed === null ? (problem ? null : <p className="text-sm text-muted-foreground">Loading…</p>)
         : server ? <One key={server.id} server={server} inside={inside[server.id]} sites={listed.sites.filter((site) => site.serverId === server.id)} tab={tab} onTab={setTab} looking={looking} onChange={refresh} onGone={() => { home(); refresh(); }} onText={onText} />
+          : making === "connect" ? <ConnectServer taken={servers.map((each) => each.name)} onMade={(made) => { setListed({ ...listed, servers: [made, ...servers.filter((each) => each.id !== made.id)] }); go(made.id); }} />
           : making && plans ? <NewServer plans={plans} creditUsd={listed.creditUsd} others={servers.reduce((sum, each) => sum + (each.status === "active" || each.status === "provisioning" ? each.priceUsd : 0), 0)} taken={servers.map((each) => each.name)} onMade={(made) => { setListed({ ...listed, servers: [made, ...servers] }); go(made.id); }} />
-            : servers.length ? <Dashboard listed={listed} inside={inside} plans={plans} onOpen={go} onNew={() => setMaking(true)} onText={onText} />
-              : <Welcome plans={plans} onNew={() => setMaking(true)} onText={onText} />}
+            : servers.length ? <Dashboard listed={listed} inside={inside} plans={plans} onOpen={go} onNew={() => setMaking("rent")} onConnect={() => setMaking("connect")} onText={onText} />
+              : <Welcome plans={plans} onNew={() => setMaking("rent")} onConnect={() => setMaking("connect")} onText={onText} />}
     </div>
   </ScrollArea>;
 }
 
 /** What is known of one server from inside it: the last look, and the processor since this screen opened. */
 type Inside = { live: Live | null; seen: Points; problem: string | null };
-const canLook = (server: Server) => server.status === "active" && server.taraAccess && server.power !== "stopped";
+const canLook = (server: Server) => server.status === "active" && server.taraAccess && !server.setup && server.power !== "stopped";
 
 /** Looks into each of these servers again and again while they are on screen. */
 function useInside(servers: Server[], every: number): Record<string, Inside> {
@@ -128,7 +130,7 @@ function useInside(servers: Server[], every: number): Record<string, Inside> {
 const part = (of?: { usedMb: number; totalMb: number }) => (of?.totalMb ? (of.usedMb / of.totalMb) * 100 : undefined);
 
 /** The first time here: what a server is, and three things to do with one. */
-function Welcome({ plans, onNew, onText }: { plans: Plans | null; onNew: () => void; onText: Ask }) {
+function Welcome({ plans, onNew, onConnect, onText }: { plans: Plans | null; onNew: () => void; onConnect: () => void; onText: Ask }) {
   const cheapest = plans?.plans[0];
   const off = plans?.available === false;
   return <div className="space-y-8 py-6">
@@ -136,7 +138,11 @@ function Welcome({ plans, onNew, onText }: { plans: Plans | null; onNew: () => v
       <ServerIcon aria-hidden="true" className="mx-auto size-8 text-accent" />
       <h3 className="text-2xl font-medium text-balance">Your own computer on the internet</h3>
       <p className="text-sm text-pretty text-muted-foreground">A server stays on day and night, so your website or app is always there for anyone to open. You do not need to know how one works: tell Tara what you want on it and she does the rest.</p>
-      {off ? <p className="text-sm">New servers are not available right now.</p> : <Button variant="accent" disabled={!plans} onClick={onNew}><Plus aria-hidden="true" />Get a server</Button>}
+      {off ? <p className="text-sm">New servers are not available right now.</p> : null}
+      <div className="flex flex-wrap justify-center gap-2">
+        {off ? null : <Button variant="accent" disabled={!plans} onClick={onNew}><Plus aria-hidden="true" />Get a server</Button>}
+        <Button variant="secondary" onClick={onConnect}><Plug aria-hidden="true" />Connect one I have</Button>
+      </div>
       {cheapest && !off ? <p className={quiet}>From ${cheapest.hourlyUsd.toFixed(3)} an hour, never more than {money(cheapest.priceUsd)} a month. Ready in about a minute.</p> : null}
     </section>
     <Ideas onText={onText} />
@@ -158,25 +164,27 @@ function Ideas({ server, onText }: { server?: Server; onText: Ask }) {
 }
 
 /** Every server at a glance: is all well, what it costs, and each one live. */
-function Dashboard({ listed, inside, plans, onOpen, onNew, onText }: { listed: Listed; inside: Record<string, Inside>; plans: Plans | null; onOpen: (id: string, tab?: Tab) => void; onNew: () => void; onText: Ask }) {
+function Dashboard({ listed, inside, plans, onOpen, onNew, onConnect, onText }: { listed: Listed; inside: Record<string, Inside>; plans: Plans | null; onOpen: (id: string, tab?: Tab) => void; onNew: () => void; onConnect: () => void; onText: Ask }) {
   const { servers, sites, creditHours, creditUsd } = listed;
   const well = servers.map((server) => health(server, inside[server.id]?.live));
   const wrong = well.filter((each) => each.tone === "bad").length;
   const waiting = well.some((each) => each.tone === "wait");
   const sum = (of: (server: Server) => number) => servers.reduce((total, server) => total + of(server), 0);
-  const full = !!plans && servers.filter((server) => server.status !== "failed").length >= plans.maxServers;
+  const rented = servers.filter((server) => !server.own);
+  const full = !!plans && rented.filter((server) => server.status !== "failed").length >= plans.maxServers;
   return <>
     <header className="flex flex-wrap items-center gap-3">
       <h3 className="min-w-0 flex-1 basis-60 text-xl font-medium text-balance">{wrong ? `${wrong === 1 ? "One server needs" : `${wrong} servers need`} your attention` : creditHours !== null && creditHours < LOW ? "Your credit is running low" : waiting ? "Getting things ready" : servers.length === 1 ? "Your server is doing well" : "All your servers are doing well"}</h3>
+      <Button variant="secondary" size="sm" onClick={onConnect}><Plug aria-hidden="true" />Connect one I have</Button>
       <Button variant="accent" size="sm" disabled={!plans || plans.available === false || full} title={full ? `You can have up to ${plans?.maxServers}` : undefined} onClick={onNew}><Plus aria-hidden="true" />New server</Button>
     </header>
     <LowCredit hours={creditHours} />
-    <dl className={cn(card, "grid grid-cols-2 gap-px overflow-hidden bg-border @2xl:grid-cols-4 [&>div]:bg-card [&>div]:p-4 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:text-xl [&_dd]:font-medium [&_dd]:tabular-nums [&_p]:text-xs [&_p]:text-muted-foreground")}>
-      <div><dt>Spent this month</dt><dd>{money(sum((server) => server.monthUsd))}</dd><p>{servers.length === 1 ? "1 server" : `${servers.length} servers`}</p></div>
-      <div><dt>By the end of the month</dt><dd>{money(sum((server) => byMonthEnd(server)))}</dd><p>if you keep {servers.length === 1 ? "it" : "them"}</p></div>
+    {rented.length ? <dl className={cn(card, "grid grid-cols-2 gap-px overflow-hidden bg-border @2xl:grid-cols-4 [&>div]:bg-card [&>div]:p-4 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:text-xl [&_dd]:font-medium [&_dd]:tabular-nums [&_p]:text-xs [&_p]:text-muted-foreground")}>
+      <div><dt>Spent this month</dt><dd>{money(sum((server) => server.monthUsd))}</dd><p>{rented.length === 1 ? "1 server" : `${rented.length} servers`}</p></div>
+      <div><dt>By the end of the month</dt><dd>{money(sum((server) => byMonthEnd(server)))}</dd><p>if you keep {rented.length === 1 ? "it" : "them"}</p></div>
       <div><dt>Your credit</dt><dd>{money(creditUsd)}</dd><p>{creditHours === null ? "nothing uses it" : lasts(creditHours)}</p></div>
       <div><dt>Data used</dt><dd>{data(sum((server) => server.trafficGb))}</dd><p>of {data(sum((server) => server.trafficLimitGb))} included</p></div>
-    </dl>
+    </dl> : null}
     <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
       {servers.map((server, at) => <Tile key={server.id} server={server} live={inside[server.id]?.live ?? null} well={well[at]} sites={sites.filter((site) => site.serverId === server.id)} onOpen={onOpen} />)}
     </ul>
@@ -184,7 +192,7 @@ function Dashboard({ listed, inside, plans, onOpen, onNew, onText }: { listed: L
       <h4 className="text-sm font-medium">Ask Tara</h4>
       <div className="flex flex-wrap gap-2">{[
         "Check all my servers and tell me if anything needs fixing.",
-        servers.length > 1 ? "Which of my servers costs the most for what it does, and can I save money?" : "Can I save money on my server?",
+        rented.length > 1 ? "Which of my servers costs the most for what it does, and can I save money?" : rented.length ? "Can I save money on my server?" : "Show me what is on my server and what it still has room for.",
         "Put one of my websites on my server.",
       ].map((text) => <Button key={text} type="button" size="sm" variant="secondary" className="h-auto min-h-9 text-left whitespace-normal" onClick={() => onText(text)}>{text}</Button>)}</div>
     </section>
@@ -212,7 +220,7 @@ function Tile({ server, live, well, sites, onOpen }: { server: Server; live: Liv
     <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {sites.map((site) => <SiteLink key={site.projectId} site={site} className="relative z-10" />)}
       {!sites.length && live ? <span>{running ? `${running} running` : "Nothing on it yet"}</span> : null}
-      <span className="ml-auto tabular-nums">{money(server.monthUsd)} this month</span>
+      <span className="ml-auto tabular-nums">{server.own ? "Your own" : `${money(server.monthUsd)} this month`}</span>
     </div>
   </li>;
 }
@@ -228,11 +236,12 @@ function One({ server, inside, sites, tab, onTab, looking, onChange, onGone, onT
   const live = inside?.live ?? null;
   // Docker is set up in the first minutes. One without it later is as its owner wants it.
   const [isNew] = useState(() => Date.now() - Date.parse(server.createdAt) < 600_000);
-  const ssh = `ssh ${server.sshUser}@${server.publicIp ?? ""}`;
+  const ssh = `ssh ${server.sshPort === 22 ? "" : `-p ${server.sshPort} `}${server.sshUser}@${server.publicIp ?? ""}`;
   const well = health(server, live);
   const alert = problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null;
 
-  if (server.status === "provisioning" || (server.status === "active" && canLook(server) && !live?.docker && isNew)) return <>{alert}<GettingReady server={server} live={live} /></>;
+  if (server.status === "provisioning" || (server.status === "active" && !server.own && canLook(server) && !live?.docker && isNew)) return <>{alert}<GettingReady server={server} live={live} /></>;
+  if (server.setup) return <>{alert}<NotYet server={server} onDone={onChange} /><Disconnect server={server} busy={busy} act={act} onGone={onGone} /></>;
   if (server.status !== "active") return <section className={cn(card, "space-y-3 p-4")}>
     <State server={server} />
     <p className="text-sm">{server.status === "suspended" ? <>Credit ran out, so it was stopped. Nothing on it is lost: <AddCredit /> and it starts again by itself within a few minutes.</> : server.error ?? "It is going away."}</p>
@@ -265,12 +274,16 @@ function One({ server, inside, sites, tab, onTab, looking, onChange, onGone, onT
         </section>
         <Meters live={live} problem={inside?.problem ?? null} />
       </> : null}
-      <Cost server={server} />
-      <Graphs server={server} seen={inside?.seen ?? []} looking={looking} />
+      {server.own ? null : <Cost server={server} />}
+      <Graphs server={server} seen={inside?.seen ?? []} looking={looking && !server.own} />
     </> : null}
     {tab === "containers" ? (server.taraAccess ? <Containers server={server} live={live} problem={inside?.problem ?? null} onText={onText} /> : <LetIn server={server} busy={busy} act={act} />) : null}
     {tab === "console" ? (server.taraAccess ? <Console server={server} /> : <LetIn server={server} busy={busy} act={act} />) : null}
-    {tab === "settings" ? <>
+    {tab === "settings" && server.own ? <>
+      <Section title="Sign in from your computer"><p className="flex items-center gap-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-sm">{ssh}<CopyText text={ssh} label="Copy the command" /></p></Section>
+      <Section title="Disconnect"><p className="text-sm text-muted-foreground">Tara&apos;s key comes off the server and it leaves this list. Everything on it stays as it is. Turning it off, its firewall and its bill are with the company you rent it from.</p><Disconnect server={server} busy={busy} act={act} onGone={onGone} /></Section>
+    </> : null}
+    {tab === "settings" && !server.own ? <>
       <Section title="On and off">
         <div className="flex flex-wrap gap-2">
           {server.power === "stopped" ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act(() => client.power(server.id, "start"))}><Play aria-hidden="true" />Switch on</Button> : <>
@@ -414,6 +427,7 @@ function Containers({ server, live, problem, onText }: { server: Server; live: L
     return () => { stale = true; };
   }, [server.id, open, again]);
   if (!live) return <p className="text-sm text-muted-foreground">{problem ?? "Looking…"}</p>;
+  if (!live.docker && server.own) return <section className="flex flex-col items-center gap-3 py-10 text-center"><p className="text-sm text-muted-foreground">This shows programs that run in Docker, which is not on this server. Tara can work there without it.</p><Button size="sm" variant="secondary" onClick={() => onText(`What runs on my server "${server.name}"? If Docker would help, install it.`)}><MessageSquare aria-hidden="true" />Ask Tara what runs on it</Button></section>;
   if (!live.docker) return <p className="text-sm text-muted-foreground">Docker is still being set up. This takes about a minute on a new server.</p>;
   if (!live.containers.length) return <section className="flex flex-col items-center gap-3 py-10 text-center">
     <Box aria-hidden="true" className="size-7 text-muted-foreground" /><p className="text-sm text-muted-foreground">Nothing runs here yet.</p>

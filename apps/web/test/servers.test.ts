@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { byMonthEnd, costFor, data, health, howLong, lasts, money, portRule, size, stateOf } from "@/lib/servers/client";
+import { byMonthEnd, costFor, data, health, howLong, lasts, money, portRule, signIn, size, stateOf } from "@/lib/servers/client";
 
 test("a server's state is said in plain words", () => {
   expect(stateOf({ status: "provisioning", power: null })).toEqual({ label: "Starting up", tone: "wait", busy: true });
@@ -39,4 +39,18 @@ test("how a server is doing is said in words, the worst thing first", () => {
   expect(health({ ...server, taraAccess: false }).tone).toBe("good");
   expect(health({ ...server, power: "stopped" }).tone).toBe("off");
   expect(health({ ...server, status: "suspended" }).tone).toBe("bad");
+});
+
+test("a server of their own is read from how people write it down", () => {
+  expect(signIn("root@203.0.113.5")).toEqual({ address: "203.0.113.5", user: "root", port: 22 });
+  expect(signIn(" ssh -p 2222 me@vps.example.com ")).toEqual({ address: "vps.example.com", user: "me", port: 2222 });
+  expect(signIn("me@vps.example.com:2200")?.port).toBe(2200);
+  expect(signIn("203.0.113.5")?.user).toBe("root");
+  for (const bad of ["", "root@", "ssh -i key root@1.1.1.1", "a b", "root@1.1.1.1:99999", "root@1.1.1.1;id"]) expect(signIn(bad)).toBeNull();
+});
+
+test("their own server is never said to cost or to be over its data", () => {
+  const own = { status: "active" as const, power: null, taraAccess: true, trafficGb: 0, trafficLimitGb: 0, own: true };
+  expect(health({ ...own, setup: "mkdir" }).title).toBe("Not connected yet");
+  expect(health({ ...own, setup: null }, { docker: false, containers: [] }).title).toBe("Running well");
 });

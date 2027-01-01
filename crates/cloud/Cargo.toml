@@ -16,6 +16,7 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 tara-db.workspace = true
+tara-mcp.workspace = true
 tara-secrets.workspace = true
 tara-wallet.workspace = true
 tokio.workspace = true
@@ -23,4 +24,5 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tara-auth.workspace = true
 axum.workspace = true

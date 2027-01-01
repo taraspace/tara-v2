@@ -36,7 +36,24 @@ fn spec(name: &'static str, action: &'static str, description: &'static str, inp
     }
 }
 
+/// What works on a server of the person's own, so it is there with Servers for rent switched off too.
+const OWN: &[&str] = &[
+    "list_servers",
+    "connect_server",
+    "disconnect_server",
+    "run_on_server",
+    "look_at_server",
+    "read_server_logs",
+];
+
 impl Servers {
+    /// What Tara is offered now.
+    pub fn offered(&self) -> Vec<Spec> {
+        let mut specs = self.specs();
+        specs.retain(|spec| self.available() || (self.can_connect() && OWN.contains(&spec.name)));
+        specs
+    }
+
     pub fn specs(&self) -> Vec<Spec> {
         let id = json!({"type": "string", "format": "uuid", "description": "From list_servers."});
         let price = json!({"type": "number", "description": "The most it costs in a calendar month, in US dollars, from list_server_plans. The person sees it when asked."});
@@ -50,7 +67,7 @@ impl Servers {
             spec(
                 "list_servers",
                 "list",
-                "List the person's servers: status, address, what each has cost this month, data used of what is included, and whether you may sign in (taraAccess); the projects on them (sites); and their credit (creditUsd) with how many hours it keeps the servers on (creditHours). The person signs in with ssh <sshUser>@<publicIp>.",
+                "List the person's servers: status, address, what each has cost this month, data used of what is included, and whether you may sign in (taraAccess); the projects on them (sites); and their credit (creditUsd) with how many hours it keeps the servers on (creditHours). One with own true is the person's, rented somewhere else: it costs nothing here; while it has `setup`, you are not in yet and the person has to run that there. The person signs in with ssh <sshUser>@<publicIp>.",
                 object(json!({}), &[]),
             ),
             Spec {
@@ -70,6 +87,32 @@ impl Servers {
                         }),
                         &["name", "plan", "image", "taraAccess", "priceUsd"],
                     ),
+                )
+            },
+            Spec {
+                ask_first: true,
+                ..spec(
+                    "connect_server",
+                    "connect",
+                    "Connect a Linux server the person already has, from any company (a VPS, a cloud machine, anything on the internet with SSH), so you can work on it. Free. Needs its address and who they sign in as (root and ubuntu are usual; ask if they did not say). You get a key of your own; the answer's `setup` is one command that the person runs on their server, once: give it to them exactly, in a code block, and ask them to say when it is done. Then check with look_at_server. Never ask for a password or a private key, and if they paste one, do not use it: tell them to change it.",
+                    object(
+                        json!({
+                            "name": {"type": "string", "maxLength": 40, "description": "What to call it here."},
+                            "address": {"type": "string", "description": "Its public IP address or host name, with no user and no port."},
+                            "user": {"type": "string", "description": "Who to sign in as."},
+                            "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "The SSH port; 22 if left out."},
+                        }),
+                        &["name", "address", "user"],
+                    ),
+                )
+            },
+            Spec {
+                ask_first: true,
+                ..spec(
+                    "disconnect_server",
+                    "disconnect",
+                    "Take a server of the person's own (own true) off their list, and your key off it. Nothing else on it changes.",
+                    object(json!({"serverId": id}), &["serverId"]),
                 )
             },
             Spec {
@@ -109,7 +152,7 @@ impl Servers {
                 ..spec(
                     "run_on_server",
                     "run",
-                    "Run a shell command on one of the person's running servers over SSH, as its SSH user (sudo works), to set it up, deploy, read logs or check on it. Docker is installed. One command line or a script; non-interactive, so pass -y and similar. Gives the exit code and the end of stdout and stderr. Open a port with set_server_firewall before serving on it.",
+                    "Run a shell command on one of the person's running servers over SSH, as its SSH user (sudo works), to set it up, deploy, read logs or check on it. Docker is on the ones rented here; on a server of their own look first at what it has and runs, and leave that alone. For work that takes longer than the time limit, start it with nohup in the background, its output in a file, and look at the file later. One command line or a script; non-interactive, so pass -y and similar. Gives the exit code and the end of stdout and stderr. Open a port with set_server_firewall before serving on it.",
                     object(
                         json!({
                             "serverId": id,
@@ -236,6 +279,17 @@ impl Servers {
                 };
                 json!(self.create(account, new, once).await?)
             }
+            "connect_server" => {
+                let input: Connect = parse(arguments)?;
+                json!(
+                    self.connect(account, &input.name, &input.address, &input.user, input.port.unwrap_or(22), once)
+                        .await?
+                )
+            }
+            "disconnect_server" => {
+                let input: One = parse(arguments)?;
+                self.disconnect(account, input.server_id).await?
+            }
             "power_server" => {
                 let input: Power = parse(arguments)?;
                 json!(self.power(account, input.server_id, &input.action).await?)
@@ -353,6 +407,15 @@ struct Logs {
 struct Metrics {
     server_id: Uuid,
     hours: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Connect {
+    name: String,
+    address: String,
+    user: String,
+    port: Option<u16>,
 }
 
 #[derive(Deserialize)]

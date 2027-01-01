@@ -28,12 +28,25 @@ first sign-in is kept and a different one is refused. Running commands, Deployme
 `read_server_logs` all need it. Letting her in to a server made without it goes through Lightsail's short-lived
 certificate once, which needs `lightsail:GetInstanceAccessDetails`; without that the person adds the line by hand.
 
+**A server of their own** (`own.rs`, `0103_own_server.sql`, rows with `own`): one they already have at any company, reached over SSH.
+`connect_server` takes the address, the user and the port, makes Tara's key in their vault, and answers with `setup`, one command
+the person runs there once; no password or private key of theirs comes here. `setup` goes away when Tara first gets in. It is free,
+works with Servers for rent switched off (only the vault, `SECRETS_KEY`, is needed), and is left out of every charge, sync and
+deletion; power, firewall, graphs and delete are refused, as they belong to the other company. `disconnect_server` takes only
+Tara's key off it. Only public addresses, looked up once and kept; up to 10 at once and 20 made in a day, as Tara knocks at them.
+One made again from nothing has a new host key and is refused: disconnect it and connect it again. Putting a website there needs Docker
+and free ports 80 and 443, and its firewall is the person's to open; another web server found on those ports is left alone.
+
+**Files** (`copy_to_server`, `copy_from_server`, in `services/core/src/chat_tools.rs`, by chat only): between a server and Spaces, or from an
+attachment, whole, up to 20 MB, and each asks first. For people who would rather keep their things on their server; such files have no
+copy here and no backup.
+
 **How it is doing** (`watch.rs`): a fixed command reads processor, memory, disk and containers; `metrics` are the
 provider's graphs and need `lightsail:GetInstanceMetricData`. Without it the screen draws what it saw since it opened.
 
 **Screen:** `servers-app.tsx` (Welcome for someone with none, the dashboard of all servers live, one server's page with a switch
 between servers), `servers-new.tsx` (New server: what it is for, what it costs for a day, a week or a month, who may go in),
-`servers-parts.tsx`, `lib/servers/client.ts`. `health()` says how one is doing in words, the worst thing first, and `byMonthEnd()`
+`servers-own.tsx` (connecting one they have), `servers-parts.tsx`, `lib/servers/client.ts`. `health()` says how one is doing in words, the worst thing first, and `byMonthEnd()`
 what it will have cost; both are tested. `list` also gives the projects on the servers, the credit and how many hours it lasts;
 under 72 hours the screen warns. Words for people who never had a server: no "container", "instance" or "SSH" without saying what it is.
 

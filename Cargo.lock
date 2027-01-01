@@ -4175,7 +4175,9 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tara-auth",
  "tara-db",
+ "tara-mcp",
  "tara-secrets",
  "tara-wallet",
  "tokio",
@@ -4271,6 +4273,7 @@ dependencies = [
  "tara-markets",
  "tara-mcp",
  "tara-messages",
+ "tara-myanmar",
  "tara-nexteditor",
  "tara-notes",
  "tara-orbit",
@@ -4579,6 +4582,18 @@ dependencies = [
  "tara-realtime",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "tara-myanmar"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tara-db",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

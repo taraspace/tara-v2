@@ -7,6 +7,8 @@ export type Server = {
   power: string | null; publicIp: string | null; priceUsd: number; hourlyUsd: number; monthUsd: number;
   /** Data in and out this month, what is included, and what the data over it has cost. */
   trafficGb: number; trafficLimitGb: number; extraUsd: number;
+  /** Theirs, rented somewhere else: free here. `setup` is the command that lets Tara in, until she has been in. */
+  own: boolean; sshPort: number; setup: string | null;
   paidUntil: string; taraAccess: boolean; suspendedAt: string | null; deleteAfter: string | null; error: string | null; createdAt: string;
 };
 export type Plan = { id: string; vcpu: number; ramGb: number; diskGb: number; transferGb: number; priceUsd: number; hourlyUsd: number };
@@ -33,6 +35,8 @@ export const serversClient = {
   plans: () => run<Plans>("plans"),
   /** `key` names the purchase: pressing again after a lost answer buys nothing twice. */
   create: (input: { name: string; plan: string; image: string; sshKey?: string; taraAccess: boolean; priceUsd: number }, key: string) => run<Server>("create", input, key),
+  connect: (input: { name: string; address: string; user: string; port: number }) => run<Server>("connect", input),
+  disconnect: (serverId: string) => run<{ keyRemoved: boolean; note: string | null }>("disconnect", { serverId }),
   keys: () => run<{ keys: SshKey[] }>("ssh-keys").then((answer) => answer.keys),
   saveKey: (name: string, publicKey: string) => run<SshKey>("save-ssh-key", { name, publicKey }),
   forgetKey: (keyId: string) => run("forget-ssh-key", { keyId }),
@@ -48,11 +52,12 @@ export const serversClient = {
 };
 
 /** What to call the state a server is in, and how it is coloured. */
-export function stateOf(server: Pick<Server, "status" | "power">): { label: string; tone: "good" | "wait" | "off" | "bad"; busy: boolean } {
+export function stateOf(server: Pick<Server, "status" | "power"> & Partial<Pick<Server, "setup">>): { label: string; tone: "good" | "wait" | "off" | "bad"; busy: boolean } {
   if (server.status === "provisioning") return { label: "Starting up", tone: "wait", busy: true };
   if (server.status === "deleting") return { label: "Deleting", tone: "wait", busy: true };
   if (server.status === "suspended") return { label: "Stopped: out of credit", tone: "bad", busy: false };
   if (server.status === "failed") return { label: "Could not be made", tone: "bad", busy: false };
+  if (server.setup) return { label: "Not connected yet", tone: "wait", busy: false };
   if (server.power === "stopped") return { label: "Stopped", tone: "off", busy: false };
   if (server.power === "running" || !server.power) return { label: "Running", tone: "good", busy: false };
   return { label: { stopping: "Stopping", starting: "Starting", rebooting: "Restarting", pending: "Starting" }[server.power] ?? server.power, tone: "wait", busy: true };
@@ -65,6 +70,21 @@ export function size(mb: number): string {
 export function howLong(seconds: number): string {
   const days = Math.floor(seconds / 86_400), hours = Math.floor((seconds % 86_400) / 3600), minutes = Math.floor((seconds % 3600) / 60);
   return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes}m` : `${Math.max(1, minutes)}m`;
+}
+
+/** How people write a server down: `root@203.0.113.5`, `ssh -p 2222 me@vps.example.com`, or only an address. */
+export function signIn(text: string): { address: string; user: string; port: number } | null {
+  const words = text.trim().replace(/^ssh\s+/, "").split(/\s+/);
+  let port = 22, where = "";
+  for (let at = 0; at < words.length; at += 1) {
+    if (words[at] === "-p") port = Number(words[at += 1]);
+    else if (words[at].startsWith("-") || where) return null;
+    else where = words[at];
+  }
+  const match = /^(?:([\w.-]+)@)?(\[[\da-fA-F:]+\]|[\w.-]+)(?::(\d{1,5}))?$/.exec(where);
+  if (!match) return null;
+  if (match[3]) port = Number(match[3]);
+  return Number.isInteger(port) && port >= 1 && port <= 65_535 ? { address: match[2], user: match[1] ?? "root", port } : null;
 }
 
 /** One port or a range, `tcp`. Null when it is not a port. */
@@ -104,9 +124,10 @@ export function lasts(hours: number): string {
 }
 
 /** How a server is doing, in words anyone understands. `fix`: something Tara can look into. */
-export function health(server: Pick<Server, "status" | "power" | "taraAccess" | "trafficGb" | "trafficLimitGb">, live?: Live | null): { tone: "good" | "wait" | "off" | "bad"; title: string; says: string; fix?: boolean } {
+export function health(server: Pick<Server, "status" | "power" | "taraAccess" | "trafficGb" | "trafficLimitGb"> & Partial<Pick<Server, "own" | "setup">>, live?: Live | null): { tone: "good" | "wait" | "off" | "bad"; title: string; says: string; fix?: boolean } {
   const { label, tone } = stateOf(server);
   if (server.status === "suspended") return { tone, title: label, says: "Add credit and it starts again by itself." };
+  if (server.setup) return { tone, title: label, says: "Run one command on it, and Tara can work there." };
   if (tone !== "good") return { tone, title: label, says: tone === "off" ? "It is off, so nothing on it can be opened. It still costs the same." : tone === "wait" ? "This takes a minute or so." : "Delete it and make a new one. Your credit was returned." };
   const bad = (says: string) => ({ tone: "bad" as const, title: "Needs attention", says, fix: true });
   const down = live?.containers.filter((each) => each.state !== "running" || each.status.includes("unhealthy")) ?? [];
@@ -114,7 +135,7 @@ export function health(server: Pick<Server, "status" | "power" | "taraAccess" | 
   if (full(live?.disk)) return bad("The disk is almost full, and programs fail when it is.");
   if (full(live?.memory)) return bad("The memory is almost full, so programs may stop.");
   if (down.length) return bad(down.length === 1 ? `${down[0].name} is not running.` : `${down.length} programs are not running.`);
-  if (server.trafficGb >= server.trafficLimitGb) return { tone: "bad", title: "Over its data", says: "The data included this month is used up. What it sends now costs extra." };
+  if (!server.own && server.trafficGb >= server.trafficLimitGb) return { tone: "bad", title: "Over its data", says: "The data included this month is used up. What it sends now costs extra." };
   if (!server.taraAccess) return { tone, title: "Running", says: "It is on. Tara is not let in, so what happens inside is not shown." };
   return live ? { tone, title: "Running well", says: "Everything is fine." } : { tone, title: "Running", says: "Looking inside…" };
 }

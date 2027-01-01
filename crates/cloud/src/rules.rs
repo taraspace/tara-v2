@@ -109,6 +109,18 @@ pub fn port_infos(rules: &[PortRule]) -> Result<Vec<Value>, String> {
         .collect()
 }
 
+/// A path in the person's own words, safe inside a shell command. `~/` and no slash at all mean the home folder, where a
+/// command starts.
+pub fn quoted_path(path: &str) -> Result<String, &'static str> {
+    let path = path.trim();
+    let path = path.strip_prefix("~/").unwrap_or(path);
+    if path.is_empty() || path == "~" || path.len() > 1000 || path.ends_with('/') || path.chars().any(char::is_control) {
+        return Err("Give the file's path, such as ~/my-files/photo.jpg");
+    }
+    let from = if path.starts_with('/') { "" } else { "./" };
+    Ok(format!("'{from}{}'", path.replace('\'', r"'\''")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +158,17 @@ mod tests {
         assert_eq!((month_cost(9_100, 0), month_cost(9_100, 1), month_cost(9_100, 24)), (0, 13, 294));
         assert_eq!((month_cost(9_100, 744), month_cost(9_100, 900)), (9_100, 9_100));
         assert!((1..=744).all(|hour| month_cost(57_200, hour) >= month_cost(57_200, hour - 1)));
+    }
+
+    #[test]
+    fn a_path_cannot_leave_its_quotes() {
+        assert_eq!(quoted_path("~/my-files/a b.jpg").unwrap(), "'./my-files/a b.jpg'");
+        assert_eq!(quoted_path("/srv/x").unwrap(), "'/srv/x'");
+        assert_eq!(quoted_path("-rf").unwrap(), "'./-rf'");
+        assert_eq!(quoted_path("x'; rm -rf / #").unwrap(), r"'./x'\''; rm -rf / #'");
+        for bad in ["", " ", "~", "~/", "/srv/", "a\nb"] {
+            assert!(quoted_path(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

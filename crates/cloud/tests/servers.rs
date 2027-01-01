@@ -439,3 +439,101 @@ async fn data_over_the_plan_is_paid_for_and_unpaid_stops_the_server() {
     let now = servers.get(user, second.id).await.unwrap();
     assert_eq!((now.traffic_limit_gb, now.extra_usd), (0.0, 2.4));
 }
+
+/// With a vault, so Tara can have a key of her own.
+async fn with_vault(db: &PgPool, servers: Servers) -> Servers {
+    let auth = tara_auth::Auth::new(db.clone(), reqwest::Client::new(), tara_auth::Jwt::remote("http://127.0.0.1:1/jwks".into()));
+    let var = |name: &str| (name == "SECRETS_KEY").then(|| "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".to_owned());
+    servers.with_secrets(tara_secrets::Secrets::new(db.clone(), auth, var))
+}
+
+#[tokio::test]
+async fn a_server_of_their_own_is_free_and_never_touched_at_the_provider() {
+    let Some((db, servers, aws)) = setup().await else { return };
+    let servers = with_vault(&db, servers).await;
+    let user = account(&db, 0).await;
+    let made = servers.connect(user, "Hetzner", "1.1.1.1", "root", 2222, "a").await.unwrap();
+    assert!(made.own && made.tara_access && made.price_usd == 0.0);
+    assert_eq!((made.ssh_port, made.public_ip.as_deref()), (2222, Some("1.1.1.1")));
+    let setup = made.setup.unwrap();
+    assert!(
+        setup.contains("ssh-ed25519 ") && setup.contains(" tara-access'") && !setup.contains("PRIVATE"),
+        "{setup}"
+    );
+    // The same address again is the same server, with the same key.
+    let again = servers.connect(user, "Other", "1.1.1.1", "root", 2222, "b").await.unwrap();
+    assert_eq!((again.id, again.setup.as_deref()), (made.id, Some(setup.as_str())));
+
+    // Nothing here is paid, looked for, stopped or deleted at the provider, however late it gets.
+    pass(&db, made.id, "expires_at = now() - interval '9 days'").await;
+    servers.maintain().await.unwrap();
+    let after = servers.get(user, made.id).await.unwrap();
+    assert_eq!(
+        (after.status.as_str(), after.month_usd, servers.credit_hours(user).await.unwrap()),
+        ("active", 0.0, None)
+    );
+    for refused in [
+        servers.delete(user, made.id).await.unwrap_err(),
+        servers.power(user, made.id, "stop").await.unwrap_err(),
+        servers.firewall(user, made.id).await.unwrap_err(),
+        servers.set_firewall(user, made.id, &[]).await.unwrap_err(),
+        servers.metrics(user, made.id, 24).await.unwrap_err(),
+    ] {
+        assert!(
+            refused.0 == StatusCode::BAD_REQUEST && refused.1.contains("person's own server"),
+            "{}",
+            refused.1
+        );
+    }
+    assert!(aws.lock().unwrap().calls.iter().all(|call| call == "GetInstances"));
+
+    // Another account can neither see it, nor use it, nor take it away.
+    let other = account(&db, 0).await;
+    for refused in [
+        servers.exec(other, made.id, "true", 5).await.map(|_| ()).unwrap_err(),
+        servers.disconnect(other, made.id).await.map(|_| ()).unwrap_err(),
+        servers.put_file(other, made.id, "x", "x".into()).await.map(|_| ()).unwrap_err(),
+        servers.read_file(other, made.id, "x", 10).await.map(|_| ()).unwrap_err(),
+    ] {
+        assert_eq!(refused.0, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(servers.disconnect(user, made.id).await.unwrap()["keyRemoved"], false);
+    assert!(servers.list(user).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn only_a_public_address_can_be_connected() {
+    let Some((db, servers, _)) = setup().await else { return };
+    let user = account(&db, 0).await;
+    assert_eq!(
+        servers.connect(user, "x", "1.1.1.1", "root", 22, "a").await.unwrap_err().0,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "no vault, no key"
+    );
+    let servers = with_vault(&db, servers).await;
+    for address in [
+        "127.0.0.1",
+        "10.0.0.4",
+        "169.254.169.254",
+        "[::1]",
+        "localhost",
+        "::ffff:10.0.0.4",
+        "a b",
+        "1.1.1.1;id",
+        "",
+    ] {
+        assert_eq!(
+            servers.connect(user, "x", address, "root", 22, address).await.unwrap_err().0,
+            StatusCode::BAD_REQUEST,
+            "{address}"
+        );
+    }
+    for user_name in ["", "-oProxyCommand=x", "a b", "$(id)"] {
+        assert_eq!(
+            servers.connect(user, "x", "1.1.1.1", user_name, 22, "u").await.unwrap_err().0,
+            StatusCode::BAD_REQUEST,
+            "{user_name}"
+        );
+    }
+    assert!(servers.list(user).await.unwrap().is_empty());
+}

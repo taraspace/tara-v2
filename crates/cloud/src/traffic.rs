@@ -24,7 +24,7 @@ impl Servers {
     pub(crate) async fn settle_traffic(&self) -> Result<()> {
         let rows = sqlx::query(
             "SELECT id, instance_name FROM core.server
-             WHERE status IN ('active', 'suspended') AND (traffic_at IS NULL OR traffic_at < now() - interval '1 hour'
+             WHERE NOT own AND status IN ('active', 'suspended') AND (traffic_at IS NULL OR traffic_at < now() - interval '1 hour'
                 OR (traffic_at < now() - interval '4 minutes' AND traffic_in + traffic_out >= coalesce(traffic_limit, 0) / 2))",
         )
         .fetch_all(&self.db)

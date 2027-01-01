@@ -71,6 +71,7 @@ const LsiApp = lazyApp("lsi", () => import("@/components/panel/lsi-app").then((m
 const MarketsApp = lazyApp("markets", () => import("@/components/panel/markets-app").then((module) => module.MarketsApp));
 const MessagesApp = lazyApp("messages", () => import("@/components/panel/messages-app").then((module) => module.MessagesApp));
 const ModelsApp = lazyApp("models", () => import("@/components/panel/models-app").then((module) => module.ModelsApp));
+const MyanmarApp = lazyApp("myanmar", () => import("@/components/panel/myanmar-app").then((module) => module.MyanmarApp));
 const NexteditorApp = lazyApp("nexteditor", () => import("@/components/panel/nexteditor-app").then((module) => module.NexteditorApp));
 const NoiseApp = lazyApp("noise", () => import("@/components/panel/noise-app").then((module) => module.NoiseApp));
 const NotesApp = lazyApp("notes", () => import("@/components/panel/notes-app").then((module) => module.NotesApp));
@@ -117,6 +118,7 @@ export const OrbitAppView = memo(function OrbitAppView({ app, bar, onText, onAdd
         : app === "calendar" ? <CalendarApp bar={bar} />
         : app === "reviews" ? <ReviewsApp bar={bar} />
         : app === "tipitaka" ? <TipitakaApp bar={bar} onText={onText} />
+        : app === "myanmar" ? <MyanmarApp bar={bar} onText={onText} />
         : app === "projects" ? <ProjectsApp bar={bar} onText={onText} />
         : app === "brain" ? <BrainApp bar={bar} onText={onText} />
         : app === "markets" ? <MarketsApp bar={bar} />

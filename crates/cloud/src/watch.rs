@@ -69,8 +69,8 @@ impl Servers {
 
     /// The provider's own graphs, which need no sign-in: processor, traffic, and whether its checks pass.
     pub async fn metrics(&self, account: Uuid, id: Uuid, hours: u32) -> Result<Value> {
+        let (_, instance) = self.rented(account, id).await?;
         let aws = self.aws()?;
-        let (_, instance) = self.owned(account, id).await?;
         let hours = u64::from(hours.clamp(1, 336));
         let period = if hours <= 24 { 300 } else { 3600 };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());

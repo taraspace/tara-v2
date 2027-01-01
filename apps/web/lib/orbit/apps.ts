@@ -1,8 +1,8 @@
 /** What an Orbit app is, and what a session remembers about the ones it has open. */
-import { MoonStar, GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, ScrollText, Star, Store, Trophy, UserPlus, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BusFront, MoonStar, GraduationCap, Cpu, Eye, Network, Languages, FlaskConical, ScanSearch, AtSign, Bot, Cable, AudioWaveform, Backpack, Blocks, Brush, CalendarDays, Clapperboard, Code2, Database, FolderKanban, KeyRound, GitBranch, HandCoins, Images, DoorOpen, LifeBuoy, LineChart, Mail, Megaphone, NotebookPen, PackageOpen, Radio, Server, Settings, Sparkles, ScrollText, Star, Store, Trophy, UserPlus, Users, Wallet, type LucideIcon } from "lucide-react";
 
 export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderboard" | "spaces" | "gather" | "bag" | "shop" | "paint" | "pictures" | "notes" | "settings" | "noise"
-  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "astrology" | "local-ai" | "argus" | "lsi" | "interpreter" | "images" | "video" | "skills" | "unslop" | "ads" | "tipitaka" | "team-people" | "team-credit";
+  | "servers" | "deployments" | "support" | "announcements" | "storage" | "databases" | "runners" | "email" | "recs" | "connectors" | "models" | "code" | "editor" | "secrets" | "markets" | "brain" | "projects" | "distributor" | "live" | "audit" | "nexteditor" | "astrology" | "local-ai" | "argus" | "lsi" | "interpreter" | "images" | "video" | "skills" | "unslop" | "ads" | "tipitaka" | "myanmar" | "team-people" | "team-credit";
 
 export type OrbitApp = {
   name: string;
@@ -55,13 +55,14 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   audit: { name: "Site audit", note: "Paste a website's link: what a visitor meets, and what to fix", short: "Check a website", icon: ScanSearch, needsAccount: false, group: "learn" },
   brain: { name: "Brain", note: "Your chats and what Tara did in them, as a map", short: "Your chats as a map", icon: Network, needsAccount: true, group: "everyday" },
   tipitaka: { name: "Tipiṭaka", note: "Read, search and study the Pali canon", short: "Read and search the Pali canon", icon: ScrollText, needsAccount: true, group: "learn" },
+  myanmar: { name: "Myanmar", note: "Yangon bus routes (YBS), and Burmese proverbs, recipes, farming guides and holidays", short: "Yangon buses and more", icon: BusFront, needsAccount: true, group: "everyday" },
   markets: { name: "Markets", note: "Live crypto prices and charts to study with Tara", short: "Crypto prices and charts", icon: LineChart, needsAccount: true, group: "learn" },
   // Core apps shown by the plain actions screen (`components/panel/actions-app.tsx`) until they get their own.
   code: { name: "Code projects", note: "Your projects: import from GitHub, add, open in the Editor", short: "Import from GitHub", icon: FolderKanban, needsAccount: true, group: "cloud" },
   editor: { name: "Editor", note: "Open projects, one tab each: files, branches, commits, preview", short: "Files, branches and preview", icon: Code2, needsAccount: true, group: "cloud" },
   secrets: { name: "Secrets", note: "Your vault: keys and passwords Tara uses without seeing", short: "Keys Tara uses unseen", icon: KeyRound, needsAccount: true, group: "cloud" },
   deployments: { name: "Deployments", note: "One-click open-source apps on your own server, with domains and secrets", short: "One-click open-source apps", icon: PackageOpen, needsAccount: true, group: "cloud" },
-  servers: { name: "Servers", note: "Your own Linux servers: rent one, see how it is doing, and let Tara set it up", short: "Your own Linux machines", icon: Server, needsAccount: true, group: "cloud" },
+  servers: { name: "Servers", note: "Your own Linux servers: rent one or connect your own VPS, see how it is doing, and let Tara set it up", short: "Your own Linux machines", icon: Server, needsAccount: true, group: "cloud" },
   support: { name: "Support", note: "Ask the team for help", icon: LifeBuoy, needsAccount: true, group: "tara" },
   announcements: { name: "Announcements", note: "News and maintenance notices", icon: Megaphone, needsAccount: true, group: "tara" },
   storage: { name: "Storage", note: "Object storage buckets", icon: PackageOpen, needsAccount: true, group: "cloud" },

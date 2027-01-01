@@ -153,6 +153,7 @@ pub struct ChatTools {
     pub leaderboard: tara_leaderboard::Leaderboard,
     pub markets: tara_markets::Markets,
     pub tipitaka: tara_tipitaka::Tipitaka,
+    pub myanmar: tara_myanmar::Myanmar,
     pub projects: tara_projects::Projects,
     pub notes: tara_notes::Notes,
     /// User-built Orbit apps published through Tara Factory.
@@ -256,9 +257,9 @@ impl ChatTools {
         Err(failed)
     }
 
-    /// None while no server can be bought or changed.
+    /// Without the provider, only what works on servers of the person's own.
     fn server_specs(&self) -> Vec<tara_cloud::Spec> {
-        if self.servers.available() { self.servers.specs() } else { Vec::new() }
+        self.servers.offered()
     }
 
     fn dispatch<'a>(&'a self, account: Uuid, name: &'a str, arguments: Value, once: &'a str) -> ToolFuture<'a> {
@@ -383,6 +384,15 @@ impl ChatTools {
                 record(name, result.is_ok());
                 return result;
             }
+            if name == COPY_TO_SERVER || name == COPY_FROM_SERVER {
+                let result = if name == COPY_TO_SERVER {
+                    self.copy_to_server(account, arguments).await
+                } else {
+                    self.copy_from_server(account, arguments, once).await
+                };
+                record(name, result.is_ok());
+                return result;
+            }
             if self.server_specs().iter().any(|tool| tool.name == name) {
                 let result = self.servers.run(account, name, arguments, once).await.map_err(|error| error.1);
                 record(name, result.is_ok());
@@ -420,6 +430,11 @@ impl ChatTools {
             }
             if self.leaderboard.specs().iter().any(|tool| tool.name == name) {
                 let result = self.leaderboard.run(account, name, arguments).await.map_err(|error| error.1);
+                record(name, result.is_ok());
+                return result;
+            }
+            if self.myanmar.specs().iter().any(|tool| tool.name == name) {
+                let result = self.myanmar.run(name, arguments).await.map_err(|error| error.1);
                 record(name, result.is_ok());
                 return result;
             }
@@ -579,6 +594,10 @@ const START_SANDBOX: &str = "start_sandbox";
 const MOST_FILES_IN: usize = 10;
 const ATTACH_TO_SANDBOX: &str = "attach_to_sandbox";
 const LIST_ATTACHMENTS: &str = "list_attachments";
+const COPY_TO_SERVER: &str = "copy_to_server";
+const COPY_FROM_SERVER: &str = "copy_from_server";
+/// What goes through the core on its way to a server.
+const MOST_TO_SERVER: usize = tara_spaces::rules::MAX_FILE;
 const EDIT_PICTURE_FILE: &str = "edit_picture_file";
 const EDIT_VIDEO_FILE: &str = "edit_video_file";
 const NARRATE: &str = "narrate";
@@ -1393,6 +1412,111 @@ impl ChatTools {
     }
 }
 
+/// Files between the person's servers and the rest of Taraspace: for those who keep their things on a server.
+impl ChatTools {
+    fn server_file_specs(&self) -> Vec<ToolSpec> {
+        if self.server_specs().is_empty() || !(self.spaces.storing() || self.attachments.storing()) {
+            return Vec::new();
+        }
+        let server = serde_json::json!({"type": "string", "format": "uuid", "description": "From list_servers."});
+        vec![
+            ToolSpec {
+                name: COPY_TO_SERVER.into(),
+                description: "Copy a file onto one of the person's servers you may sign in to: one they attached, or one in their Spaces. Any kind (picture, video, PDF, zip), up to 20 MB, bit for bit. Use it when they want their things kept on their server. Something you made in a sandbox: save_sandbox_file first, then this. It writes over a file of the same name, so look first when that could matter. Text you write yourself needs no file: write it with run_on_server. For a file with a public web address, download it there with run_on_server.".into(),
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "serverId": server,
+                        "attachmentId": {"type": "string", "format": "uuid", "description": "From the 'Attached file' line of the message, or list_attachments."},
+                        "file": {"type": "string", "description": "Instead of attachmentId: a file in their Spaces, as space/file."},
+                        "path": {"type": "string", "description": "Where to put it, with its name, such as ~/my-files/photo.jpg. Folders are made. In the home folder under its own name if left out."}
+                    },
+                    "required": ["serverId"],
+                    "additionalProperties": false
+                }),
+                repeatable: true,
+                ask_first: true,
+                area: "servers".into(),
+            },
+            ToolSpec {
+                name: COPY_FROM_SERVER.into(),
+                description: "Copy a file from one of the person's servers into their Spaces, where they can open, download and share it, up to 20 MB. Use it when they want a file that is on their server. Without `space` it goes to their private 'Sandbox files' Space. To only read text, use run_on_server.".into(),
+                input_schema: serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "serverId": server,
+                        "path": {"type": "string", "description": "The file on the server, such as ~/my-files/photo.jpg."},
+                        "name": {"type": "string", "description": "What to call it when saved; its own name if left out."},
+                        "space": {"type": "string", "description": "A Space's address (slug), to keep it there instead."}
+                    },
+                    "required": ["serverId", "path"],
+                    "additionalProperties": false
+                }),
+                repeatable: true,
+                ask_first: true,
+                area: "servers".into(),
+            },
+        ]
+    }
+
+    async fn copy_to_server(&self, account: Uuid, arguments: Value) -> Result<Value, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Input {
+            server_id: Uuid,
+            attachment_id: Option<Uuid>,
+            file: Option<String>,
+            path: Option<String>,
+        }
+        let input: Input = serde_json::from_value(arguments).map_err(|error| format!("Invalid arguments: {error}"))?;
+        // Someone else's server is refused before any file is read.
+        self.servers.get(account, input.server_id).await.map_err(|error| error.1)?;
+        let (name, body) = match (input.attachment_id, input.file) {
+            (Some(id), None) => {
+                let (file, _) = self.attachments.download_link(account, id, 60).await.map_err(|error| error.1)?;
+                if usize::try_from(file.size).unwrap_or(usize::MAX) > MOST_TO_SERVER {
+                    return Err(format!("Up to {} MB can be copied to a server this way", MOST_TO_SERVER >> 20));
+                }
+                (
+                    file.name,
+                    self.attachments.read_small(account, id, MOST_TO_SERVER).await.map_err(|error| error.1)?,
+                )
+            }
+            (None, Some(file)) => {
+                let body = self.spaces.read_own_file(account, None, &file, MOST_TO_SERVER).await.map_err(|error| error.1)?;
+                (file.rsplit('/').next().unwrap_or(&file).to_owned(), body.into())
+            }
+            _ => return Err("Give `attachmentId` or `file`, one of them.".into()),
+        };
+        let size = body.len();
+        let path = input.path.filter(|path| !path.trim().is_empty()).unwrap_or(name);
+        let path = self.servers.put_file(account, input.server_id, &path, body).await.map_err(|error| error.1)?;
+        Ok(serde_json::json!({"copied": true, "path": path, "size": size}))
+    }
+
+    async fn copy_from_server(&self, account: Uuid, arguments: Value, once: &str) -> Result<Value, String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Input {
+            server_id: Uuid,
+            path: String,
+            name: Option<String>,
+            space: Option<String>,
+        }
+        let input: Input = serde_json::from_value(arguments).map_err(|error| format!("Invalid arguments: {error}"))?;
+        let body = self
+            .servers
+            .read_file(account, input.server_id, &input.path, tara_spaces::rules::MAX_FILE)
+            .await
+            .map_err(|error| error.1)?;
+        let name = input.name.unwrap_or_else(|| input.path.rsplit('/').next().unwrap_or("file").to_owned());
+        self.spaces
+            .save_file(account, input.space.as_deref(), &name, &body, once)
+            .await
+            .map_err(|error| error.1)
+    }
+}
+
 /// The call that waits for a command left running in a sandbox, or ends it.
 fn wait_for(arguments: &Value, job: &str, stop: bool) -> (String, Value) {
     let look = serde_json::json!({"sandboxId": arguments["sandboxId"], "job": job, "stop": stop, "seconds": if stop { 5 } else { tara_sandboxes::MAX_COMMAND_SECONDS }});
@@ -1413,7 +1537,16 @@ impl Tools for ChatTools {
     fn slow(&self, name: &str) -> bool {
         matches!(
             name,
-            "run_command" | "check_command" | "run_on_server" | "connector_act" | "connector_read" | "mcp_call" | "mcp_read" | tara_bulk::RUN
+            "run_command"
+                | "check_command"
+                | "run_on_server"
+                | COPY_TO_SERVER
+                | COPY_FROM_SERVER
+                | "connector_act"
+                | "connector_read"
+                | "mcp_call"
+                | "mcp_read"
+                | tara_bulk::RUN
         )
     }
 
@@ -1552,6 +1685,7 @@ impl Tools for ChatTools {
                 ask_first: tool.ask_first,
                 area: "servers".into(),
             }))
+            .chain(self.server_file_specs())
             // These set a value, or remember the call that sent something, so any of them may run again.
             .chain(self.people.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
@@ -1608,6 +1742,14 @@ impl Tools for ChatTools {
                 repeatable: true,
                 ask_first: tool.ask_first,
                 area: "markets".into(),
+            }))
+            .chain(self.myanmar.specs().into_iter().map(|tool| ToolSpec {
+                name: tool.name.into(),
+                description: tool.description.into(),
+                input_schema: tool.input_schema,
+                ask_first: tool.ask_first,
+                repeatable: true,
+                area: "myanmar".into(),
             }))
             .chain(self.tipitaka.specs().into_iter().map(|tool| ToolSpec {
                 name: tool.name.into(),
