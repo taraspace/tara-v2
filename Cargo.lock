@@ -4175,6 +4175,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "tara-db",
+ "tara-secrets",
  "tara-wallet",
  "tokio",
  "tracing",
@@ -4196,6 +4197,7 @@ dependencies = [
  "tara-sandboxes",
  "tara-secrets",
  "tara-spaces",
+ "tokio",
  "tracing",
  "uuid",
 ]

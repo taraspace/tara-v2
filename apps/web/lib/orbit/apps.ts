@@ -61,7 +61,7 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
   editor: { name: "Editor", note: "Open projects, one tab each: files, branches, commits, preview", short: "Files, branches and preview", icon: Code2, needsAccount: true, group: "cloud" },
   secrets: { name: "Secrets", note: "Your vault: keys and passwords Tara uses without seeing", short: "Keys Tara uses unseen", icon: KeyRound, needsAccount: true, group: "cloud" },
   deployments: { name: "Deployments", note: "One-click open-source apps on your own server, with domains and secrets", short: "One-click open-source apps", icon: PackageOpen, needsAccount: true, group: "cloud" },
-  servers: { name: "Servers", note: "Linux servers you sign into with SSH", short: "Linux machines over SSH", icon: Server, needsAccount: true, group: "cloud" },
+  servers: { name: "Servers", note: "Your own Linux servers: rent one, see how it is doing, and let Tara set it up", short: "Your own Linux machines", icon: Server, needsAccount: true, group: "cloud" },
   support: { name: "Support", note: "Ask the team for help", icon: LifeBuoy, needsAccount: true, group: "tara" },
   announcements: { name: "Announcements", note: "News and maintenance notices", icon: Megaphone, needsAccount: true, group: "tara" },
   storage: { name: "Storage", note: "Object storage buckets", icon: PackageOpen, needsAccount: true, group: "cloud" },
@@ -79,7 +79,7 @@ export const ORBIT_APPS: Record<AppId, OrbitApp> = {
 };
 
 /** Apps drawn by the plain actions screen. */
-export const ACTION_APPS: readonly AppId[] = ["servers", "support", "announcements", "storage", "databases", "runners", "email", "recs", "video", "astrology"];
+export const ACTION_APPS: readonly AppId[] = ["support", "announcements", "storage", "databases", "runners", "email", "recs", "video", "astrology"];
 
 /** Orbit in a team. Brain and Notes are the team's own; every other app holds one person's data and stays in Personal. */
 export const TEAM_APPS: readonly AppId[] = ["brain", "notes", "team-people", "team-credit"];

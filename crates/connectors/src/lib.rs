@@ -36,6 +36,7 @@ use tara_mcp::{
 use uuid::Uuid;
 
 mod github;
+mod vercel;
 
 pub use github::{Tree, blob_sha};
 

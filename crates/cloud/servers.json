@@ -1,7 +1,7 @@
 {
   "region": "ap-southeast-1",
   "region_name": "Singapore",
-  "term_days": 30,
+  "start_hours": 72,
   "markup": "1.30",
   "suspend_grace_days": 3,
   "max_per_account": 3,

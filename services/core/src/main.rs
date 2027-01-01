@@ -195,8 +195,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("sandboxes are off: set E2B_API_KEY");
     }
     tokio::spawn(sandboxes.clone().watch());
-    // Servers are off without the LIGHTSAIL_* keys: nothing is bought, renewed or deleted.
-    let servers = Servers::new(db.clone(), server_client, ServerConfig::read(var));
+    let secrets = tara_secrets::Secrets::new(db.clone(), auth.clone(), var);
+    // Servers are off without the LIGHTSAIL_* keys: nothing is made, charged or deleted.
+    let servers = Servers::new(db.clone(), server_client, ServerConfig::read(var)).with_secrets(secrets.clone());
     if !servers.available() {
         tracing::warn!("servers are off: set LIGHTSAIL_ACCESS_KEY_ID and LIGHTSAIL_SECRET_ACCESS_KEY");
     }
@@ -312,7 +313,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     platform.start();
     let connectors = tara_connectors::Connectors::new(db.clone(), auth.clone(), var);
     let leaderboard = Leaderboard::new(db.clone());
-    let secrets = tara_secrets::Secrets::new(db.clone(), auth.clone(), var);
     let deployments = tara_deployments::Deployments::new(db.clone(), servers.clone(), secrets.clone());
     let markets = tara_markets::Markets::new(db.clone(), reqwest::Client::new(), var);
     markets.start();

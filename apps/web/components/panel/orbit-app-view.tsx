@@ -58,6 +58,7 @@ const CalendarApp = lazyApp("calendar", () => import("@/components/panel/calenda
 const CodeApp = lazyApp("code", () => import("@/components/panel/code-app").then((module) => module.CodeApp));
 const ConnectorsApp = lazyApp("connectors", () => import("@/components/panel/connectors-app").then((module) => module.ConnectorsApp));
 const DeploymentsApp = lazyApp("deployments", () => import("@/components/panel/deployments-app").then((module) => module.DeploymentsApp));
+const ServersApp = lazyApp("servers", () => import("@/components/panel/servers-app").then((module) => module.ServersApp));
 const DistributorApp = lazyApp("distributor", () => import("@/components/panel/distributor-app").then((module) => module.DistributorApp));
 const EditorApp = lazyApp("editor", () => import("@/components/panel/code-app").then((module) => module.EditorApp));
 const GatherApp = lazyApp("gather", () => import("@/components/panel/gather-app").then((module) => module.GatherApp));
@@ -121,6 +122,7 @@ export const OrbitAppView = memo(function OrbitAppView({ app, bar, onText, onAdd
         : app === "markets" ? <MarketsApp bar={bar} />
         : app === "audit" ? <AuditApp bar={bar} onText={onText} />
         : app === "deployments" ? <DeploymentsApp bar={bar} onText={onText} />
+        : app === "servers" ? <ServersApp bar={bar} onText={onText} />
         : app === "nexteditor" ? <NexteditorApp bar={bar} onText={onText} />
         : app === "leaderboard" ? <LeaderboardApp bar={bar} />
         : app === "spaces" ? <SpacesApp bar={bar} onText={onText} />

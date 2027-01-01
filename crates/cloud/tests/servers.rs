@@ -14,6 +14,9 @@ use uuid::Uuid;
 
 const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@laptop";
 const PRICE: i64 = 9_100;
+/// The first hour of the smallest plan, and what must be there to start it (72 hours).
+const HOUR: i64 = 13;
+const START: i64 = 881;
 
 #[derive(Default)]
 struct Aws {
@@ -121,6 +124,7 @@ async fn buy(servers: &Servers, account: Uuid, once: &str) -> Result<Server, (St
         plan: "micro",
         image: "ubuntu_24_04",
         ssh_key: Some(KEY),
+        tara_access: false,
         price_usd: 9.10,
     };
     servers.create(account, new, once).await.map_err(|error| (error.0, error.1))
@@ -136,25 +140,29 @@ async fn pass(db: &PgPool, id: Uuid, change: &str) {
 }
 
 #[tokio::test]
-async fn a_server_is_paid_once_from_added_credit() {
+async fn a_server_pays_its_first_hour_once_from_added_credit() {
     let Some((db, servers, aws)) = setup().await else { return };
     let user = account(&db, 0).await;
     assert_eq!(buy(&servers, user, "a").await.unwrap_err().0, StatusCode::PAYMENT_REQUIRED);
     assert!(servers.list(user).await.unwrap().is_empty() && aws.lock().unwrap().calls.is_empty());
 
-    add(&db, user, PRICE).await;
+    // Less than three days of credit does not start one.
+    add(&db, user, START - 1).await;
+    assert_eq!(buy(&servers, user, "a").await.unwrap_err().0, StatusCode::PAYMENT_REQUIRED);
+    add(&db, user, 1).await;
     let wrong = NewServer {
         name: "Blog",
         plan: "micro",
         image: "ubuntu_24_04",
         ssh_key: Some(KEY),
+        tara_access: false,
         price_usd: 1.0,
     };
     assert_eq!(servers.create(user, wrong, "w").await.unwrap_err().0, StatusCode::BAD_REQUEST);
     let made = buy(&servers, user, "a").await.unwrap();
     assert_eq!(
         (made.status.as_str(), made.ssh_user.as_str(), paid(&db, user).await),
-        ("provisioning", "ubuntu", 0)
+        ("provisioning", "ubuntu", START - HOUR)
     );
     // The same request again buys nothing.
     assert_eq!(buy(&servers, user, "a").await.unwrap().id, made.id);
@@ -171,8 +179,11 @@ async fn a_server_is_paid_once_from_added_credit() {
     for status in [
         servers.get(other, made.id).await.unwrap_err().0,
         servers.power(other, made.id, "stop").await.unwrap_err().0,
-        servers.renew(other, made.id, 9.10).await.unwrap_err().0,
-        servers.auto_renew(other, made.id, false).await.unwrap_err().0,
+        servers.exec(other, made.id, "true", 5).await.unwrap_err().0,
+        servers.live(other, made.id).await.unwrap_err().0,
+        servers.logs(other, made.id, "web", 5).await.unwrap_err().0,
+        servers.metrics(other, made.id, 24).await.unwrap_err().0,
+        servers.set_access(other, made.id, true).await.unwrap_err().0,
         servers.firewall(other, made.id).await.unwrap_err().0,
         servers.set_firewall(other, made.id, &[]).await.unwrap_err().0,
         servers.delete(other, made.id).await.unwrap_err().0,
@@ -182,10 +193,12 @@ async fn a_server_is_paid_once_from_added_credit() {
 
     assert_eq!(servers.power(user, made.id, "stop").await.unwrap().power.as_deref(), Some("stopping"));
     assert_eq!(servers.firewall(user, made.id).await.unwrap()[0]["fromPort"], 22);
-    assert_eq!(servers.renew(user, made.id, 9.10).await.unwrap_err().0, StatusCode::BAD_REQUEST, "not due");
+    // Tara was not let in, so she runs nothing there.
+    assert_eq!(servers.exec(user, made.id, "true", 5).await.unwrap_err().0, StatusCode::FORBIDDEN);
     servers.delete(user, made.id).await.unwrap();
     assert!(servers.list(user).await.unwrap().is_empty() && aws.lock().unwrap().instances.is_empty());
-    assert_eq!(paid(&db, user).await, 0, "deleting early returns nothing");
+    servers.maintain().await.unwrap();
+    assert_eq!(paid(&db, user).await, START - HOUR, "deleting ends the charges");
 }
 
 #[tokio::test]
@@ -203,7 +216,7 @@ async fn a_server_that_is_never_made_is_refunded() {
     servers.maintain().await.unwrap();
     assert_eq!(
         (servers.get(user, made.id).await.unwrap().status.as_str(), paid(&db, user).await),
-        ("provisioning", 0)
+        ("provisioning", PRICE - HOUR)
     );
     pass(&db, made.id, "created_at = now() - interval '16 minutes'").await;
     servers.maintain().await.unwrap();
@@ -226,52 +239,104 @@ async fn a_server_that_is_never_made_is_refunded() {
 }
 
 #[tokio::test]
-async fn terms_renew_and_unpaid_servers_stop_then_go() {
+async fn hours_are_paid_up_to_the_months_price_and_unpaid_servers_stop_then_go() {
     let Some((db, servers, aws)) = setup().await else { return };
     let user = account(&db, PRICE * 2).await;
     let made = buy(&servers, user, "a").await.unwrap();
     servers.maintain().await.unwrap();
+    assert_eq!(paid(&db, user).await, PRICE * 2 - HOUR, "an hour paid for is not paid again");
     let state = || aws.lock().unwrap().instances.values().next().cloned();
 
+    // Two copies of the core at once charge one hour.
     pass(&db, made.id, "expires_at = now()").await;
-    // Two copies of the core at once charge one term.
     let (one, two) = tokio::join!(servers.maintain(), servers.maintain());
     one.unwrap();
     two.unwrap();
+    let now = servers.get(user, made.id).await.unwrap();
+    assert_eq!((now.status.as_str(), now.hours_paid, paid(&db, user).await), ("active", 2, PRICE * 2 - 25));
+
+    // Hours missed while the core was away are paid together, in the month each was in, and no month over its price.
+    let month = "date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'";
+    pass(
+        &db,
+        made.id,
+        &format!("expires_at = {month} - interval '2 hours', bill_month = (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '1 month')::date, month_hours = 800, month_charged = {PRICE}"),
+    )
+    .await;
+    let before = paid(&db, user).await;
     servers.maintain().await.unwrap();
-    let renewed = servers.get(user, made.id).await.unwrap();
-    assert_eq!((renewed.status.as_str(), renewed.terms_paid, paid(&db, user).await), ("active", 2, 0));
+    let now = servers.get(user, made.id).await.unwrap();
+    let hours: i64 = sqlx::query_scalar("SELECT month_hours FROM core.server WHERE id = $1")
+        .bind(made.id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        before - paid(&db, user).await,
+        (PRICE * hours.min(744) + 743) / 744,
+        "only this month's hours cost"
+    );
+    assert!(now.month_usd <= 9.1 && now.hours_paid == 4 + hours);
 
     // Out of credit: stopped, with a date for deletion.
-    pass(&db, made.id, "expires_at = now()").await;
+    let left = paid(&db, user).await;
+    let mut tx = db.begin().await.unwrap();
+    tara_wallet::charge_in(&mut tx, user, left, "spent", "test").await.unwrap();
+    tx.commit().await.unwrap();
+    pass(&db, made.id, "expires_at = now(), bill_month = NULL").await;
     servers.maintain().await.unwrap();
     let stopped = servers.get(user, made.id).await.unwrap();
     assert_eq!((stopped.status.as_str(), state().as_deref()), ("suspended", Some("stopped")));
     assert!(stopped.delete_after.is_some());
     assert_eq!(servers.power(user, made.id, "start").await.unwrap_err().0, StatusCode::BAD_REQUEST);
-    assert_eq!(servers.renew(user, made.id, 9.10).await.unwrap_err().0, StatusCode::PAYMENT_REQUIRED);
 
-    // Credit arrives within the grace: it comes back by itself.
-    add(&db, user, PRICE).await;
-    servers.maintain().await.unwrap();
-    assert_eq!(
-        (servers.get(user, made.id).await.unwrap().status.as_str(), state().as_deref()),
-        ("active", Some("running"))
-    );
-
-    // With renewal off it stops even with credit, and is deleted after the grace.
-    add(&db, user, PRICE).await;
-    servers.auto_renew(user, made.id, false).await.unwrap();
-    pass(&db, made.id, "expires_at = now()").await;
+    // A little credit does not start it for an hour; enough does, by itself.
+    add(&db, user, START - 1).await;
     servers.maintain().await.unwrap();
     assert_eq!(
         (servers.get(user, made.id).await.unwrap().status.as_str(), paid(&db, user).await),
-        ("suspended", PRICE)
+        ("suspended", START - 1)
     );
-    pass(&db, made.id, "suspended_at = now() - interval '4 days'").await;
+    add(&db, user, 1).await;
+    servers.maintain().await.unwrap();
+    assert_eq!(
+        (
+            servers.get(user, made.id).await.unwrap().status.as_str(),
+            state().as_deref(),
+            paid(&db, user).await
+        ),
+        ("active", Some("running"), START - HOUR)
+    );
+
+    // Unpaid past the grace: deleted.
+    pass(&db, made.id, "status = 'suspended', suspended_at = now() - interval '4 days'").await;
+    sqlx::query("UPDATE core.server SET price = 900000 WHERE id = $1")
+        .bind(made.id)
+        .execute(&db)
+        .await
+        .unwrap();
     servers.maintain().await.unwrap();
     assert_eq!(servers.get(user, made.id).await.unwrap_err().0, StatusCode::NOT_FOUND);
     assert_eq!(state(), None);
+}
+
+/// With no key from the person and Tara not let in, a server nobody can enter is not sold. Letting her in needs a vault.
+#[tokio::test]
+async fn someone_can_always_sign_in() {
+    let Some((db, servers, aws)) = setup().await else { return };
+    let user = account(&db, PRICE).await;
+    let new = |tara_access| NewServer {
+        name: "Blog",
+        plan: "micro",
+        image: "ubuntu_24_04",
+        ssh_key: None,
+        tara_access,
+        price_usd: 9.10,
+    };
+    assert_eq!(servers.create(user, new(false), "1").await.unwrap_err().0, StatusCode::BAD_REQUEST);
+    assert_eq!(servers.create(user, new(true), "2").await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(paid(&db, user).await, PRICE, "given back");
+    assert!(aws.lock().unwrap().instances.is_empty());
 }
 
 #[tokio::test]
@@ -288,7 +353,10 @@ async fn limits_missing_machines_and_no_keys() {
     aws.lock().unwrap().instances.clear();
     pass(&db, first.id, "expires_at = now()").await;
     servers.maintain().await.unwrap();
-    assert_eq!((servers.get(user, first.id).await.unwrap().terms_paid, paid(&db, user).await), (1, PRICE * 2));
+    assert_eq!(
+        (servers.get(user, first.id).await.unwrap().hours_paid, paid(&db, user).await),
+        (1, PRICE * 5 - HOUR * 3)
+    );
 
     let off = Servers::new(db.clone(), reqwest::Client::new(), Config::read(|_| None));
     assert_eq!(buy(&off, user, "5").await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);

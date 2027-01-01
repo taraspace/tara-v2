@@ -1,15 +1,18 @@
-//! What Tara rents from a cloud provider and sells on. So far: Servers, Amazon Lightsail machines in prepaid
-//! terms of 30 days. This crate owns `core.server`.
+//! What Tara rents from a cloud provider and sells on. So far: Servers, Amazon Lightsail machines paid by
+//! the hour. This crate owns `core.server`.
 //!
-//! Money: a term is paid up front from added credit, never the free weekly credit, in the same transaction as
-//! what it buys. A server the provider never makes is refunded. A term that ends unpaid stops the server, and
-//! after a few days of grace it is deleted. Tara only ever acts on the instance names in its own table, so it
+//! Money: each hour is paid as it starts, from added credit, in the same transaction that records it, for as long
+//! as the server exists (stopped too, as the provider bills it), and never more than the plan's price in a calendar
+//! month. A server the provider never makes is refunded. Without credit the server is stopped, and after a few days
+//! of grace it is deleted. Tara only ever acts on the instance names in its own table, so it
 //! leaves everything else in the provider's account alone.
 #![forbid(unsafe_code)]
 
+mod access;
 mod lightsail;
 mod rules;
 mod tools;
+mod watch;
 
 use std::{
     collections::HashMap,
@@ -21,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use tara_db::{Error, Result, StatusCode, bad};
+use tara_secrets::Secrets;
 use uuid::Uuid;
 
 use lightsail::{AwsError, Lightsail};
@@ -40,7 +44,7 @@ pub struct Plan {
     pub transfer_gb: i64,
     #[cfg_attr(not(test), allow(dead_code))]
     aws_usd_per_month: String,
-    /// Wallet units for one term: 1000 = $1.
+    /// Wallet units for a whole month, the most one can cost: 1000 = $1.
     pub price: i64,
 }
 
@@ -55,7 +59,8 @@ pub struct Image {
 pub struct Catalog {
     pub region: String,
     pub region_name: String,
-    pub term_days: i32,
+    /// Credit for this many hours must be there before a server starts.
+    pub start_hours: i64,
     pub suspend_grace_days: i32,
     pub max_per_account: i64,
     pub plans: Vec<Plan>,
@@ -92,6 +97,8 @@ pub struct Servers {
     client: reqwest::Client,
     lightsail: Option<Arc<Lightsail>>,
     environment: Arc<str>,
+    /// Where the keys Tara signs in with are kept.
+    secrets: Option<Secrets>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -107,10 +114,15 @@ pub struct Server {
     pub status: String,
     pub power: Option<String>,
     pub public_ip: Option<String>,
+    /// The most it costs in a calendar month.
     pub price_usd: f64,
-    pub auto_renew: bool,
-    pub terms_paid: i32,
-    pub expires_at: String,
+    pub hourly_usd: f64,
+    /// Since the first of this month, UTC.
+    pub month_usd: f64,
+    pub hours_paid: i64,
+    pub paid_until: String,
+    /// Whether the person lets Tara sign in.
+    pub tara_access: bool,
     pub suspended_at: Option<String>,
     /// When a suspended server and its disk are deleted for good.
     pub delete_after: Option<String>,
@@ -125,7 +137,8 @@ macro_rules! iso {
 }
 /// `$1` in every query that uses these is the days of grace.
 const COLUMNS: &str = concat!(
-    "id, name, plan, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, power, public_ip, price, auto_renew, terms_paid, error, ",
+    "id, name, plan, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, power, public_ip, price, hours_paid, tara_access, error, ",
+    "CASE WHEN bill_month = date_trunc('month', now() AT TIME ZONE 'UTC')::date THEN month_charged ELSE 0 END AS month_now, ",
     iso!("expires_at", "expires"),
     ", ",
     iso!("suspended_at", "suspended"),
@@ -148,9 +161,11 @@ fn server(row: &PgRow) -> Server {
         power: row.get("power"),
         public_ip: row.get("public_ip"),
         price_usd: usd(row.get("price")),
-        auto_renew: row.get("auto_renew"),
-        terms_paid: row.get("terms_paid"),
-        expires_at: row.get("expires"),
+        hourly_usd: (usd(row.get("price")) / rules::MONTH_HOURS as f64 * 10_000.0).round() / 10_000.0,
+        month_usd: usd(row.get("month_now")),
+        hours_paid: row.get("hours_paid"),
+        paid_until: row.get("expires"),
+        tara_access: row.get("tara_access"),
         suspended_at: row.get("suspended"),
         delete_after: row.get("delete_after"),
         error: row.get("error"),
@@ -184,18 +199,17 @@ fn agreed(price_usd: f64, price: i64) -> Result<()> {
         return Ok(());
     }
     Err(bad(&format!(
-        "The price is ${:.2} for each {} days. Ask for that.",
-        usd(price),
-        CATALOG.term_days
+        "The price is at most ${:.2} a month, paid by the hour. Ask for that.",
+        usd(price)
     )))
 }
 
-/// Takes a term's price, or says why added credit does not cover it.
+/// Takes the price of some hours, or says why added credit does not cover it.
 async fn charge(tx: &mut Transaction<'_, Postgres>, account: Uuid, price: i64, key: &str) -> Result<bool> {
-    tara_wallet::charge_in(tx, account, price, key, "server_term")
+    tara_wallet::charge_in(tx, account, price, key, "server_hour")
         .await
         .map_err(|error| match error.0 {
-            StatusCode::PAYMENT_REQUIRED => Error(StatusCode::PAYMENT_REQUIRED, format!("A term costs ${:.2} of credit.", usd(price))),
+            StatusCode::PAYMENT_REQUIRED => Error(StatusCode::PAYMENT_REQUIRED, format!("This needs ${:.2} of credit.", usd(price))),
             _ => error,
         })
 }
@@ -206,12 +220,14 @@ pub struct NewServer<'a> {
     pub plan: &'a str,
     pub image: &'a str,
     pub ssh_key: Option<&'a str>,
+    /// The person lets Tara sign in, with a key of her own.
+    pub tara_access: bool,
     pub price_usd: f64,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Charged {
-    Renewed { restart: bool },
+    Paid { restart: bool },
     NotDue,
 }
 
@@ -231,7 +247,14 @@ impl Servers {
             client,
             lightsail,
             environment: config.environment.into(),
+            secrets: None,
         }
+    }
+
+    /// With the vault Tara's own keys are kept in. Without it she cannot be let in to a server.
+    pub fn with_secrets(mut self, secrets: Secrets) -> Self {
+        self.secrets = Some(secrets);
+        self
     }
 
     pub fn available(&self) -> bool {
@@ -287,7 +310,7 @@ impl Servers {
         Ok(rows.iter().map(server).collect())
     }
 
-    /// Buys a server and its first term. The same `once` again returns what it bought the first time.
+    /// Makes a server and pays its first hour. The same `once` again returns what it bought the first time.
     pub async fn create(&self, account: Uuid, input: NewServer<'_>, once: &str) -> Result<Server> {
         let aws = self.aws()?;
         let name = input.name.trim();
@@ -300,11 +323,15 @@ impl Servers {
             .iter()
             .find(|image| image.id == input.image)
             .ok_or_else(|| bad("Unknown image"))?;
-        // Without a key of the person's own, only Tara signs in, with Lightsail's short-lived certificate.
         let (key, fingerprint) = match input.ssh_key.map(str::trim).filter(|key| !key.is_empty()) {
             Some(key) => rules::parse_ssh_key(key).map_err(bad)?,
             None => (String::new(), String::new()),
         };
+        if key.is_empty() && !input.tara_access {
+            return Err(bad(
+                "Nobody could sign in to it. Give an SSH public key, or let Tara sign in with a key of her own",
+            ));
+        }
         agreed(input.price_usd, plan.price)?;
 
         let id = Uuid::new_v4();
@@ -332,9 +359,13 @@ impl Servers {
         if have >= CATALOG.max_per_account {
             return Err(bad(&format!("You can have up to {} servers. Delete one first.", CATALOG.max_per_account)));
         }
+        self.can_start(account, plan.price).await?;
+        let first = rules::month_cost(plan.price, 1);
         sqlx::query(
-            "INSERT INTO core.server (id, account_id, name, plan, bundle_id, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, price, once, expires_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'provisioning', $11, $12, now() + make_interval(days => $13))",
+            "INSERT INTO core.server (id, account_id, name, plan, bundle_id, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, price, once, expires_at,
+                hours_paid, bill_month, month_hours, month_charged, tara_access)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'provisioning', $11, $12, now() + interval '1 hour',
+                1, date_trunc('month', now() AT TIME ZONE 'UTC')::date, 1, $13, $14)",
         )
         .bind(id)
         .bind(account)
@@ -348,11 +379,23 @@ impl Servers {
         .bind(&fingerprint)
         .bind(plan.price)
         .bind(once)
-        .bind(CATALOG.term_days)
+        .bind(first)
+        .bind(input.tara_access)
         .execute(&mut *tx)
         .await?;
-        charge(&mut tx, account, plan.price, &format!("server:{id}:term:1")).await?;
+        charge(&mut tx, account, first, &format!("server:{id}:hour:1")).await?;
         tx.commit().await?;
+
+        let mut keys: Vec<String> = Some(key).filter(|key| !key.is_empty()).into_iter().collect();
+        if input.tara_access {
+            match self.new_key(account, id, name).await {
+                Ok(public) => keys.push(public),
+                Err(error) => {
+                    self.fail_and_refund(id, "Tara's key could not be made").await?;
+                    return Err(error);
+                }
+            }
+        }
 
         let tags = [("tara2-server", id.to_string()), ("tara2-env", self.environment.to_string())];
         let tags: Vec<(&str, &str)> = tags.iter().map(|(key, value)| (*key, value.as_str())).collect();
@@ -362,7 +405,7 @@ impl Servers {
                 &instance,
                 &plan.bundle_id,
                 &image.id,
-                &rules::user_data(&image.ssh_user, &key),
+                &rules::user_data(&image.ssh_user, &keys),
                 &tags,
             )
             .await;
@@ -378,57 +421,32 @@ impl Servers {
         self.get(account, id).await
     }
 
-    /// For a server that never came up: marks it failed and gives its first term back, once.
+    /// For a server that never came up: marks it failed and gives its first hour back, once.
     async fn fail_and_refund(&self, id: Uuid, reason: &str) -> Result<()> {
         let mut tx = self.db.begin().await?;
-        let row = sqlx::query("UPDATE core.server SET status = 'failed', error = $2 WHERE id = $1 AND status = 'provisioning' RETURNING account_id, price")
-            .bind(id)
-            .bind(format!("It could not be made ({reason}). Your credit was returned."))
-            .fetch_optional(&mut *tx)
-            .await?;
-        let Some(row) = row else { return Ok(()) };
-        tara_wallet::grant_in(
-            &mut tx,
-            row.get("account_id"),
-            row.get("price"),
-            &format!("server:{id}:refund"),
-            "server_refund",
+        let row = sqlx::query(
+            "UPDATE core.server SET status = 'failed', error = $2 WHERE id = $1 AND status = 'provisioning'
+             RETURNING account_id, CASE WHEN hours_paid > 0 THEN month_charged ELSE price END AS paid",
         )
+        .bind(id)
+        .bind(format!("It could not be made ({reason}). Your credit was returned."))
+        .fetch_optional(&mut *tx)
         .await?;
+        let Some(row) = row else { return Ok(()) };
+        tara_wallet::grant_in(&mut tx, row.get("account_id"), row.get("paid"), &format!("server:{id}:refund"), "server_refund").await?;
         tx.commit().await?;
-        tracing::warn!(server = %id, reason, "server failed; term refunded");
+        tracing::warn!(server = %id, reason, "server failed; its first hour refunded");
+        self.forget_key(id).await;
         Ok(())
     }
 
-    /// Runs a shell command on the server as its SSH user, for Tara: to set it up, deploy and look at it.
-    pub async fn exec(&self, account: Uuid, id: Uuid, command: &str, seconds: u64) -> Result<Value> {
-        let aws = self.aws()?;
-        let (server, instance) = self.owned(account, id).await?;
-        if server.status != "active" {
-            return Err(Error(StatusCode::CONFLICT, format!("The server is {}, not running.", server.status)));
-        }
-        if command.trim().is_empty() || command.len() > 64_000 {
-            return Err(bad("Give a command of at most 64,000 characters"));
-        }
-        let access = aws
-            .call(
-                &self.client,
-                "GetInstanceAccessDetails",
-                &serde_json::json!({"instanceName": instance, "protocol": "ssh"}),
-            )
-            .await
-            .map_err(upstream)?;
-        tracing::info!(server = %id, %account, "command run on server");
-        ssh::run(&access["accessDetails"], command, std::time::Duration::from_secs(seconds.clamp(5, 900))).await
-    }
-
-    /// `action` is start, stop or reboot. A stopped server is still paid for by the term.
+    /// `action` is start, stop or reboot. A stopped server is still paid for, as the provider bills it.
     pub async fn power(&self, account: Uuid, id: Uuid, action: &str) -> Result<Server> {
         let aws = self.aws()?;
         let (server, instance) = self.owned(account, id).await?;
         if server.status != "active" {
             return Err(bad(match server.status.as_str() {
-                "suspended" => "This server is suspended. Renew it to start it again.",
+                "suspended" => "This server was stopped because credit ran out. Add credit and it starts by itself within a few minutes.",
                 "provisioning" => "This server is still being made.",
                 _ => "This server cannot be changed now.",
             }));
@@ -453,65 +471,73 @@ impl Servers {
         Ok(())
     }
 
-    /// Turning it on lets later terms be charged without asking again.
-    pub async fn auto_renew(&self, account: Uuid, id: Uuid, enabled: bool) -> Result<Server> {
-        self.owned(account, id).await?;
-        sqlx::query("UPDATE core.server SET auto_renew = $3 WHERE id = $1 AND account_id = $2")
-            .bind(id)
-            .bind(account)
-            .bind(enabled)
-            .execute(&self.db)
-            .await?;
-        self.get(account, id).await
-    }
-
-    /// Pays the next term now: for a suspended server, or one whose term ends within 7 days.
-    pub async fn renew(&self, account: Uuid, id: Uuid, price_usd: f64) -> Result<Server> {
-        self.aws()?;
-        let (server, instance) = self.owned(account, id).await?;
-        agreed(price_usd, (server.price_usd * 1000.0).round() as i64)?;
-        match self.charge_term(id, true).await? {
-            Charged::Renewed { restart: true } => self.restart(id, &instance).await,
-            Charged::Renewed { restart: false } => {}
-            Charged::NotDue => return Err(bad("A term can be renewed in its last 7 days, or while the server is suspended")),
+    /// A server starts only with credit for a few days, so it is not stopped again within the hour.
+    async fn can_start(&self, account: Uuid, price: i64) -> Result<()> {
+        let needed = rules::month_cost(price, CATALOG.start_hours);
+        if tara_wallet::balance(&self.db, account).await?.paid >= needed {
+            return Ok(());
         }
-        self.get(account, id).await
+        Err(Error(
+            StatusCode::PAYMENT_REQUIRED,
+            format!(
+                "Starting this server needs ${:.2} of credit, enough for {} hours. It is then paid by the hour, at most ${:.2} a month.",
+                usd(needed),
+                CATALOG.start_hours,
+                usd(price)
+            ),
+        ))
     }
 
-    /// Charges one more term to a server that is due or suspended. `early` allows the last 7 days of a term.
-    /// The row stays locked until the charge and the new end are saved together.
-    async fn charge_term(&self, id: Uuid, early: bool) -> Result<Charged> {
+    /// Pays every hour that has started and is not paid yet, as far as the end of its calendar month: call it again
+    /// until nothing is due. A suspended server starts again with one new hour. The row stays locked until the charge
+    /// and the new end are saved together, so an hour is never paid twice.
+    async fn charge_hours(&self, id: Uuid) -> Result<Charged> {
         let mut tx = self.db.begin().await?;
         let row = sqlx::query(
-            "SELECT account_id, status, price, terms_paid, expires_at <= now() + CASE WHEN $2 THEN interval '7 days' ELSE interval '0' END AS due
-             FROM core.server WHERE id = $1 FOR UPDATE",
+            "SELECT account_id, status, price, hours_paid, CASE WHEN bill_month = month THEN month_hours ELSE 0 END AS month_hours,
+                    CASE WHEN bill_month = month THEN month_charged ELSE 0 END AS month_charged, month::text AS month, start,
+                    CASE WHEN status = 'suspended' THEN 1 WHEN expires_at > now() THEN 0
+                         ELSE floor(extract(epoch FROM now() - expires_at) / 3600)::bigint + 1 END AS due,
+                    ceil(extract(epoch FROM (month + interval '1 month') - (start AT TIME ZONE 'UTC')) / 3600)::bigint AS left_in_month
+             FROM core.server,
+                  LATERAL (SELECT CASE WHEN status = 'suspended' THEN now() ELSE expires_at END AS start) s,
+                  LATERAL (SELECT date_trunc('month', start AT TIME ZONE 'UTC')::date AS month) m
+             WHERE id = $1 FOR UPDATE OF server",
         )
         .bind(id)
-        .bind(early)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(missing)?;
         let status: String = row.get("status");
         let suspended = status == "suspended";
-        if !(suspended || status == "active" && row.get::<bool, _>("due")) {
+        let hours = row.get::<i64, _>("due").min(row.get("left_in_month"));
+        if !(suspended || status == "active") || hours < 1 {
             return Ok(Charged::NotDue);
         }
-        let term: i32 = row.get::<i32, _>("terms_paid") + 1;
-        charge(&mut tx, row.get("account_id"), row.get("price"), &format!("server:{id}:term:{term}")).await?;
-        // A suspended server's new term starts now; a running one's follows the current term.
+        let month_hours = row.get::<i64, _>("month_hours") + hours;
+        let month_cost = rules::month_cost(row.get("price"), month_hours);
+        let amount = month_cost - row.get::<i64, _>("month_charged");
+        let paid = row.get::<i64, _>("hours_paid") + hours;
+        // Nothing more once the month has reached its price.
+        if amount > 0 {
+            charge(&mut tx, row.get("account_id"), amount, &format!("server:{id}:hour:{paid}")).await?;
+        }
         sqlx::query(
-            "UPDATE core.server SET terms_paid = $2, status = 'active', suspended_at = NULL,
-                    expires_at = CASE WHEN status = 'suspended' THEN now() ELSE expires_at END + make_interval(days => $3)
-             WHERE id = $1",
+            "UPDATE core.server SET hours_paid = $2, bill_month = $3::text::date, month_hours = $4, month_charged = month_charged_now, status = 'active',
+                    suspended_at = NULL, expires_at = CASE WHEN status = 'suspended' THEN now() ELSE expires_at END + make_interval(hours => $6)
+             FROM (SELECT $5::bigint AS month_charged_now) n WHERE id = $1",
         )
         .bind(id)
-        .bind(term)
-        .bind(CATALOG.term_days)
+        .bind(paid)
+        .bind(row.get::<String, _>("month"))
+        .bind(month_hours)
+        .bind(month_cost)
+        .bind(hours as i32)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        tracing::info!(server = %id, term, "server term paid");
-        Ok(Charged::Renewed { restart: suspended })
+        tracing::info!(server = %id, hours, amount, "server hours paid");
+        Ok(Charged::Paid { restart: suspended })
     }
 
     async fn restart(&self, id: Uuid, instance: &str) {
@@ -524,7 +550,7 @@ impl Servers {
         }
     }
 
-    /// Deletes the server and its disk. Nothing of the term is given back.
+    /// Deletes the server and its disk, and with it the charges. The hour that has started is not given back.
     pub async fn delete(&self, account: Uuid, id: Uuid) -> Result<()> {
         let (server, instance) = self.owned(account, id).await?;
         match server.status.as_str() {
@@ -547,6 +573,7 @@ impl Servers {
             .bind(id)
             .execute(&self.db)
             .await?;
+        self.forget_key(id).await;
         Ok(())
     }
 
@@ -599,7 +626,6 @@ impl Servers {
             let id: Uuid = row.get("id");
             match found.get(row.get::<String, _>("instance_name").as_str()) {
                 Some(instance) => {
-                    // The term starts being used when the machine is there, but was bought when it was asked for.
                     sqlx::query(
                         "UPDATE core.server SET power = $2, public_ip = $3,
                                 status = CASE WHEN status = 'provisioning' AND $2 = 'running' THEN 'active' ELSE status END
@@ -620,7 +646,7 @@ impl Servers {
         Ok(())
     }
 
-    /// One round: look at the provider, renew or suspend what has ended, delete what stayed unpaid. Several
+    /// One round: look at the provider, pay the hours that have started or suspend what has no credit, delete what stayed unpaid. Several
     /// copies of the core may do this at once: every step checks its row again as it changes it.
     pub async fn maintain(&self) -> Result<()> {
         let aws = self.aws()?;
@@ -628,53 +654,64 @@ impl Servers {
         let instances = aws.instances(&self.client).await.map_err(upstream)?;
         self.sync(&instances, None).await?;
         let found = by_name(&instances);
-        self.renew_due(&found).await?;
+        self.pay_due(&found).await?;
         self.stop_unpaid(aws, &found).await?;
         self.delete_unpaid().await?;
         self.delete_leftovers(aws, &found).await?;
         Ok(())
     }
 
-    /// Ended terms, and suspended servers set to renew, whose owner may have added credit since.
-    async fn renew_due(&self, found: &HashMap<&str, &Value>) -> Result<()> {
+    /// Servers whose paid time has ended, and suspended ones, whose owner may have added credit since.
+    async fn pay_due(&self, found: &HashMap<&str, &Value>) -> Result<()> {
         let rows = sqlx::query(
-            "SELECT id, instance_name, status, auto_renew FROM core.server
-             WHERE (status = 'active' AND expires_at <= now()) OR (status = 'suspended' AND auto_renew)",
+            "SELECT id, account_id, instance_name, status, price FROM core.server
+             WHERE (status = 'active' AND expires_at <= now()) OR status = 'suspended'",
         )
         .fetch_all(&self.db)
         .await?;
         for row in rows {
             let id: Uuid = row.get("id");
             let instance: String = row.get("instance_name");
-            if row.get::<bool, _>("auto_renew") {
-                // Never charge for a machine that is not there.
-                if !found.contains_key(instance.as_str()) {
-                    tracing::error!(server = %id, "server is missing at the provider; not renewed");
-                    continue;
-                }
-                match self.charge_term(id, false).await {
-                    Ok(Charged::Renewed { restart: true }) => self.restart(id, &instance).await,
-                    Ok(_) => {}
-                    Err(Error(StatusCode::PAYMENT_REQUIRED, _)) => {}
+            // Never charge for a machine that is not there.
+            if !found.contains_key(instance.as_str()) {
+                tracing::error!(server = %id, "server is missing at the provider; not charged");
+                continue;
+            }
+            if row.get::<String, _>("status") == "suspended" && self.can_start(row.get("account_id"), row.get("price")).await.is_err() {
+                continue;
+            }
+            loop {
+                match self.charge_hours(id).await {
+                    Ok(Charged::Paid { restart }) => {
+                        if restart {
+                            self.restart(id, &instance).await;
+                        }
+                    }
+                    Ok(Charged::NotDue) => break,
+                    Err(Error(StatusCode::PAYMENT_REQUIRED, _)) => {
+                        self.suspend(id).await?;
+                        break;
+                    }
                     Err(error) => {
-                        tracing::error!(server = %id, error = %error.1, "server renewal failed");
-                        continue;
+                        tracing::error!(server = %id, error = %error.1, "charging a server's hours failed");
+                        break;
                     }
                 }
             }
-            // Still ended: it was not paid. The check on the end keeps a term paid just now safe.
-            if row.get::<String, _>("status") == "active" {
-                let suspended = sqlx::query(
-                    "UPDATE core.server SET status = 'suspended', suspended_at = now() WHERE id = $1 AND status = 'active' AND expires_at <= now()",
-                )
+        }
+        Ok(())
+    }
+
+    /// The check on the end keeps an hour paid just now safe.
+    async fn suspend(&self, id: Uuid) -> Result<()> {
+        let suspended =
+            sqlx::query("UPDATE core.server SET status = 'suspended', suspended_at = now() WHERE id = $1 AND status = 'active' AND expires_at <= now()")
                 .bind(id)
                 .execute(&self.db)
                 .await?
                 .rows_affected();
-                if suspended == 1 {
-                    tracing::info!(server = %id, "server suspended: term ended unpaid");
-                }
-            }
+        if suspended == 1 {
+            tracing::info!(server = %id, "server suspended: credit ran out");
         }
         Ok(())
     }
@@ -766,7 +803,7 @@ mod tests {
 
     #[test]
     fn prices_are_the_providers_cost_with_30_percent() {
-        assert!(CATALOG.term_days >= 1 && CATALOG.suspend_grace_days >= 0 && !CATALOG.images.is_empty());
+        assert!(CATALOG.start_hours >= 1 && CATALOG.suspend_grace_days >= 0 && !CATALOG.images.is_empty());
         for plan in &CATALOG.plans {
             let cost: f64 = plan.aws_usd_per_month.parse().unwrap();
             assert_eq!(plan.price, (cost * 1300.0).round() as i64, "{}", plan.id);

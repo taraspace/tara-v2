@@ -35,7 +35,13 @@ Coding in two places, both through chat.
   `page.log`, and the project stays open. With `E2B_TEMPLATE_WEB` set, the `web` size starts with the packages installed
   and the dev server running; without it, `small` installs them. Build that template again after changing the starter.
 - While a file is being written, the reply's stream says `{"type":"writing","name","path"}` once per file, and web and desktop show "Writing app/page.tsx…".
-- Gaps: a site has no address of its own yet, so its page is gone when the machine stops; the CLI does not show `writing`; no MCP for Code (`ask_first` guards chat only); no save before a machine's time runs out, so unsaved work
+- **Taking a project out (`publish.rs`), both `ask_first`:** `save_to_github` makes a repository on the person's GitHub (private
+  unless they asked for public), pushes everything but secrets and packages, and the project lives there from then on.
+  `deploy_to_vercel` sends the files (pictures too, 4 MB in all) and the project's Environment values through Vercel's MCP
+  server with the person's sign-in, waits for the build and gives the project's public domain: a deployment's own address
+  asks strangers to sign in. `vercel_project` and `site_url` on `core.code_project` keep where it went. Both were tried for
+  real on 2027-01-01; a site with Environment values was not.
+- Gaps: no screen button for GitHub or Vercel, only Tara; the CLI does not show `writing`; no MCP for Code (`ask_first` guards chat only); no save before a machine's time runs out, so unsaved work
   on an expired machine is lost; never run against real E2B; Monaco loads from the jsDelivr CDN, not from our own build; a closed project's
   files cannot be read without opening it; desktop has no
   screen and no local tools; the CLI polls the chat every second rather than watching the stream; a device ask left

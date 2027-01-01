@@ -16,5 +16,6 @@ tara-files.workspace = true
 tara-sandboxes.workspace = true
 tara-secrets.workspace = true
 tara-spaces.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true

@@ -88,6 +88,14 @@ impl Code {
                 true,
             ),
             spec(
+                "deploy_to_vercel",
+                "to_vercel",
+                "Put a project live on the person's own Vercel, for anyone on the internet to open, and wait for the build: its files as they are on its machine, and its Environment values (sent to their Vercel project, never shown to you). The same project again updates the same site. Vercel must be connected (Connectors). Gives the url.".into(),
+                json!({"projectId": id, "name": {"type": "string", "maxLength": 60, "description": "For the address, the first time only; the project's own name if left out."}}),
+                &["projectId"],
+                true,
+            ),
+            spec(
                 "list_code_files",
                 "list_files",
                 "The project's files (path, size, changed), kept by Tara with no machine running, and how much of the account's storage is used. Start here: read and edit files with these tools, and open a machine only to build, test or preview. While a machine runs they work on it too.".into(),
@@ -286,6 +294,10 @@ impl Code {
                 let first = [("app/globals.css", input.styles), ("app/page.tsx", input.page)];
                 self.website(account, &input.name, &first, input.minutes, once).await?
             }
+            "deploy_to_vercel" => {
+                let input: ToVercel = parse(arguments)?;
+                self.to_vercel(account, input.project_id, input.name.as_deref(), once).await?
+            }
             "save_to_github" => {
                 let input: ToGithub = parse(arguments)?;
                 self.to_github(account, input.project_id, input.name.as_deref(), input.public.unwrap_or(false), once)
@@ -334,6 +346,13 @@ struct Create {
 struct Open {
     project_id: Uuid,
     minutes: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ToVercel {
+    project_id: Uuid,
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]

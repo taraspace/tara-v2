@@ -316,14 +316,14 @@ async fn servers_are_an_app_that_asks_before_it_spends() {
     let (status, servers) = call(&app, Some(&owner), "GET", "/v1/apps/servers", &[], None).await;
     assert_eq!(status, StatusCode::OK);
     for action in servers["actions"].as_array().unwrap() {
-        let reads = ["plans", "list", "firewall"].contains(&action["name"].as_str().unwrap());
+        let reads = ["plans", "list", "firewall", "live", "logs", "metrics"].contains(&action["name"].as_str().unwrap());
         assert_eq!(action["ask_first"], !reads, "{}", action["name"]);
     }
 
     let (status, plans) = call(&app, Some(&owner), "POST", "/v1/apps/servers/plans", &[], Some(json!({}))).await;
     assert_eq!((status, plans["result"]["available"].as_bool()), (StatusCode::OK, Some(false)));
     assert_eq!(plans["result"]["plans"][0]["priceUsd"], 9.1);
-    let buy = json!({"name": "Blog", "plan": "micro", "image": "debian_12", "sshKey": "ssh-ed25519 AAAA", "priceUsd": 9.1});
+    let buy = json!({"name": "Blog", "plan": "micro", "image": "debian_12", "sshKey": "ssh-ed25519 AAAA", "taraAccess": false, "priceUsd": 9.1});
     let path = "/v1/apps/servers/create";
     assert_eq!(
         call(&app, Some(&owner), "POST", path, &[], Some(buy.clone())).await.0,

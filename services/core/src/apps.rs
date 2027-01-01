@@ -686,6 +686,7 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         // The queue is watched on Gather's screen; a match both took up has a call to name.
         "meet_someone" | "accept_match" => ("gather", Some(result["code"].as_str().unwrap_or(""))),
         "save_meeting_profile" | "answer_meeting" | "host_open_meeting" | "change_open_meeting" => ("gather", Some("")),
+        "create_server" | "power_server" | "set_server_access" | "set_server_firewall" => ("servers", Some("")),
         "create_code_project" | "save_code_project" | "close_code_project" => ("code", result["id"].as_str()),
         "open_code_project" | "start_website" => {
             // Its page, when it has one that answers.

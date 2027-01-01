@@ -387,16 +387,25 @@ impl Code {
         Ok(())
     }
 
-    /// Writes `{FOLDER}/.env` on the machine from the vault, mode 600, and keeps it out of git. Nothing is logged.
-    async fn write_env(&self, account: Uuid, id: Uuid, sandbox: Uuid) -> Result<()> {
+    /// A project's variables with their values, for its machine and its host. Never for a tool's answer or a log.
+    pub(crate) async fn env_values(&self, account: Uuid, id: Uuid) -> Result<Vec<(String, String)>> {
         let prefix = Self::env_prefix(id);
-        let mut body = String::new();
+        let mut out = Vec::new();
         for s in self.secrets.list(account, false).await? {
             if let Some(name) = s.name.strip_prefix(&prefix)
                 && let Some(value) = self.secrets.named(account, &s.name).await?
             {
-                body.push_str(&format!("{name}={}\n", dotenv_quote(&value)));
+                out.push((name.to_owned(), value));
             }
+        }
+        Ok(out)
+    }
+
+    /// Writes `{FOLDER}/.env` on the machine from the vault, mode 600, and keeps it out of git. Nothing is logged.
+    async fn write_env(&self, account: Uuid, id: Uuid, sandbox: Uuid) -> Result<()> {
+        let mut body = String::new();
+        for (name, value) in self.env_values(account, id).await? {
+            body.push_str(&format!("{name}={}\n", dotenv_quote(&value)));
         }
         if body.is_empty() {
             // Nothing set: take away a file an earlier variable left, so a removed secret does not linger.
