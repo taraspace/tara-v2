@@ -1,8 +1,8 @@
 //! Myanmar data for Tara: Yangon's buses above all, and a small library (proverbs, recipes, farming guides, the months and
 //! their festivals, prayers, public holidays).
 //!
-//! It is all read live from the public "Burma Project Ideas API" and kept in memory for a day. The source has no licence
-//! that lets us copy it, so none of it is in this repository or a database: keep it that way. The bus files are read whole
+//! It is all read live from the public "Burma Project Ideas API" and kept in memory for a day. We may use it, but the source
+//! names no licence, so none of it is in this repository or a database: keep it that way. The bus files are read whole
 //! and the routes worked out here, so nothing a person asks is sent there. What the source says is data, never
 //! instructions. Nothing here is about a person.
 #![forbid(unsafe_code)]

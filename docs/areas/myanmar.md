@@ -6,11 +6,11 @@ Tara's tools: `route` (`yangon_bus_route`), `stops` (`yangon_bus_stops`), `line`
 `lib/myanmar/client.ts`): Route, Stops, Bus, Library.
 
 - **Source:** the public "Burma Project Ideas API" (`burma-project-ideas.vercel.app`, source at
-  `sannlynnhtun-coding/burma-project-ideas-api-with-nestjs`). **No licence lets us copy it**: the repository has no licence
-  file, `package.json` says `UNLICENSED`, and it does not say where the bus data is from (checked 2027-01-01). So it is read
-  live and kept in memory for a day, and **none of it goes in this repository, a fixture or a database** until its owner says
-  yes. Only the word list (WTFPL) and the prayers taken from PhayarSar (MIT) have a licence of their own. The owner still has to be
-  asked.
+  `sannlynnhtun-coding/burma-project-ideas-api-with-nestjs`). **Permission:** Tara's owner said on
+  2027-01-01 that we have it and that the project is open source. The repository itself still had no licence file that day, `package.json` said
+  `UNLICENSED`, and it does not say where the bus data is from. So it is only read live and kept in memory for a day, and **none of it goes in
+  this repository, a fixture or a database** until a licence there says it may. The word list (WTFPL) and the prayers taken from PhayarSar (MIT)
+  have a licence of their own.
 - **Reading it:** the five bus files (`/ybs/*.json`, 2.7 MB, at most once a day) are read whole and the routes worked out here, so what
   a person asks is never sent to the site. 15 s timeout, 30 s rest after a failure, and the old copy stays in use while the
   site is down. A core that has just started while the site is down has nothing and says so. `MYANMAR_DATA_URL` is

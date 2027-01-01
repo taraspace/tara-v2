@@ -107,7 +107,7 @@ everywhere. A new area gets a new file and one line below.
 - `files.md`: `crates/files`, stored text files
 - `pdf.md`: `crates/pdf`, opening and reading PDFs
 - `tipitaka.md`: `crates/tipitaka`, the Pali canon, own database
-- `myanmar.md`: `crates/myanmar`, Yangon buses, proverbs, recipes, read live from a site whose data we may not copy
+- `myanmar.md`: `crates/myanmar`, Yangon buses, proverbs, recipes, read live from another site, never copied here
 - `ml.md`: `ml/` (Python)
 - `tarac.md`: `tarac/` (C training stack)
 - `tarafold.md`: `crates/tarafold`, dataset analysis
