@@ -11,6 +11,8 @@
 #![forbid(unsafe_code)]
 
 mod git;
+mod machine;
+mod publish;
 mod tools;
 
 use base64::Engine as _;
@@ -52,6 +54,7 @@ pub struct Code {
     connectors: Connectors,
     secrets: tara_secrets::Secrets,
     files: tara_files::Files,
+    deployments: Option<tara_deployments::Deployments>,
 }
 
 #[derive(Debug, Serialize)]
@@ -165,7 +168,14 @@ impl Code {
             storage,
             connectors,
             secrets,
+            deployments: None,
         }
+    }
+
+    /// With what runs a project on a server of the member's own.
+    pub fn with_deployments(mut self, deployments: tara_deployments::Deployments) -> Self {
+        self.deployments = Some(deployments);
+        self
     }
 
     /// A project's own working files, for its owner only (404 for anyone else's project).
@@ -188,6 +198,7 @@ impl Code {
             .await?;
         let seen: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
         self.files.sync(account, id, &files, &seen).await?;
+        self.same_now(account, id).await?;
         tracing::info!(project = %id, %account, files = files.len(), "code project files imported");
         Ok(serde_json::json!({"imported": files.len()}))
     }
@@ -283,10 +294,21 @@ impl Code {
         let seconds = minutes.map(|m| m * 60);
         let source = Source::Chat { once };
         let sandbox = match (found.state.as_str(), found.sandbox_id) {
-            ("paused", Some(paused)) => self.sandboxes.resume(account, source, paused, seconds).await?,
+            ("paused", Some(paused)) => {
+                let sandbox = self.sandboxes.resume(account, source, paused, seconds).await?;
+                // The machine is awake either way; a copy that failed is worth a line, not its sleep.
+                if let Err(error) = self.push_changed(account, &found, sandbox.id).await {
+                    tracing::warn!(project = %id, %account, "copying changed files to a woken machine failed: {}", error.1);
+                }
+                sandbox
+            }
             _ => {
                 let sandbox = self.sandboxes.start(account, source, seconds, Some(&found.size)).await?;
-                if let Err(error) = self.restore(account, &found, sandbox.id).await {
+                let brought = match self.restore(account, &found, sandbox.id).await {
+                    Ok(()) => self.push_changed(account, &found, sandbox.id).await,
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = brought {
                     // A machine without the project is no use to anyone: stop it at once, so little is spent.
                     self.sandboxes.stop(account, sandbox.id).await.ok();
                     return Err(error);
@@ -373,16 +395,25 @@ impl Code {
         Ok(())
     }
 
-    /// Writes `{FOLDER}/.env` on the machine from the vault, mode 600, and keeps it out of git. Nothing is logged.
-    async fn write_env(&self, account: Uuid, id: Uuid, sandbox: Uuid) -> Result<()> {
+    /// A project's variables with their values, for its machine and its host. Never for a tool's answer or a log.
+    pub(crate) async fn env_values(&self, account: Uuid, id: Uuid) -> Result<Vec<(String, String)>> {
         let prefix = Self::env_prefix(id);
-        let mut body = String::new();
+        let mut out = Vec::new();
         for s in self.secrets.list(account, false).await? {
             if let Some(name) = s.name.strip_prefix(&prefix)
                 && let Some(value) = self.secrets.named(account, &s.name).await?
             {
-                body.push_str(&format!("{name}={}\n", dotenv_quote(&value)));
+                out.push((name.to_owned(), value));
             }
+        }
+        Ok(out)
+    }
+
+    /// Writes `{FOLDER}/.env` on the machine from the vault, mode 600, and keeps it out of git. Nothing is logged.
+    async fn write_env(&self, account: Uuid, id: Uuid, sandbox: Uuid) -> Result<()> {
+        let mut body = String::new();
+        for (name, value) in self.env_values(account, id).await? {
+            body.push_str(&format!("{name}={}\n", dotenv_quote(&value)));
         }
         if body.is_empty() {
             // Nothing set: take away a file an earlier variable left, so a removed secret does not linger.
@@ -399,6 +430,8 @@ impl Code {
         Ok(())
     }
 
+    /// Only for a machine just started: a website machine comes with a starter in `FOLDER`, which is cleared first so it
+    /// neither stops a clone nor mixes with what was saved.
     async fn restore(&self, account: Uuid, found: &Project, sandbox: Uuid) -> Result<()> {
         let run = |command: String, seconds: u64| async move { self.sandboxes.run(account, sandbox, &command, None, Some(seconds)).await };
         match found.home.as_str() {
@@ -409,8 +442,9 @@ impl Code {
                 let auth = auth_header(&token);
                 let url = quote(&format!("https://github.com/{repo}.git"));
                 let b = quote(branch);
-                let command =
-                    format!("git {auth} clone --quiet {url} {FOLDER} && cd {FOLDER} && (git checkout --quiet {b} 2>/dev/null || git checkout --quiet -b {b})");
+                let command = format!(
+                    "rm -rf {FOLDER} && git {auth} clone --quiet {url} {FOLDER} && cd {FOLDER} && (git checkout --quiet {b} 2>/dev/null || git checkout --quiet -b {b})"
+                );
                 let output = run(command, 160).await?;
                 if output.exit_code != Some(0) {
                     return Err(failed("Cloning the repository", &output));
@@ -419,7 +453,7 @@ impl Code {
             "snapshot" if found.snapshot_bytes.is_some() => {
                 let packed = self.storage.get(&key(account, found.id)).await?;
                 self.sandboxes.write_archive(account, sandbox, ARCHIVE, packed).await?;
-                let output = run(format!("mkdir -p /home/user && tar xzf {ARCHIVE} -C /home/user && rm -f {ARCHIVE}"), 120).await?;
+                let output = run(format!("mkdir -p {FOLDER} && find {FOLDER} -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {{}} + && tar xzf {ARCHIVE} -C /home/user && rm -f {ARCHIVE}"), 120).await?;
                 if output.exit_code != Some(0) {
                     return Err(failed("Unpacking the project", &output));
                 }
@@ -482,6 +516,10 @@ impl Code {
             }
             _ => {}
         }
+        // The work is kept by now: a copy that failed only means the files shown with no machine are the earlier ones.
+        if let Err(error) = self.pull(account, id, sandbox).await {
+            tracing::warn!(project = %id, %account, "taking in the machine's files failed: {}", error.1);
+        }
         tracing::info!(project = %id, %account, home = %found.home, "code project saved");
         self.get(account, id).await
     }
@@ -494,6 +532,9 @@ impl Code {
             _ => return Ok(found),
         };
         if found.home == "pause" {
+            if let Err(error) = self.pull(account, id, sandbox).await {
+                tracing::warn!(project = %id, %account, "taking in the machine's files failed: {}", error.1);
+            }
             self.sandboxes.pause(account, sandbox).await?;
         } else {
             let saved = self.save(account, id, None).await;

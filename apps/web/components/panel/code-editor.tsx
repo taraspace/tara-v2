@@ -8,14 +8,14 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Editor from "@monaco-editor/react";
 import { useTheme } from "next-themes";
-import { Braces, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FileText, Folder, FolderOpen, Image as ImageIcon, FilePlus2, RefreshCw, Settings2 } from "lucide-react";
+import { ArrowLeft, Braces, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FileText, Folder, FolderOpen, Image as ImageIcon, FilePlus2, RefreshCw, Settings2 } from "lucide-react";
 import { createTaraApps, createTaraSandboxes } from "@tara/sdk";
 
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { authorization } from "@/lib/core";
-import { CodePreview, PreviewBar, PreviewFrame, usePreview } from "@/components/panel/code-preview";
+import { PreviewControls, PreviewFrame, usePreview } from "@/components/panel/code-preview";
 import { CodeTerminal } from "@/components/panel/code-terminal";
 
 const FOLDER = "/home/user/project";
@@ -83,7 +83,10 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
   const [saved, setSaved] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const preview = usePreview(embedded === "run" ? (sandboxId ?? "") : "", saves, startOnPage);
+  const preview = usePreview(sandboxId ?? "", saves, startOnPage);
+  /** The page alone: one slim bar, and the other views wait in its menu. */
+  const page = view === "preview" && !!sandboxId;
+  const look = (choice: typeof view) => { if (choice === "terminal") setSeen(true); setView(choice); };
 
   const list = useCallback(async () => {
     setError(undefined);
@@ -199,18 +202,18 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
 
   return <div className="flex min-h-0 flex-1 flex-col">
     {embedded === "files" && actionsSlot && open ? createPortal(fileActions, actionsSlot) : null}
-    <div className={`items-center gap-2 border-b border-border px-2 py-1.5 ${embedded === "files" && (!open || actionsSlot) ? "hidden" : "flex"}`}>
-      {embedded ? null : <Button size="sm" variant="ghost" onClick={onBack}>← Projects</Button>}
-      <p className={`min-w-0 flex-1 truncate text-sm ${embedded === "run" ? "hidden" : ""}`}>{embedded ? null : name}{open ? <span className="text-muted-foreground">{embedded ? "" : " / "}{open}{text !== saved ? " •" : ""}</span> : null}</p>
-      {embedded === "run" ? null : extra}
-      <span role="group" aria-label="View" className={`flex rounded-md border border-border ${embedded === "files" ? "hidden" : ""}`}>
-        {(sandboxId ? (embedded === "run" ? (["preview", "terminal"] as const) : (["code", "both", "preview", "terminal"] as const)) : (["code"] as const)).map((choice) => <Button key={choice} size="xs" variant={view === choice ? "accent" : "ghost"} aria-pressed={view === choice} onClick={() => { if (choice === "terminal") setSeen(true); setView(choice); }}>{choice === "code" ? "Code" : choice === "both" ? "Both" : choice === "preview" ? "Page" : "Terminal"}</Button>)}
-      </span>
-      {embedded === "run" ? <>
-        {view === "preview" && sandboxId ? <PreviewBar preview={preview} onAsk={onAsk} /> : <span className="flex-1" />}
-        {extra}
-      </> : null}
-      {embedded === "run" || (embedded === "files" && actionsSlot) ? null : fileActions}
+    <div className={`items-center border-b border-border px-2 ${page ? "h-10 gap-0.5" : "gap-2 py-1.5"} ${embedded === "files" && (!open || actionsSlot) ? "hidden" : "flex"}`}>
+      {embedded ? null : <Button size="icon-sm" variant="ghost" aria-label="Back to projects" title="Back to projects" onClick={onBack}><ArrowLeft /></Button>}
+      <p className={`min-w-0 flex-1 truncate text-sm ${page ? "text-muted-foreground" : ""} ${embedded === "run" ? "hidden" : ""}`} title={page ? preview.url : undefined}>{embedded ? null : name}{open ? <span className="text-muted-foreground">{embedded ? "" : " / "}{open}{text !== saved ? " •" : ""}</span> : null}</p>
+      {embedded === "run" ? <span className="flex-1" /> : extra}
+      {page ? <PreviewControls preview={preview} onAsk={onAsk} views={[
+        ...(projectId && embedded !== "run" ? [{ label: "Code", show: () => look("code") }, { label: "Code and page", show: () => look("both") }] : []),
+        { label: "Terminal", show: () => look("terminal") },
+      ]} /> : <span role="group" aria-label="View" className={`flex rounded-md border border-border ${embedded === "files" ? "hidden" : ""}`}>
+        {(sandboxId ? (embedded === "run" || !projectId ? (["preview", "terminal"] as const) : (["code", "both", "preview", "terminal"] as const)) : (["code"] as const)).map((choice) => <Button key={choice} size="xs" variant={view === choice ? "accent" : "ghost"} aria-pressed={view === choice} onClick={() => look(choice)}>{choice === "code" ? "Code" : choice === "both" ? "Both" : choice === "preview" ? "Page" : "Terminal"}</Button>)}
+      </span>}
+      {embedded === "run" ? extra : null}
+      {embedded === "run" || (embedded === "files" && actionsSlot) || page || view === "terminal" ? null : fileActions}
     </div>
     {error ? <p role="alert" className="px-3 py-1 text-sm text-destructive">{error}</p> : null}
     <div className={`flex min-h-0 flex-1 ${view === "preview" || view === "terminal" ? "hidden" : ""}`}>
@@ -249,7 +252,7 @@ export function CodeEditor({ projectId, sandboxId, name, onBack, onAsk, startOnP
       </div>
     </div>
     {sandboxId && seen ? <div className={`flex min-h-0 flex-1 flex-col ${view === "terminal" ? "" : "hidden"}`}><CodeTerminal sandboxId={sandboxId} visible={view === "terminal"} /></div> : null}
-    {!sandboxId || view === "code" || view === "terminal" ? null : embedded === "run" ? <div className="flex min-h-0 flex-1 flex-col"><PreviewFrame preview={preview} /></div> : <div className={`flex min-h-0 flex-col ${view === "both" ? "h-1/2 border-t border-border" : "flex-1"}`}><CodePreview sandboxId={sandboxId} reloadKey={saves} onAsk={onAsk} port={startOnPage} /></div>}
+    {!sandboxId || view === "code" || view === "terminal" ? null : <div className={`flex min-h-0 flex-col ${view === "both" ? "h-1/2 border-t border-border" : "flex-1"}`}><PreviewFrame preview={preview} onAsk={onAsk} /></div>}
   </div>;
 }
 

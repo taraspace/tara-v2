@@ -3,7 +3,7 @@ import { TaraError, type TaraChat } from "@tara/sdk";
 
 import { chatClient } from "@/lib/chat/client";
 import { parseView, type OrbitView } from "@/lib/orbit/apps";
-import { usePanelStore, viewOf, type PanelState } from "@/stores/panel-store";
+import { KEPT_KEY, NEW_SESSION, usePanelStore, viewOf, type PanelState } from "@/stores/panel-store";
 
 type Options = {
   api: Pick<TaraChat, "orbit" | "saveOrbit">;
@@ -11,6 +11,9 @@ type Options = {
   /** How long changes are gathered before they are saved. */
   delayMs?: number;
 };
+
+/** Session storage: the sessions whose newest view had not reached the server when the page went away. */
+const UNSAVED_KEY = "tara:v2:unsaved";
 
 /** A new session is saved once its first message has arrived, which uploading pictures can delay. */
 const TRIES = 8;
@@ -22,6 +25,11 @@ export function createOrbitSync({ api, store, delayMs = 800 }: Options) {
   /** Views read before their session was opened, so it opens with its apps in place. */
   const early = new Map<string, OrbitView>();
   const asking = new Set<string>();
+  const late = new Set<string>();
+  try { for (const id of JSON.parse(sessionStorage.getItem(UNSAVED_KEY) ?? "[]") as string[]) late.add(id); } catch { /* none */ }
+  const noteUnsaved = () => {
+    try { sessionStorage.setItem(UNSAVED_KEY, JSON.stringify([...new Set([...waiting.keys(), ...late])])); } catch { /* private mode */ }
+  };
   const text = (state: PanelState) => JSON.stringify(viewOf(state));
 
   const save = (session: string, view: string, delay: number, tries: number) => {
@@ -29,7 +37,7 @@ export function createOrbitSync({ api, store, delayMs = 800 }: Options) {
     waiting.set(session, setTimeout(() => {
       waiting.delete(session);
       api.saveOrbit(session, JSON.parse(view) as object).then(
-        () => void saved.set(session, view),
+        () => { saved.set(session, view); noteUnsaved(); },
         (problem: unknown) => {
           // Anything newer is already waiting; what is refused for good is not sent again.
           if (waiting.has(session) || tries >= TRIES) return;
@@ -38,12 +46,17 @@ export function createOrbitSync({ api, store, delayMs = 800 }: Options) {
         },
       );
     }, delay));
+    noteUnsaved();
   };
 
   store.subscribe((state) => {
     const { session } = state;
     try {
-      sessionStorage.setItem("tara:v2:kept", JSON.stringify(state.kept));
+      // What is open now too, so a reload shows it again. In a team, the person's own apps are the ones put aside.
+      const now = state.stashed ?? { session, view: viewOf(state) };
+      const id = now.session ?? NEW_SESSION;
+      const others = Object.entries(state.kept).filter(([other]) => other !== id);
+      sessionStorage.setItem(KEPT_KEY, JSON.stringify(Object.fromEntries([...others, [id, now.view]])));
     } catch { /* private mode: this visit only */ }
     if (!session) return;
     const view = text(state);
@@ -78,6 +91,11 @@ export function createOrbitSync({ api, store, delayMs = 800 }: Options) {
         store.getState().restore(known);
       }
       const before = text(store.getState());
+      // Reloaded before the last change was saved: this browser's view is the newer one.
+      if (late.delete(session)) {
+        save(session, before, 0, 1);
+        return;
+      }
       try {
         const view = parseView(await api.orbit(session));
         const state = store.getState();

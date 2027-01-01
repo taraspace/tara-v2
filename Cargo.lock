@@ -4167,6 +4167,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "bytes",
  "hmac 0.12.1",
  "reqwest",
  "russh",
@@ -4174,7 +4175,10 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tara-auth",
  "tara-db",
+ "tara-mcp",
+ "tara-secrets",
  "tara-wallet",
  "tokio",
  "tracing",
@@ -4192,10 +4196,12 @@ dependencies = [
  "sqlx",
  "tara-connectors",
  "tara-db",
+ "tara-deployments",
  "tara-files",
  "tara-sandboxes",
  "tara-secrets",
  "tara-spaces",
+ "tokio",
  "tracing",
  "uuid",
 ]
@@ -4267,6 +4273,7 @@ dependencies = [
  "tara-markets",
  "tara-mcp",
  "tara-messages",
+ "tara-myanmar",
  "tara-nexteditor",
  "tara-notes",
  "tara-orbit",
@@ -4314,6 +4321,7 @@ name = "tara-deployments"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "serde",
  "serde_json",
  "sqlx",
@@ -4574,6 +4582,18 @@ dependencies = [
  "tara-realtime",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "tara-myanmar"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tara-db",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

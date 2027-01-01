@@ -6,7 +6,7 @@ use std::{
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use tara_db::{Error, Result, StatusCode, bad};
 use uuid::Uuid;
 
@@ -963,7 +963,7 @@ impl Claimed {
     pub async fn put_back(&self, db: &PgPool, wait: Duration, failed: bool) -> Result<()> {
         sqlx::query(
             "UPDATE core.turn SET status = 'queued', lease_until = NULL, attempts = attempts + $3::int,
-                 not_before = now() + make_interval(secs => $4)
+                 not_before = now() + make_interval(secs => CASE WHEN stop_requested THEN 0 ELSE $4 END)
              WHERE id = $1 AND epoch = $2 AND status = 'running'",
         )
         .bind(self.turn)
@@ -1762,16 +1762,13 @@ pub struct Work {
 
 pub(crate) const ISO: &str = "YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"";
 
-/// The person's chats, newest first: their own ones, or their sessions in `team`. `search` needs every word in the
-/// title or a message.
-pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) -> Result<Vec<Summary>> {
-    let words: Vec<String> = search
-        .split_whitespace()
-        .take(8)
-        .map(|word| format!("%{}%", word.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
-        .collect();
-    let rows = sqlx::query(
-        "SELECT c.id, c.title, to_char(c.updated_at AT TIME ZONE 'UTC', $3) AS updated_at,
+/// What a row of the list says, for the chats `$picked` chooses. Only those are looked into, and they come newest first,
+/// ties by id: the order a page's cursor follows. `$1` is who asks, `$2` the team (or null), `$3` how time is written.
+macro_rules! summaries {
+    ($picked:expr) => {
+        concat!(
+            "SELECT c.id, c.title, to_char(c.updated_at AT TIME ZONE 'UTC', $3) AS updated_at,
+                (extract(epoch FROM c.updated_at) * 1000000)::bigint AS at,
                 EXISTS (SELECT 1 FROM core.turn t WHERE t.chat_id = c.id AND t.status IN ('queued', 'running', 'waiting')) AS working,
                 EXISTS (SELECT 1 FROM core.turn t JOIN core.ask a ON a.turn_id = t.id WHERE t.chat_id = c.id AND t.status = 'waiting'
                         AND a.answered_at IS NULL AND a.closed_at IS NULL AND a.expires_at > now()) AS asking,
@@ -1779,43 +1776,153 @@ pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) 
                 coalesce((SELECT t.status = 'failed' FROM core.turn t WHERE t.chat_id = c.id AND t.parent_id IS NULL ORDER BY t.seq DESC LIMIT 1), false) AS failed,
                 w.id AS turn, to_char(w.created_at AT TIME ZONE 'UTC', $3) AS since,
                 (SELECT r.name FROM core.tool_run r WHERE r.turn_id = w.id AND r.finished_at IS NULL ORDER BY r.started_at DESC LIMIT 1) AS doing
-         FROM core.chat c
-         LEFT JOIN LATERAL (SELECT t.id, t.created_at FROM core.turn t
-                            WHERE t.chat_id = c.id AND t.parent_id IS NULL AND t.status IN ('queued', 'running', 'waiting')
-                            ORDER BY t.status = 'queued', t.seq LIMIT 1) w ON true
-         WHERE c.account_id = coalesce($4, $1) AND core.opens_chat(c.account_id, c.member_id, $1) AND c.archived_at IS NULL AND c.kind = 'session'
-           AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS word
+             FROM (",
+            $picked,
+            ") c
+             LEFT JOIN LATERAL (SELECT t.id, t.created_at FROM core.turn t
+                                WHERE t.chat_id = c.id AND t.parent_id IS NULL AND t.status IN ('queued', 'running', 'waiting')
+                                ORDER BY t.status = 'queued', t.seq LIMIT 1) w ON true
+             ORDER BY c.updated_at DESC, c.id DESC"
+        )
+    };
+}
+
+/// The sessions `$1` may see in this place. Every list starts from exactly this, so no way of asking shows more.
+macro_rules! listed {
+    () => {
+        "SELECT c.id, c.title, c.updated_at, c.pinned_at FROM core.chat c
+         WHERE c.account_id = coalesce($2, $1) AND core.opens_chat(c.account_id, c.member_id, $1) AND c.archived_at IS NULL AND c.kind = 'session'"
+    };
+}
+
+fn summary(row: &PgRow) -> Summary {
+    Summary {
+        id: row.get("id"),
+        title: row.get("title"),
+        updated_at: row.get("updated_at"),
+        working: row.get("working"),
+        asking: row.get("asking"),
+        pinned: row.get("pinned"),
+        failed: row.get("failed"),
+        work: row.get::<Option<Uuid>, _>("turn").map(|turn| Work {
+            turn,
+            since: row.get("since"),
+            doing: row.get("doing"),
+        }),
+    }
+}
+
+/// The person's chats, newest first: their own ones, or their sessions in `team`. `search` needs every word in the
+/// title or a message. This is the whole list (at most 200, pinned ones never left out), as apps that do not page ask
+/// for it, and as searching does.
+pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) -> Result<Vec<Summary>> {
+    let words: Vec<String> = search
+        .split_whitespace()
+        .take(8)
+        .map(|word| format!("%{}%", word.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
+        .collect();
+    let rows = sqlx::query(summaries!(concat!(
+        listed!(),
+        " AND NOT EXISTS (SELECT 1 FROM unnest($4::text[]) AS word
                            WHERE c.title NOT ILIKE word AND NOT EXISTS (
                                SELECT 1 FROM core.turn t JOIN core.message m ON m.turn_id = t.id
                                WHERE t.chat_id = c.id AND t.parent_id IS NULL AND m.body->>'role' <> 'tool' AND m.body->>'content' ILIKE word))
-         ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200",
-    )
+         ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200"
+    )))
     .bind(account)
-    .bind(words)
-    .bind(ISO)
     .bind(team)
+    .bind(ISO)
+    .bind(words)
     .fetch_all(db)
     .await?;
-    let mut found: Vec<Summary> = rows
-        .into_iter()
-        .map(|row| Summary {
-            id: row.get("id"),
-            title: row.get("title"),
-            updated_at: row.get("updated_at"),
-            working: row.get("working"),
-            asking: row.get("asking"),
-            pinned: row.get("pinned"),
-            failed: row.get("failed"),
-            work: row.get::<Option<Uuid>, _>("turn").map(|turn| Work {
-                turn,
-                since: row.get("since"),
-                doing: row.get("doing"),
-            }),
-        })
-        .collect();
-    // Pinned ones are read first only so that an old one is never past the limit. Every client gets the newest first.
-    found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    Ok(found)
+    Ok(rows.iter().map(summary).collect())
+}
+
+/// Where a page ended: the time (in microseconds) and id of its last chat. It is only a place in an order, never a
+/// right to anything: the query that follows it still shows the caller's own sessions.
+#[derive(Clone, Copy)]
+pub struct Cursor {
+    at: i64,
+    id: Uuid,
+}
+
+impl Cursor {
+    pub fn parse(text: &str) -> Result<Self> {
+        text.split_once('.')
+            .and_then(|(at, id)| {
+                let at = at.parse().ok().filter(|at| (0..100_000_000_000_000_000).contains(at))?;
+                Some(Self { at, id: id.parse().ok()? })
+            })
+            .ok_or_else(|| bad("That is not a place in the list"))
+    }
+}
+
+pub const PAGE: u32 = 30;
+const MAX_PAGE: u32 = 100;
+
+/// A part of the list. `chats` are the unpinned sessions after the cursor, newest first, and `next` is where they end,
+/// if there are more.
+#[derive(Serialize)]
+pub struct Page {
+    pub chats: Vec<Summary>,
+    /// With the first page only: what must show however old it is (see [`also`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub also: Option<Vec<Summary>>,
+    pub next: Option<String>,
+}
+
+/// One page, by keyset: `chat_live_kind_idx` gives the order and the cursor is where to go on, so a deep page costs what
+/// the first does. Without a cursor it also says what must always show.
+pub async fn page(db: &PgPool, account: Uuid, team: Option<Uuid>, after: Option<Cursor>, limit: u32, open: Option<Uuid>) -> Result<Page> {
+    let limit = limit.clamp(1, MAX_PAGE) as usize;
+    // One more than asked for says whether there is a next page. The bound on `updated_at` alone is what the index uses.
+    let rows = sqlx::query(summaries!(concat!(
+        listed!(),
+        " AND c.pinned_at IS NULL
+           AND c.updated_at <= coalesce(timestamptz 'epoch' + $4::bigint * interval '1 microsecond', 'infinity')
+           AND (c.updated_at < coalesce(timestamptz 'epoch' + $4::bigint * interval '1 microsecond', 'infinity') OR c.id < $5)
+         ORDER BY c.updated_at DESC, c.id DESC LIMIT $6"
+    )))
+    .bind(account)
+    .bind(team)
+    .bind(ISO)
+    .bind(after.map(|after| after.at))
+    .bind(after.map(|after| after.id))
+    .bind(limit as i64 + 1)
+    .fetch_all(db)
+    .await?;
+    let next = (rows.len() > limit).then(|| {
+        let last = &rows[limit - 1];
+        format!("{}.{}", last.get::<i64, _>("at"), last.get::<Uuid, _>("id"))
+    });
+    let chats = rows.iter().take(limit).map(summary).collect();
+    let also = match after {
+        Some(_) => None,
+        None => Some(also(db, account, team, open).await?),
+    };
+    Ok(Page { chats, also, next })
+}
+
+/// What no page may leave out: pinned sessions, those with a reply or a background job under way (all of them, so a
+/// client knows that any other it holds is at rest), and the one the person has open.
+async fn also(db: &PgPool, account: Uuid, team: Option<Uuid>, open: Option<Uuid>) -> Result<Vec<Summary>> {
+    let rows = sqlx::query(summaries!(concat!(
+        "(",
+        listed!(),
+        " AND c.pinned_at IS NOT NULL ORDER BY c.updated_at DESC LIMIT 200)
+         UNION (",
+        listed!(),
+        " AND c.id IN (SELECT t.chat_id FROM core.turn t WHERE t.account_id = $1 AND t.status IN ('queued', 'running', 'waiting')
+                       UNION ALL SELECT j.chat_id FROM core.background_job j WHERE j.account_id = $1 AND j.status = 'running'
+                       UNION ALL SELECT $4::uuid))"
+    )))
+    .bind(account)
+    .bind(team)
+    .bind(ISO)
+    .bind(open)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.iter().map(summary).collect())
 }
 
 /// One tool call of the person's own reply or helper, with the whole of its arguments and result.
@@ -2259,8 +2366,8 @@ const STOP_SQL: &str = "UPDATE core.turn SET stop_requested = true,
     WHERE status IN ('queued', 'running', 'waiting') AND (parent_id IS NOT NULL) = $3
       AND CASE WHEN $1::uuid IS NULL THEN chat_id = $2 ELSE (id = $1 OR parent_id = $1) END";
 
-/// Stops a reply and its subagents.
-pub async fn stop(db: &PgPool, account: Uuid, turn: Uuid) -> Result<()> {
+/// Stops a reply and its subagents. Gives back each one stopped, and whether it ended here (nothing was working on it).
+pub async fn stop(db: &PgPool, account: Uuid, turn: Uuid) -> Result<Vec<(Uuid, bool)>> {
     status(db, account, turn).await?;
     // Everyone sees the shared Fellow work. Whoever asked stops it, and so do the owner and admins.
     let may: bool = sqlx::query_scalar(
@@ -2279,12 +2386,16 @@ pub async fn stop(db: &PgPool, account: Uuid, turn: Uuid) -> Result<()> {
         ));
     }
     let mut tx = db.begin().await?;
+    let mut stopped = Vec::new();
+    let sql = format!("{STOP_SQL} RETURNING id, status");
     for subagents in [false, true] {
-        sqlx::query(STOP_SQL).bind(turn).bind(None::<Uuid>).bind(subagents).execute(&mut *tx).await?;
+        for row in sqlx::query(&sql).bind(turn).bind(None::<Uuid>).bind(subagents).fetch_all(&mut *tx).await? {
+            stopped.push((row.get("id"), row.get::<String, _>("status") == "stopped"));
+        }
     }
     close_asks(&mut tx, Some(turn), None).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(stopped)
 }
 
 /// The team that owns this chat, if one does. Says nothing about who may open it.

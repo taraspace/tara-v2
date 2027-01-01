@@ -13,7 +13,7 @@ use tara_auth::{User, Via};
 use tara_db::{Error, Result, StatusCode};
 use tara_teams::Place;
 use tokio::{
-    sync::{Semaphore, watch},
+    sync::{Semaphore, broadcast, watch},
     task::JoinSet,
 };
 use uuid::Uuid;
@@ -163,6 +163,8 @@ pub(crate) fn team_payer(team: Uuid, member: Uuid) -> User {
 
 async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bool>) {
     let started = Instant::now();
+    // Listened to from the start, so a Stop pressed while the turn is being set up is not missed.
+    let stops = chat.live.stops();
     // A lookup that fails only leaves the team tools out.
     claimed.teams = claimed.team.is_none() && chat.teams.allows(&chat.db, claimed.account).await.unwrap_or(false);
     // Read once for the whole reply.
@@ -186,7 +188,7 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
     } else {
         tokio::select! {
             outcome = steps(&chat, &claimed, &run) => outcome.unwrap_or_else(|error| Outcome::Retry { why: error.1, busy: false }),
-            outcome = hold(&chat, &claimed, &run) => outcome,
+            outcome = hold(&chat, &claimed, &run, stops) => outcome,
             _ = hand_back.wait_for(|stop| *stop) => Outcome::HandBack,
         }
     };
@@ -266,11 +268,27 @@ async fn run(chat: Chat, mut claimed: Claimed, mut hand_back: watch::Receiver<bo
     profile::save(&chat.db, claimed.turn, "core", &body).await;
 }
 
-/// Keeps the turn while it is worked on. Returns only when the work should end.
-async fn hold(chat: &Chat, claimed: &Claimed, run: &Run) -> Outcome {
+/// Waits until `turn` is said to be stopping, or some of what was said was missed.
+async fn nudged(stops: &mut broadcast::Receiver<Uuid>, turn: Uuid) {
+    loop {
+        match stops.recv().await {
+            Ok(other) if other != turn => {}
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Err(broadcast::error::RecvError::Closed) => std::future::pending().await,
+        }
+    }
+}
+
+/// Keeps the turn while it is worked on. Returns only when the work should end, which drops whatever the turn was
+/// doing: the model's stream, a tool, a wait.
+async fn hold(chat: &Chat, claimed: &Claimed, run: &Run, mut stops: broadcast::Receiver<Uuid>) -> Outcome {
     let mut heard = Instant::now();
     loop {
-        tokio::time::sleep(chat.limits.heartbeat).await;
+        // Stop is looked at the moment it is pressed, not at the next beat.
+        tokio::select! {
+            () = tokio::time::sleep(chat.limits.heartbeat) => {}
+            () = nudged(&mut stops, claimed.turn) => {}
+        }
         match claimed.beat(&chat.db, chat.limits.lease).await {
             Ok(Some((false, steered))) => {
                 heard = Instant::now();
@@ -991,6 +1009,15 @@ async fn tool_surface(chat: &Chat, claimed: &Claimed, place: Option<&Place>, mes
     }
 }
 
+/// The `path` of a tool call still being written, once it is whole. Only where it comes first, so a file's words that
+/// look like one are never taken for it, and at most once for each piece of a short beginning.
+fn path_in(arguments: &str) -> Option<&str> {
+    let head = arguments.get(..arguments.floor_char_boundary(400))?;
+    let after = head.split_once("\"path\"")?.1.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let (path, _) = after.split_once('"')?;
+    (!path.is_empty() && !path.contains('\\') && !path.contains(char::is_control)).then_some(path)
+}
+
 /// Kits put in place from the person's own words, at most: each is paid for on every step from then on.
 const READY_KITS: usize = 2;
 
@@ -1298,7 +1325,13 @@ async fn ask(
                 {
                     entry.0 = name.to_owned();
                 }
-                entry.1.push_str(call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or(""));
+                let piece = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("");
+                // A long file takes many seconds to write, and until the call runs nothing else says so. Once a file.
+                let named = path_in(&entry.1).is_some();
+                entry.1.push_str(piece);
+                if !named && let Some(path) = path_in(&entry.1) {
+                    run.out.say(&json!({"type": "writing", "name": entry.0, "path": path}));
+                }
                 // What the provider wants back with this call: Gemini refuses the next step without its signature.
                 if call["extra_content"].is_object() {
                     entry.2 = call["extra_content"].clone();
@@ -1816,5 +1849,20 @@ mod approval_tests {
         assert!(!needs_approval(Standard, true, None));
         assert!(!needs_approval(Strict, true, None));
         assert!(!needs_approval(Yolo, true, None));
+    }
+}
+
+#[cfg(test)]
+mod writing_tests {
+    use super::path_in;
+
+    #[test]
+    fn the_file_being_written_is_named_as_soon_as_its_path_is_whole() {
+        assert_eq!(path_in(r#"{"project_id": "x", "pa"#), None);
+        assert_eq!(path_in(r#"{"path": "app/pa"#), None);
+        assert_eq!(path_in(r#"{"path": "app/page.tsx", "content": "ex"#), Some("app/page.tsx"));
+        assert_eq!(path_in(r#"{"path":"", "content""#), None);
+        // Only a beginning is looked at.
+        assert_eq!(path_in(&format!(r#"{{"content": "{}", "path": "a"}}"#, "x".repeat(500))), None);
     }
 }

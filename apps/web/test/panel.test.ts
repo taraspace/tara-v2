@@ -222,6 +222,16 @@ describe("Orbit", () => {
     expect(store.getState().preview).toBeNull();
   });
 
+  test("a page Tara started shows even when another app is open; her other changes stay behind it", () => {
+    const store = createPanelStore(() => memory(), () => undefined);
+    store.getState().launch("connectors");
+    store.getState().reveal({ app: "code", id: "p1" }, true);
+    expect(store.getState().active).toBe("connectors");
+    store.getState().reveal({ app: "code", id: "preview:0b1c:3000" }, true);
+    expect(store.getState().active).toBe("code");
+    expect(store.getState().preview).toEqual({ sandboxId: "0b1c", port: 3000 });
+  });
+
   test("builderstack icons load from our site only when imported", () => {
     const plain = buildRunnerHtml({ "App.jsx": "export default () => null" }, "https://taraspace.space");
     expect(plain).not.toContain(BUILDERSTACK_PATH);

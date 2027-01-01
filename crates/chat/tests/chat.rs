@@ -134,6 +134,13 @@ async fn provider(State(model): State<Arc<Model>>, Json(body): Json<Value>) -> R
         for part in 0..count.parse::<usize>().unwrap() {
             deltas.extend(call(part, "spawn_agent", &json!({"task": format!("part {part}")})));
         }
+    } else if said == "silent" {
+        // Nothing comes back: not even the start of an answer.
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    } else if said == "write a long file" {
+        // Half of the call's arguments, then a long wait for the rest.
+        deltas.extend(call(0, "note", &json!({"q": "x".repeat(200)})));
+        pause = Duration::from_secs(30);
     } else if said == "ponder" {
         deltas.push(json!({"reasoning_content": "hmm "}));
         pause = Duration::from_secs(10);
@@ -782,6 +789,103 @@ async fn stop_ends_a_reply_and_its_subagents_and_the_chat_goes_on() {
     assert_eq!(statuses(&value)[2], "done", "{value}");
 }
 
+/// Presses Stop and returns once the reply has ended, well before any heartbeat, model or tool would end it.
+async fn stop_now(s: &Setup, token: &str, chat: Uuid, turn: Uuid) -> Value {
+    let started = Instant::now();
+    assert_eq!(
+        request(&s.app, token, "POST", &format!("/v1/turns/{turn}/stop"), None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let value = settled(s, token, chat).await;
+    assert!(started.elapsed() < Duration::from_secs(5), "stopping took {:?}", started.elapsed());
+    value
+}
+
+/// A worker that would take a minute to look by itself, so only being told of Stop ends a reply in time.
+fn slow_to_beat(s: &mut Setup) {
+    s.chat.limits.heartbeat = Duration::from_secs(60);
+    s.chat.limits.lease = Duration::from_secs(120);
+}
+
+#[tokio::test]
+async fn stop_while_a_call_is_being_written_ends_the_reply_and_runs_nothing() {
+    let Some(mut s) = setup().await else { return };
+    slow_to_beat(&mut s);
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    s.worker();
+    let turn = send(&s, &token, chat, "write a long file").await;
+    until("the model to be asked", || s.model.calls.load(Ordering::SeqCst) == 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let value = stop_now(&s, &token, chat, turn).await;
+    assert_eq!(statuses(&value), ["stopped"], "{value}");
+    assert!(s.tools.ran("note").is_empty(), "a half-written call never runs");
+    send(&s, &token, chat, "still there").await;
+    let value = settled(&s, &token, chat).await;
+    assert_eq!(statuses(&value), ["stopped", "done"], "{value}");
+}
+
+#[tokio::test]
+async fn stop_before_the_models_first_byte_ends_the_reply_at_once() {
+    let Some(mut s) = setup().await else { return };
+    slow_to_beat(&mut s);
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    s.worker();
+    let turn = send(&s, &token, chat, "silent").await;
+    until("the model to be asked", || s.model.calls.load(Ordering::SeqCst) == 1).await;
+    // The Stop reaches another copy of the core than the one working on the reply.
+    let redis = std::env::var("TEST_REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
+    let live = Live::connect(&redis).await.expect("Redis");
+    s.app = router(Chat::new(
+        s.db.clone(),
+        s.auth.clone(),
+        s.chat.gateway.clone(),
+        live,
+        s.tools.clone(),
+        s.chat.limits.clone(),
+    ));
+    let value = stop_now(&s, &token, chat, turn).await;
+    assert_eq!(statuses(&value), ["stopped"], "{value}");
+    assert_eq!(said(&value), ["silent"]);
+}
+
+#[tokio::test]
+async fn stop_while_a_tool_runs_ends_the_reply_and_never_runs_it_again() {
+    let Some(mut s) = setup().await else { return };
+    slow_to_beat(&mut s);
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    s.worker();
+    let turn = send(&s, &token, chat, "use slow_note").await;
+    until("the tool to run", || s.tools.ran("slow_note").len() == 1).await;
+    let value = stop_now(&s, &token, chat, turn).await;
+    assert_eq!(statuses(&value), ["stopped"], "{value}");
+    send(&s, &token, chat, "did it happen").await;
+    settled(&s, &token, chat).await;
+    assert_eq!(s.tools.ran("slow_note").len(), 1, "an action is never run twice");
+    let last = s.model.seen.lock().unwrap().last().unwrap().to_string();
+    assert!(last.contains("It may or may not have happened"), "{last}");
+}
+
+/// Nothing works on a reply that waits its turn (or a retry, or its helpers), so Stop itself tells whoever watches.
+#[tokio::test]
+async fn stopping_a_reply_nothing_works_on_tells_its_watchers() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    let chat = Uuid::new_v4();
+    let turn = send(&s, &token, chat, "hello").await;
+    let (app, watching, path) = (s.app.clone(), token.clone(), format!("/v1/turns/{turn}/events"));
+    let watch = tokio::spawn(async move { request(&app, &watching, "GET", &path, None).await });
+    // Past the first seconds, when a quiet stream is only looked at every ten.
+    tokio::time::sleep(Duration::from_millis(5600)).await;
+    let started = Instant::now();
+    request(&s.app, &token, "POST", &format!("/v1/turns/{turn}/stop"), None).await;
+    let (_, events) = watch.await.unwrap();
+    assert!(events.contains(r#""status":"stopped""#), "{events}");
+    assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+}
+
 #[tokio::test]
 async fn only_the_owner_signed_in_can_reach_a_chat() {
     let Some(s) = setup().await else { return };
@@ -915,6 +1019,117 @@ async fn the_list_says_what_is_pinned_and_what_is_being_worked_on() {
     assert_eq!(patch(json!({"pinned": false, "title": "Renamed"})).await, StatusCode::NO_CONTENT);
     let chats = list().await;
     assert_eq!((&chats[1]["title"], &chats[1]["pinned"]), (&json!("Renamed"), &json!(false)));
+}
+
+#[tokio::test]
+async fn the_list_comes_a_page_at_a_time_and_a_cursor_opens_nobody_elses() {
+    let Some(s) = setup().await else { return };
+    let (me, token) = sign_in(&s.db).await;
+    let (them, theirs) = sign_in(&s.db).await;
+    // Seven sessions of each, every two made at the same microsecond, so only the id puts those in order.
+    for account in [me, them] {
+        sqlx::query("INSERT INTO core.account (id) VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(account)
+            .execute(&s.db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO core.chat (id, account_id, title, updated_at)
+             SELECT gen_random_uuid(), $1, 'chat ' || n, timestamptz '2026-01-01 00:00:00.000123+00' + (n / 2) * interval '1 day'
+             FROM generate_series(1, 7) n",
+        )
+        .bind(account)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    }
+    let get = async |token: &str, query: String| {
+        let (status, text) = request(&s.app, token, "GET", &format!("/v1/chats{query}"), None).await;
+        (status, serde_json::from_str::<Value>(&text).unwrap_or(Value::Null))
+    };
+    let ids = |list: &Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|chat| chat["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let ordered = async |account: Uuid| {
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM core.chat WHERE account_id = $1 ORDER BY updated_at DESC, id DESC")
+            .bind(account)
+            .fetch_all(&s.db)
+            .await
+            .unwrap()
+            .iter()
+            .map(Uuid::to_string)
+            .collect::<Vec<_>>()
+    };
+    let mine = ordered(me).await;
+
+    // Without `limit` or `cursor` it is the whole list, in the shape older apps read.
+    let (_, whole) = get(&token, String::new()).await;
+    assert_eq!((ids(&whole["chats"]).len(), whole.as_object().unwrap().len()), (7, 1));
+
+    // Page by page: every session once, in order, across ties.
+    let (_, first) = get(&token, "?limit=3".into()).await;
+    assert_eq!(first["also"], json!([]));
+    let mut seen = ids(&first["chats"]);
+    let mut next = first["next"].as_str().map(str::to_owned);
+    let middle = next.clone().unwrap();
+    while let Some(cursor) = next {
+        let (_, page) = get(&token, format!("?limit=3&cursor={cursor}")).await;
+        assert!(page.get("also").is_none());
+        seen.extend(ids(&page["chats"]));
+        next = page["next"].as_str().map(str::to_owned);
+    }
+    assert_eq!(seen, mine);
+    // A page that ends exactly at the end says so.
+    assert_eq!(get(&token, "?limit=7".into()).await.1["next"], Value::Null);
+    // The server's bounds.
+    assert_eq!(ids(&get(&token, "?limit=0".into()).await.1["chats"]).len(), 1);
+    assert_eq!(get(&token, "?limit=100000".into()).await.0, StatusCode::OK);
+    for bad in [
+        "x",
+        "1.x",
+        "-1.00000000-0000-0000-0000-000000000000",
+        "999999999999999999.00000000-0000-0000-0000-000000000000",
+    ] {
+        assert_eq!(get(&token, format!("?cursor={bad}")).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // Pinned and worked-on sessions, and the open one, come with the first page however old they are.
+    let (pinned, busy, open) = (&mine[6], &mine[5], &mine[4]);
+    assert_eq!(
+        request(&s.app, &token, "PATCH", &format!("/v1/chats/{pinned}"), Some(json!({"pinned": true})))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    sqlx::query("INSERT INTO core.turn (id, chat_id, account_id, model, status, not_before) VALUES ($1, $2, $3, 'm', 'queued', now() + interval '1 day')")
+        .bind(Uuid::new_v4())
+        .bind(busy.parse::<Uuid>().unwrap())
+        .bind(me)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    let (_, first) = get(&token, format!("?limit=2&open={open}")).await;
+    assert_eq!(ids(&first["chats"]), mine[..2]);
+    assert_eq!(ids(&first["also"]), [open.clone(), busy.clone(), pinned.clone()]);
+    assert_eq!((&first["also"][1]["working"], &first["also"][2]["pinned"]), (&json!(true), &json!(true)));
+    // A pinned one is not in the pages too.
+    let (_, rest) = get(&token, format!("?limit=100&cursor={}", first["next"].as_str().unwrap())).await;
+    assert_eq!(ids(&rest["chats"]), mine[2..6]);
+
+    // Another person's cursor and chat ids are a place in one's own list and nothing more.
+    let (_, page) = get(&theirs, format!("?limit=100&cursor={middle}")).await;
+    let other = ordered(them).await;
+    assert!(ids(&page["chats"]).iter().all(|id| other.contains(id)));
+    let (_, page) = get(&theirs, format!("?limit=100&open={open}")).await;
+    assert!(ids(&page["chats"]).iter().chain(&ids(&page["also"])).all(|id| other.contains(id)));
+    // Nor does paging open a way in for a key that may not list.
+    let key = add_key(&s.auth, me, "ci", "gateway").await.unwrap().key;
+    assert_eq!(get(&key, "?limit=3".into()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(get("nobody", "?limit=3".into()).await.0, StatusCode::UNAUTHORIZED);
 }
 
 /// Many people with many chats at once, on two copies. `CHAT_LOAD_PEOPLE` raises the size for a load run.

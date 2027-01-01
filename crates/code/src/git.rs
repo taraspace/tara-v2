@@ -137,6 +137,7 @@ impl Code {
             .bind(account)
             .execute(&self.db)
             .await?;
+        self.same_now(account, id).await?;
         tracing::info!(project = %id, %account, files = diff.count(), "code project committed");
         Ok(json!({"commit": made, "files": diff.count()}))
     }

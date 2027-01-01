@@ -18,7 +18,9 @@ use uuid::Uuid;
 
 pub mod catalog;
 pub mod rules;
+mod site;
 mod tools;
+pub use site::Site;
 
 pub use tools::Spec;
 
@@ -80,6 +82,21 @@ fn read(row: &PgRow) -> Row {
 fn not_found(what: &str) -> Error {
     Error(StatusCode::NOT_FOUND, format!("There is no such {what}"))
 }
+
+/// The one web server every app and site on a machine shares: started once, certificates by itself.
+pub(crate) const CADDY: &str = r#"mkdir -p /opt/tara/caddy/sites
+docker network inspect tara-web >/dev/null 2>&1 || docker network create tara-web >/dev/null
+[ -f /opt/tara/caddy/Caddyfile ] || printf 'import /etc/caddy/sites/*\n' > /opt/tara/caddy/Caddyfile
+if ! docker ps -a --format '{{.Names}}' | grep -qx tara-caddy; then
+  if ss -ltnH '( sport = :80 or sport = :443 )' 2>/dev/null | grep -q .; then
+    echo "Something else already answers on port 80 or 443 of this server. It was left as it is, and nothing was put online"; exit 1
+  fi
+  docker run -d --name tara-caddy --restart unless-stopped --network tara-web -p 80:80 -p 443:443 -p 443:443/udp \
+    -v /opt/tara/caddy/Caddyfile:/etc/caddy/Caddyfile -v /opt/tara/caddy/sites:/etc/caddy/sites \
+    -v tara-caddy-data:/data -v tara-caddy-config:/config caddy:2 >/dev/null
+else
+  docker start tara-caddy >/dev/null 2>&1 || true
+fi"#;
 
 fn b64(text: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(text)
@@ -457,6 +474,10 @@ impl Deployments {
 
     /// Ports 80 and 443 must be open for certificates and visitors; other rules are kept as they are.
     async fn open_web_ports(&self, account: Uuid, server: Uuid) -> Result<()> {
+        // Theirs from elsewhere: its firewall is not ours to change.
+        if self.servers.get(account, server).await?.own {
+            return Ok(());
+        }
         let rules_now = self.servers.firewall(account, server).await?;
         let covers = |port: u64| {
             rules_now
@@ -535,16 +556,8 @@ impl Deployments {
         let script = format!(
             r#"set -eu
 umask 077
-mkdir -p /opt/tara/caddy/sites /opt/tara/apps/{slug}
-docker network inspect tara-web >/dev/null 2>&1 || docker network create tara-web >/dev/null
-[ -f /opt/tara/caddy/Caddyfile ] || printf 'import /etc/caddy/sites/*\n' > /opt/tara/caddy/Caddyfile
-if ! docker ps -a --format '{{{{.Names}}}}' | grep -qx tara-caddy; then
-  docker run -d --name tara-caddy --restart unless-stopped --network tara-web -p 80:80 -p 443:443 -p 443:443/udp \
-    -v /opt/tara/caddy/Caddyfile:/etc/caddy/Caddyfile -v /opt/tara/caddy/sites:/etc/caddy/sites \
-    -v tara-caddy-data:/data -v tara-caddy-config:/config caddy:2 >/dev/null
-else
-  docker start tara-caddy >/dev/null 2>&1 || true
-fi
+mkdir -p /opt/tara/apps/{slug}
+{CADDY}
 cd /opt/tara/apps/{slug}
 echo {compose} | base64 -d > compose.yml
 echo {env} | base64 -d > .env

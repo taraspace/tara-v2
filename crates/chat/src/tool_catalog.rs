@@ -17,8 +17,9 @@ pub const SEARCH: &str = "search_tools";
 pub const LOAD: &str = "load_tools";
 pub const UNLOAD: &str = "unload_tools";
 /// Most tools a chat session may load beyond the pinned set. Keeps a model from turning progressive loading back into
-/// a giant flat list one search at a time.
-pub const MAX_LOADED: usize = 32;
+/// a giant flat list one search at a time. Room for the largest kits that work together (code and sandbox, 33 tools) and
+/// another beside them: at 32 the two pushed each other out and a website took 23 loading steps (2027-01-01).
+pub const MAX_LOADED: usize = 48;
 pub const MAX_LOAD_PER_CALL: usize = 8;
 const MAX_KITS_PER_CALL: usize = 3;
 const SEARCH_DEFAULT: usize = 6;
@@ -420,6 +421,7 @@ pub struct UnloadOutcome {
 #[derive(Default)]
 struct Simulation {
     loaded: Vec<String>,
+    used: Used,
     load_outcomes: HashMap<String, LoadOutcome>,
     unload_outcomes: HashMap<String, UnloadOutcome>,
 }
@@ -472,9 +474,12 @@ fn apply_load(loaded: &mut Vec<String>, catalog: &[ToolSpec], pinned: &HashSet<S
     out
 }
 
-/// Loads a kit, or what was found for a need. When the chat is at its limit, what was loaded longest ago makes room: a
-/// job that has moved on should not be stopped by the last one's tools.
-fn apply_wide(loaded: &mut Vec<String>, catalog: &[ToolSpec], pinned: &HashSet<String>, allow_ask: bool, names: &[String], out: &mut LoadOutcome) {
+/// When each tool was last called or loaded, as a place in the session.
+type Used = HashMap<String, usize>;
+
+/// Loads a kit, or what was found for a need. When the chat is at its limit, what was used longest ago makes room: a
+/// job that has moved on should not be stopped by the last one's tools, and the tools at work are never taken.
+fn apply_wide(loaded: &mut Vec<String>, used: &Used, catalog: &[ToolSpec], pinned: &HashSet<String>, allow_ask: bool, names: &[String], out: &mut LoadOutcome) {
     for name in names {
         if pinned.contains(name) || loaded.contains(name) {
             if !out.already.contains(name) && !out.loaded.contains(name) {
@@ -487,7 +492,9 @@ fn apply_wide(loaded: &mut Vec<String>, catalog: &[ToolSpec], pinned: &HashSet<S
             continue;
         }
         if loaded.len() >= MAX_LOADED {
-            let Some(oldest) = loaded.iter().position(|old| !names.contains(old) && !out.loaded.contains(old)) else {
+            let free = loaded.iter().enumerate().filter(|(_, old)| !names.contains(old) && !out.loaded.contains(old));
+            // The first of equals, so the one loaded earliest.
+            let Some((oldest, _)) = free.min_by_key(|(_, old)| used.get(*old).copied().unwrap_or(0)) else {
                 out.skipped
                     .push((name.clone(), format!("This chat has reached its limit of {MAX_LOADED} loaded tools.")));
                 continue;
@@ -499,10 +506,26 @@ fn apply_wide(loaded: &mut Vec<String>, catalog: &[ToolSpec], pinned: &HashSet<S
     }
 }
 
-fn load(loaded: &mut Vec<String>, catalog: &[ToolSpec], kits: &[Kit], pinned: &HashSet<String>, allow_ask: bool, arguments: &Value) -> LoadOutcome {
+fn load(
+    loaded: &mut Vec<String>,
+    used: &Used,
+    catalog: &[ToolSpec],
+    kits: &[Kit],
+    pinned: &HashSet<String>,
+    allow_ask: bool,
+    arguments: &Value,
+) -> LoadOutcome {
     let names = arguments["names"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let mut out = apply_load(loaded, catalog, pinned, allow_ask, names);
-    apply_wide(loaded, catalog, pinned, allow_ask, &asked_wide(arguments, catalog, kits, allow_ask), &mut out);
+    apply_wide(
+        loaded,
+        used,
+        catalog,
+        pinned,
+        allow_ask,
+        &asked_wide(arguments, catalog, kits, allow_ask),
+        &mut out,
+    );
     out
 }
 
@@ -548,11 +571,12 @@ fn apply_unload(loaded: &mut Vec<String>, catalog: &[ToolSpec], pinned: &HashSet
 fn simulate(messages: &[Value], catalog: &[ToolSpec], kits: &[Kit], pinned: &[String], allow_ask: bool) -> Simulation {
     let pinned: HashSet<String> = pinned_available(catalog, pinned, allow_ask).into_iter().collect();
     let mut state = Simulation::default();
-    for message in messages {
+    for (at, message) in messages.iter().enumerate() {
         let Some(calls) = message["tool_calls"].as_array() else { continue };
         for call in calls {
             let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or("");
             if name != LOAD && name != UNLOAD {
+                state.used.insert(name.to_owned(), at + 1);
                 continue;
             }
             let id = call["id"].as_str().unwrap_or("").to_owned();
@@ -560,7 +584,10 @@ fn simulate(messages: &[Value], catalog: &[ToolSpec], kits: &[Kit], pinned: &[St
             let arguments: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
             let names = arguments["names"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             if name == LOAD {
-                let outcome = load(&mut state.loaded, catalog, kits, &pinned, allow_ask, &arguments);
+                let outcome = load(&mut state.loaded, &state.used, catalog, kits, &pinned, allow_ask, &arguments);
+                for name in &outcome.loaded {
+                    state.used.insert(name.clone(), at + 1);
+                }
                 state.load_outcomes.insert(id, outcome);
             } else {
                 let outcome = apply_unload(&mut state.loaded, catalog, &pinned, names);
@@ -689,7 +716,7 @@ pub fn load_result(
         Some(outcome) => (outcome, simulation.loaded.len()),
         None => {
             let mut loaded = simulation.loaded.clone();
-            let outcome = load(&mut loaded, catalog, kits, &pinned_set, allow_ask, arguments);
+            let outcome = load(&mut loaded, &simulation.used, catalog, kits, &pinned_set, allow_ask, arguments);
             (outcome, loaded.len())
         }
     };
@@ -703,6 +730,11 @@ pub fn load_result(
             _ => NOTHING.into(),
         });
     }
+    let note = if outcome.loaded.is_empty() && !outcome.already.is_empty() {
+        "Nothing was loaded: you had all of these already and they stay for the whole chat. This step was wasted. Never call load_tools before a tool that is in your list; call the tool itself."
+    } else {
+        "Ready on your next step, and they stay for the whole chat. Start the work now, and call everything that does not depend on another answer together in that one step. Tools in `dropped` made room and can be loaded again."
+    };
     Ok(json!({
         "loaded": outcome.loaded,
         "alreadyAvailable": outcome.already,
@@ -710,7 +742,7 @@ pub fn load_result(
         "dropped": outcome.dropped,
         "loadedCount": active,
         "limit": MAX_LOADED,
-        "note": "Ready on your next step. Start the work now, and call everything that does not depend on another answer together in that one step. Tools in `dropped` made room and can be loaded again.",
+        "note": note,
     }))
 }
 
@@ -857,16 +889,16 @@ mod tests {
 
     #[test]
     fn load_never_exceeds_the_session_limit() {
-        let catalog: Vec<ToolSpec> = (0..40).map(|n| spec(&format!("tool_{n}"), "test", "A test tool.", false)).collect();
-        let names: Vec<Value> = (0..40).map(|n| json!(format!("tool_{n}"))).collect();
-        let mut messages: Vec<Value> = (0..4).map(|call| load_call(&format!("call_{call}"), &[])).collect();
+        let catalog: Vec<ToolSpec> = (0..70).map(|n| spec(&format!("tool_{n}"), "test", "A test tool.", false)).collect();
+        let names: Vec<Value> = (0..70).map(|n| json!(format!("tool_{n}"))).collect();
+        let mut messages: Vec<Value> = (0..7).map(|call| load_call(&format!("call_{call}"), &[])).collect();
         for (call, message) in messages.iter_mut().enumerate() {
             message["tool_calls"][0]["function"]["arguments"] = json!(json!({"names": &names[call * 10..(call + 1) * 10]}).to_string());
         }
         let loaded = loaded_from_messages(&messages, &catalog, &[], &[], true);
         assert_eq!(loaded.len(), MAX_LOADED);
         assert_eq!(loaded[0], "tool_0");
-        assert_eq!(loaded[MAX_LOADED - 1], "tool_37");
+        assert_eq!(loaded[MAX_LOADED - 1], "tool_57");
     }
 
     #[test]
@@ -919,10 +951,11 @@ mod tests {
         assert_eq!(loaded_from_messages(&messages, &catalog, &[], &[], true).len(), MAX_LOADED);
         messages.push(unload_call("unload_one", &["tool_0"]));
         assert_eq!(loaded_from_messages(&messages, &catalog, &[], &[], true).len(), MAX_LOADED - 1);
-        messages.push(load_call("load_next", &["tool_33"]));
+        let next = format!("tool_{}", MAX_LOADED + 1);
+        messages.push(load_call("load_next", &[next.as_str()]));
         let loaded = loaded_from_messages(&messages, &catalog, &[], &[], true);
         assert_eq!(loaded.len(), MAX_LOADED);
-        assert!(loaded.iter().any(|name| name == "tool_33"));
+        assert!(loaded.contains(&next));
         assert!(!loaded.iter().any(|name| name == "tool_0"));
     }
 
@@ -981,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn a_kit_makes_room_by_dropping_what_was_loaded_longest_ago() {
+    fn a_kit_makes_room_by_dropping_what_was_used_longest_ago() {
         let mut catalog: Vec<ToolSpec> = (0..MAX_LOADED).map(|n| spec(&format!("tool_{n}"), "test", "A test tool.", false)).collect();
         catalog.extend(self::catalog());
         let mut messages: Vec<Value> = (0..MAX_LOADED)
@@ -996,9 +1029,13 @@ mod tests {
                 )
             })
             .collect();
+        // The first one loaded is the one at work.
+        messages.push(call_with("work", "tool_0", json!({})));
         messages.push(call_with("kit", LOAD, json!({"kits": ["mail"]})));
         let result = load_result(&catalog, &kits(), &[], &messages, "kit", &json!({"kits": ["mail"]}), true).unwrap();
-        assert_eq!(result["dropped"], json!(["tool_0", "tool_1"]));
+        assert_eq!(result["dropped"], json!(["tool_1", "tool_2"]));
+        let again = load_result(&catalog, &kits(), &[], &messages, "more", &json!({"kits": ["mail"]}), true).unwrap();
+        assert!(again["note"].as_str().unwrap().contains("call the tool itself"));
         let loaded = loaded_from_messages(&messages, &catalog, &kits(), &[], true);
         assert_eq!(loaded.len(), MAX_LOADED);
         assert_eq!(loaded[MAX_LOADED - 2..], ["email_send", "email_list"]);

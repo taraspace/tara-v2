@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { memo, useCallback, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import type { ChatSummary } from "@tara/sdk";
 import { Check, X } from "lucide-react";
 
@@ -61,20 +61,45 @@ const SessionRow = memo(function SessionRow({ session, when, active, picked, nam
     />
   </SidebarMenuItem>;
   const quiet = picked ? "hidden" : "[@media(hover:none)]:hidden group-hover/row:hidden group-focus-within/row:hidden";
-  return <SidebarMenuItem data-active={active || picked} onFocus={() => onReach(session.id)} className="group/row flex items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
-    <SidebarMenuButton className="h-10 min-w-0 flex-1 gap-2 rounded-lg bg-transparent px-2 text-sm hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent sm:h-8 sm:text-[13px]" render={<Link data-session-link tabIndex={tabIndex} prefetch={false} href={`/chat/${session.id}`} onClick={(event) => { onNavigate(); chatLinkClick(event, router); }} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
+  // A row scrolled out of sight costs no layout or paint. That clips what is drawn outside it, so focus rings are inside.
+  return <SidebarMenuItem data-active={active || picked} onFocus={() => onReach(session.id)} className="group/row flex items-center rounded-lg [contain-intrinsic-block-size:auto_2.5rem] [content-visibility:auto] sm:[contain-intrinsic-block-size:auto_2rem] hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
+    <SidebarMenuButton className="h-10 min-w-0 flex-1 gap-2 rounded-lg bg-transparent px-2 text-sm hover:bg-transparent active:bg-transparent focus-visible:ring-inset data-[active=true]:bg-transparent sm:h-8 sm:text-[13px]" render={<Link data-session-link tabIndex={tabIndex} prefetch={false} href={`/chat/${session.id}`} onClick={(event) => { onNavigate(); chatLinkClick(event, router); }} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
       {/* Quiet until it is the open one, so the open one stands out. */}
       <span className="min-w-0 flex-1 truncate text-muted-foreground transition-colors group-hover/row:text-sidebar-foreground group-focus-within/row:text-sidebar-foreground group-data-[active=true]/row:text-sidebar-foreground" title={session.title}>{session.title}</span>
       {session.asking ? <span className="size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="Needs your answer" title="Needs your answer" /> : session.working ? <span role="img" aria-label="Tara is working"><WorkingDots moving={false} /></span> : null}
       <span className={`shrink-0 font-mono text-xs tabular-nums text-muted-foreground ${quiet}`}>{when}</span>
     </SidebarMenuButton>
-    <button type="button" tabIndex={tabIndex} aria-label={`Select ${session.title}`} aria-pressed={picked} title="Select" onClick={() => onPick(session.id)} className={`size-10 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring sm:size-8 ${picked ? "grid" : "hidden group-focus-within/row:grid group-hover/row:grid [@media(hover:none)]:grid"}`}>
-      <span className={`grid size-4 place-items-center rounded border ${picked ? "border-foreground bg-foreground text-background" : "border-muted-foreground"}`}>{picked ? <Check className="size-3" strokeWidth={3} aria-hidden="true" /> : null}</span>
+    <button type="button" tabIndex={tabIndex} aria-label={`Select ${session.title}`} aria-pressed={picked} title="Select" onClick={() => onPick(session.id)} className={`size-10 shrink-0 place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:size-8 ${picked ? "grid" : "hidden group-focus-within/row:grid group-hover/row:grid [@media(hover:none)]:grid"}`}>
+      <span className={`grid size-4 place-items-center rounded-sm border ${picked ? "border-foreground bg-foreground text-background" : "border-muted-foreground"}`}>{picked ? <Check className="size-3" strokeWidth={3} aria-hidden="true" /> : null}</span>
     </button>
   </SidebarMenuItem>;
 });
 
 type Layout = { works: Work[]; ended: Ended[]; groups: Group[] };
+
+/** The end of what is loaded: coming near it loads the next page. The button does the same for a keyboard. */
+function MoreSessions({ viewport }: { viewport: RefObject<HTMLDivElement | null> }) {
+  const more = useWorkspaceStore((state) => state.more);
+  const paging = useWorkspaceStore((state) => state.paging);
+  const loadMore = useWorkspaceStore((state) => state.loadMore);
+  const end = useRef<HTMLDivElement>(null);
+  // Watched afresh after each page, so a list still short of the bottom goes on. After a failure only the button asks.
+  useEffect(() => {
+    const target = end.current;
+    if (!target || paging !== "idle" || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) void loadMore(); }, { root: viewport.current, rootMargin: "0px 0px 240px 0px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [more, paging, loadMore, viewport]);
+  if (!more) return null;
+  return <div ref={end} className="flex min-h-10 items-center gap-2 px-2 text-xs text-muted-foreground sm:min-h-8">
+    {paging === "failed" ? <span role="alert">Could not load more.</span> : null}
+    {/* Never disabled, so the keyboard stays on it; a second press while loading does nothing. */}
+    <Button type="button" variant="ghost" size="xs" className="h-9 px-1.5 sm:h-7" aria-busy={paging === "loading"} onClick={() => void loadMore()}>
+      {paging === "loading" ? "Loading sessions…" : paging === "failed" ? "Try again" : "Load more"}
+    </Button>
+  </div>;
+}
 
 /**
  * What Tara works on, `children` (the Fellows), then the sessions by day. Ticking some offers what can be done with
@@ -88,6 +113,8 @@ export function SessionList({ activeId, onNavigate, onDeleted, children }: { act
   const pin = useWorkspaceStore((state) => state.pin);
   const restore = useWorkspaceStore((state) => state.restore);
   const stopReply = useWorkspaceStore((state) => state.stop);
+  const stopping = useWorkspaceStore((state) => state.stopping);
+  const stopFailed = useWorkspaceStore((state) => state.stopFailed);
   const inTeam = useTeamStore((state) => Boolean(state.place));
   const { works, ended, stop } = useWorking(sessions);
 
@@ -112,9 +139,9 @@ export function SessionList({ activeId, onNavigate, onDeleted, children }: { act
     return {
       works: rows.flatMap((work) => there.get(work.key) ?? []),
       ended: [...over, ...held.ended.filter((one) => !rows.includes(one.work))],
-      groups: holdGroups(held.groups, sessions, away),
+      groups: holdGroups(held.groups, sessions, away, now),
     };
-  }, [held, layout, works, ended, sessions]);
+  }, [held, layout, works, ended, sessions, now]);
   const hold = (event: PointerEvent) => { if (event.pointerType === "mouse" && !held) setHeld(layout); };
   // What the person does here is shown at once; the next move of the mouse holds it again.
   const settle = useCallback(() => setHeld(null), []);
@@ -180,10 +207,11 @@ export function SessionList({ activeId, onNavigate, onDeleted, children }: { act
   };
 
   const none = sessions.length === 0;
+  const viewport = useRef<HTMLDivElement>(null);
   return <>
-    <ScrollArea className="-mr-3 min-h-0 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>
+    <ScrollArea className="-mr-3 min-h-0 flex-1" viewportRef={viewport} viewportProps={{ className: "overscroll-contain pr-3" }}>
       <div onPointerEnter={hold} onPointerMove={hold} onPointerLeave={settle} className="pb-2">
-        <WorkingNow works={shown.works} ended={shown.ended} activeId={activeId} onNavigate={onNavigate} onStop={(work) => { settle(); stop(work, stopReply); }} />
+        <WorkingNow works={shown.works} ended={shown.ended} activeId={activeId} stopping={stopping} stopFailed={stopFailed} onNavigate={onNavigate} onStop={(work) => { settle(); stop(work, stopReply); }} />
         {children}
         <div onKeyDown={onArrows}>{shown.groups.map((group) => <section key={group.name} aria-label={group.name} className="pt-1">
           <h2 className="flex h-8 items-center px-2 text-xs font-medium text-muted-foreground">{group.name}</h2>
@@ -192,6 +220,7 @@ export function SessionList({ activeId, onNavigate, onDeleted, children }: { act
             return session ? <SessionRow key={id} session={session} when={shortAgo(session.updated_at, now)} active={activeId === id} picked={picked.includes(id)} naming={naming === id} tabStop={id === tabStop} onReach={setReached} onNavigate={onNavigate} onPick={pick} onNamed={named} /> : null;
           })}</SidebarMenu>
         </section>)}</div>
+        <MoreSessions viewport={viewport} />
         {/* A list that comes at once never flashes this. */}
         {none && !loaded ? <div role="status" aria-label="Loading sessions" className="animate-in pt-9 delay-250 duration-200 fill-mode-backwards fade-in"><div className="tara-ai-wait">
           {["w-3/5", "w-2/5", "w-3/4", "w-1/2", "w-2/3", "w-2/5", "w-3/5", "w-3/4"].map((width, index) => <div key={index} className="flex h-10 items-center px-2 sm:h-8"><span className={`h-2.5 rounded-sm bg-sidebar-accent ${width}`} /></div>)}

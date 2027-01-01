@@ -66,6 +66,12 @@ struct Search {
     q: String,
     /// The person's sessions in this team, in place of their own chats.
     team: Option<Uuid>,
+    /// Asks for the list a page at a time: this many a page (30 when only `cursor` is given, never over 100).
+    limit: Option<u32>,
+    /// `next` of the page before.
+    cursor: Option<String>,
+    /// The session open on the caller's screen, sent with the first page however old it is.
+    open: Option<Uuid>,
 }
 
 /// Team sessions are for signed-in people teams are open to; to anyone else they are not there.
@@ -102,6 +108,12 @@ async fn list(State(chat): State<Chat>, headers: HeaderMap, Query(search): Query
     team_door(&chat, &user, search.team).await?;
     if let Some(team) = search.team {
         tara_teams::place(&chat.db, team, user.id).await?;
+    }
+    // A search looks at every session and answers whole.
+    if search.q.is_empty() && (search.limit.is_some() || search.cursor.is_some()) {
+        let after = search.cursor.as_deref().map(store::Cursor::parse).transpose()?;
+        let page = store::page(&chat.db, user.id, search.team, after, search.limit.unwrap_or(store::PAGE), search.open).await?;
+        return Ok(Json(json!(page)));
     }
     Ok(Json(json!({ "chats": store::list(&chat.db, user.id, search.team, &search.q).await? })))
 }
@@ -374,7 +386,17 @@ async fn send(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>
 
 async fn stop(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let user = turn_caller(&chat, &headers, id).await?;
-    store::stop(&chat.db, user.id, id).await?;
+    // A reply nothing was working on has ended already: its watchers are told. One being worked on is told to its worker.
+    for (turn, ended) in store::stop(&chat.db, user.id, id).await? {
+        if ended {
+            let out = chat.live.publisher(turn);
+            out.say(&json!({"type": "end", "status": "stopped", "error": null}));
+            out.finish().await;
+        } else {
+            chat.live.stop(turn).await;
+        }
+    }
+    chat.wake.notify_one();
     ping_sessions(&chat, store::team_of_turn(&chat.db, id).await?).await;
     tracing::info!(turn = %id, account = %user.id, "stop asked");
     Ok(StatusCode::NO_CONTENT)

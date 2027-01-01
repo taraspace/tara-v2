@@ -58,7 +58,7 @@ export function sentParts(text: string) {
   return { files, words: words.replace(TARA_NOTE, "").trim() };
 }
 
-export function Bubble({ role, text: raw, images, isStreaming, look }: { role: "user" | "assistant"; text: string; images?: string[]; isStreaming?: boolean; look: ThreadStyle }) {
+export function Bubble({ role, text: raw, images, isStreaming, still, look }: { role: "user" | "assistant"; text: string; images?: string[]; isStreaming?: boolean; /** No more words are coming to the screen: no caret. */ still?: boolean; look: ThreadStyle }) {
   const size = TEXT_SIZE[look.textSize];
   const { pictureSrc, openPicture, openFile } = useChatHost();
   const { files, words: text } = role === "user" ? sentParts(raw) : { files: [], words: raw };
@@ -67,7 +67,7 @@ export function Bubble({ role, text: raw, images, isStreaming, look }: { role: "
   const words = text ? <Message from={role} className={role === "assistant" || isStreaming ? "justify-start" : "justify-end"}>
     <MessageContent from={role} className={cn(role === "user" ? USER[look.userStyle] : "w-full max-w-full border-0 bg-transparent px-0 py-1 shadow-none ring-0", size)}>
       <MessageResponse isStreaming={isStreaming} className={cn(size, role === "user" && look.userStyle === "pill" && ON_ACCENT)}>{text}</MessageResponse>
-      {isStreaming ? <span aria-hidden="true" className="tara-ai-caret ml-1 inline-block h-4 w-2 translate-y-0.5 rounded-[1px] bg-foreground" /> : null}
+      {isStreaming && !still ? <span aria-hidden="true" className="tara-ai-caret ml-1 inline-block h-4 w-2 translate-y-0.5 rounded-[1px] bg-foreground" /> : null}
     </MessageContent>
   </Message> : null;
   if (!images?.length && !files.length) return words;
@@ -138,13 +138,13 @@ function Step({ step, turn }: { step: LiveParts["steps"][number]; turn?: string 
 }
 
 /** The reply being made, as `liveParts` says to show it under the person's style. The working line is `ThinkingStatus`. */
-export function LiveReply({ parts, look, turn }: { parts: LiveParts; look: ThreadStyle; /** The reply, where its calls may go to the background. */ turn?: string }) {
+export function LiveReply({ parts, look, turn, still }: { parts: LiveParts; look: ThreadStyle; /** The reply, where its calls may go to the background. */ turn?: string; /** It is being stopped. */ still?: boolean }) {
   return <>
     {parts.reasoning ? <Reasoning text={parts.reasoning.text} open={parts.reasoning.open} label={parts.text ? "Thought" : "Thinking…"} /> : null}
     {parts.steps.length ? <ul className="space-y-0.5 text-xs text-muted-foreground" aria-label="Steps so far">
       {parts.steps.map((step) => <Step key={step.call} step={step} turn={turn} />)}
     </ul> : null}
-    {parts.text ? <Bubble role="assistant" text={parts.text} isStreaming look={look} /> : null}
+    {parts.text ? <Bubble role="assistant" text={parts.text} isStreaming still={still} look={look} /> : null}
   </>;
 }
 

@@ -97,6 +97,7 @@ fn app_on(db: PgPool) -> Router {
             secrets,
             markets: tara_markets::Markets::new(db.clone(), client.clone(), |_| None),
             tipitaka: tara_tipitaka::Tipitaka::new(|_| None),
+            myanmar: tara_myanmar::Myanmar::new(|_| Some("http://127.0.0.1:1".into())),
             projects: tara_projects::Projects::without_looking(db.clone()),
             tarafold: tara_tarafold::Tarafold::new(db.clone(), None),
             design: tara_design::Design::new(db.clone(), None),
@@ -189,6 +190,11 @@ async fn nobody_and_bad_tokens_are_refused() {
         ("POST", "/v1/apps/gather/start"),
         ("POST", "/v1/apps/gather/meet"),
         ("POST", "/v1/apps/audit/run"),
+        ("GET", "/v1/apps/myanmar"),
+        ("POST", "/v1/apps/myanmar/route"),
+        ("POST", "/v1/apps/myanmar/stops"),
+        ("POST", "/v1/apps/myanmar/line"),
+        ("POST", "/v1/apps/myanmar/library"),
         ("POST", "/v1/apps/audit/deep"),
         ("POST", "/v1/apps/audit/list"),
         ("GET", "/v1/audits/00000000-0000-0000-0000-000000000000/pictures/0"),
@@ -316,14 +322,14 @@ async fn servers_are_an_app_that_asks_before_it_spends() {
     let (status, servers) = call(&app, Some(&owner), "GET", "/v1/apps/servers", &[], None).await;
     assert_eq!(status, StatusCode::OK);
     for action in servers["actions"].as_array().unwrap() {
-        let reads = ["plans", "list", "firewall"].contains(&action["name"].as_str().unwrap());
+        let reads = ["plans", "list", "firewall", "live", "logs", "metrics", "ssh-keys"].contains(&action["name"].as_str().unwrap());
         assert_eq!(action["ask_first"], !reads, "{}", action["name"]);
     }
 
     let (status, plans) = call(&app, Some(&owner), "POST", "/v1/apps/servers/plans", &[], Some(json!({}))).await;
     assert_eq!((status, plans["result"]["available"].as_bool()), (StatusCode::OK, Some(false)));
-    assert_eq!(plans["result"]["plans"][0]["priceUsd"], 9.1);
-    let buy = json!({"name": "Blog", "plan": "micro", "image": "debian_12", "sshKey": "ssh-ed25519 AAAA", "priceUsd": 9.1});
+    assert_eq!(plans["result"]["plans"][0]["priceUsd"], 14.0);
+    let buy = json!({"name": "Blog", "plan": "micro", "image": "debian_12", "sshKey": "ssh-ed25519 AAAA", "taraAccess": false, "priceUsd": 14.0});
     let path = "/v1/apps/servers/create";
     assert_eq!(
         call(&app, Some(&owner), "POST", path, &[], Some(buy.clone())).await.0,
@@ -422,6 +428,58 @@ async fn only_a_signed_in_person_reaches_a_projects_variables() {
         assert_eq!(call(&app, None, method, &path, &[], body.clone()).await.0, StatusCode::UNAUTHORIZED);
         assert_eq!(call(&app, Some("not-a-token"), method, &path, &[], body).await.0, StatusCode::UNAUTHORIZED);
     }
+}
+
+#[tokio::test]
+async fn a_project_goes_only_to_a_server_of_its_owner() {
+    let Some(db) = tara_db::testing::pool().await else { return };
+    let auth = Auth::new(
+        db.clone(),
+        reqwest::Client::new(),
+        Jwt::fixed("test", Algorithm::HS256, DecodingKey::from_secret(SECRET)),
+    );
+    let sandboxes = tara_sandboxes::Sandboxes::new(db.clone(), auth.clone(), reqwest::Client::new(), tara_sandboxes::Config::read(|_| None));
+    let connectors = tara_connectors::Connectors::new(db.clone(), auth.clone(), |_| None);
+    let secrets = tara_secrets::Secrets::new(db.clone(), auth.clone(), |_| None);
+    let servers = Servers::new(db.clone(), reqwest::Client::new(), Config::read(|_| None));
+    let deployments = tara_deployments::Deployments::new(db.clone(), servers, secrets.clone());
+    let code = tara_code::Code::new(db.clone(), sandboxes, Storage::Off, connectors, secrets).with_deployments(deployments);
+    let (owner, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let (project, server) = (Uuid::new_v4(), Uuid::new_v4());
+    for account in [owner, other] {
+        sqlx::query("INSERT INTO core.account (id) VALUES ($1)")
+            .bind(account)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO core.code_project (id, account_id, name, home, size) VALUES ($1, $2, 'Shop', 'snapshot', 'small')")
+        .bind(project)
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO core.server (id, account_id, name, plan, bundle_id, image, region, instance_name, ssh_user, ssh_key_fingerprint, status, price, once, expires_at)
+         VALUES ($1, $2, 'Blog', 'micro', 'micro_3_0', 'debian_12', 'ap-southeast-1', $3, 'admin', '', 'active', 14000, $3, now() + interval '1 hour')",
+    )
+    .bind(server)
+    .bind(other)
+    .bind(server.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    // Someone else's server does not exist, named or not; nor does someone else's project.
+    let named = code.to_server(owner, project, Some(server), None, None, "a").await.unwrap_err();
+    assert_eq!(named.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        code.to_server(owner, project, None, None, None, "b").await.unwrap_err().0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        code.to_server(other, project, Some(server), None, None, "c").await.unwrap_err().0,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

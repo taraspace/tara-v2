@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
-import { ChevronRight, Lock, PanelLeft, SquarePen } from "lucide-react";
+import { ChevronRight, Lock, Network, PanelLeft, SquarePen } from "lucide-react";
 
 import { TaraLogo } from "@tara/ui/brand/tara-logo";
 import { Button } from "@tara/ui/ui/button";
@@ -49,7 +49,7 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
       <TaraLogo showWordmark={false} markClassName="size-6" />
       {signedIn && teamsOpen ? <TeamSwitcher name={name} onNavigate={navigate} /> : null}
       <div className="ml-auto flex shrink-0 items-center">
-        {signedIn ? <Button type="button" variant="ghost" size="xs" className="h-9 px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground sm:h-8" title="Your chats and what Tara did in them, as a map" onClick={openBrain}>Brain</Button> : null}
+        {signedIn ? <Button type="button" variant="ghost" size="icon-sm" className="size-9 rounded-lg sm:size-8" aria-label="Brain" title="Brain: your chats and what Tara did in them, as a map" onClick={openBrain}><Network className="size-4 text-accent" aria-hidden="true" /></Button> : null}
         <Button type="button" variant="ghost" size="icon-sm" className="size-9 rounded-lg text-muted-foreground hover:text-foreground sm:size-8" aria-label="Close sidebar" title="Close sidebar" onClick={() => { sidebar.setOpen(false); sidebar.setOpenMobile(false); }}>
           <PanelLeft className="size-4" aria-hidden="true" />
         </Button>

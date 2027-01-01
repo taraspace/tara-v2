@@ -28,6 +28,7 @@ use tara_leaderboard::Leaderboard;
 use tara_lsi::Lsi;
 use tara_markets::Markets;
 use tara_messages::Messages;
+use tara_myanmar::Myanmar;
 use tara_nexteditor::Nexteditor;
 use tara_notes::Notes;
 use tara_people::People;
@@ -74,6 +75,7 @@ pub const NEEDS_NOBODY: &[&str] = &[
     "secrets",
     "markets",
     "tipitaka",
+    "myanmar",
     "projects",
     "brain",
     "notes",
@@ -112,7 +114,7 @@ const APPS: &[Manifest] = &[
     Manifest {
         app: "servers",
         name: "Servers",
-        description: "Rent Linux servers that stay on",
+        description: "Rent Linux servers that stay on, or connect your own VPS",
         keywords: &["server", "vps", "hosting", "deploy", "docker", "ssh", "lightsail", "cloud"],
     },
     Manifest {
@@ -198,6 +200,24 @@ const APPS: &[Manifest] = &[
         name: "Tipiṭaka",
         description: "Read, search and study the Pali canon and its commentaries, in Roman, Myanmar or Thai letters",
         keywords: &["tipitaka", "buddhism", "pali", "sutta", "vinaya", "abhidhamma", "dhamma", "study"],
+    },
+    Manifest {
+        app: "myanmar",
+        name: "Myanmar",
+        description: "Yangon bus routes and stops (YBS), and Burmese proverbs, recipes, farming guides, festivals, prayers and holidays",
+        keywords: &[
+            "bus",
+            "ybs",
+            "yangon",
+            "route",
+            "transport",
+            "burma",
+            "burmese",
+            "proverb",
+            "recipe",
+            "holiday",
+            "festival",
+        ],
     },
     Manifest {
         app: "projects",
@@ -507,6 +527,7 @@ pub(crate) enum Kind {
     Astrology,
     Markets,
     Tipitaka,
+    Myanmar,
     Projects,
     Code,
     Secrets,
@@ -546,6 +567,7 @@ pub const SCREENS: &[&str] = &[
     "lsi",
     "markets",
     "tipitaka",
+    "myanmar",
     "projects",
     "secrets",
     "code",
@@ -666,7 +688,7 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         "write_space_page" => ("spaces", arguments["space"].as_str()),
         "copy_space_file" => ("spaces", result["spaceSlug"].as_str()),
         // A file kept from a machine: its Space opens, where pictures show.
-        "save_sandbox_file" | "finish_picture" | "edit_video_file" | "bulk_run" => ("spaces", result["spaceSlug"].as_str()),
+        "save_sandbox_file" | "copy_from_server" | "finish_picture" | "edit_video_file" | "bulk_run" => ("spaces", result["spaceSlug"].as_str()),
         "send_message" | "reply_message" => ("messages", result["threadId"].as_str()),
         // A declined conversation is gone, so there is nothing to open.
         "update_conversation" if arguments["action"] != "decline" => ("messages", result["threadId"].as_str()),
@@ -686,8 +708,20 @@ pub fn show(tool: &str, arguments: &Value, result: &Value) -> Option<Show> {
         // The queue is watched on Gather's screen; a match both took up has a call to name.
         "meet_someone" | "accept_match" => ("gather", Some(result["code"].as_str().unwrap_or(""))),
         "save_meeting_profile" | "answer_meeting" | "host_open_meeting" | "change_open_meeting" => ("gather", Some("")),
+        "create_server" | "connect_server" | "disconnect_server" | "power_server" | "set_server_access" | "set_server_firewall" => ("servers", Some("")),
         "create_code_project" | "save_code_project" | "close_code_project" => ("code", result["id"].as_str()),
-        "open_code_project" => ("code", result["project"]["id"].as_str()),
+        "open_code_project" | "start_website" => {
+            // Its page, when it has one that answers.
+            if let (Some(sandbox), Some(port), Some(true)) = (result["sandboxId"].as_str(), result["page"]["port"].as_u64(), result["page"]["ready"].as_bool())
+            {
+                return Some(Show {
+                    app: "code",
+                    id: format!("preview:{sandbox}:{port}"),
+                    action: None,
+                });
+            }
+            ("code", result["project"]["id"].as_str())
+        }
         "archive_code_project" => ("code", Some("")),
         // The paste form, filled in: `new:NAME:kind`. The value goes from there to the core, never into the chat.
         // Tara drew in a design: the Images app opens on it and follows it live.
@@ -811,6 +845,8 @@ pub struct Services {
     pub astrology: Astrology,
     pub markets: Markets,
     pub tipitaka: Tipitaka,
+    /// Yangon's buses and a small library, read live from a public site and kept a day.
+    pub myanmar: Myanmar,
     pub projects: Projects,
     pub code: tara_code::Code,
     /// What akmrouter sold, carried over raw: support, announcements, storage, databases, runners, email, recs.
@@ -935,6 +971,7 @@ impl Apps {
             "astrology" => (Kind::Astrology, actions!(services.astrology.specs())),
             "markets" => (Kind::Markets, actions!(services.markets.specs())),
             "tipitaka" => (Kind::Tipitaka, actions!(services.tipitaka.specs())),
+            "myanmar" => (Kind::Myanmar, actions!(services.myanmar.specs())),
             "projects" => (Kind::Projects, actions!(services.projects.specs())),
             "code" => (Kind::Code, actions!(services.code.specs())),
             "secrets" => (Kind::Secrets, actions!(services.secrets.specs())),
@@ -998,6 +1035,7 @@ impl Apps {
             Kind::Astrology => services.astrology.run(user, tool, arguments),
             Kind::Markets => services.markets.run(user, tool, arguments).await,
             Kind::Tipitaka => services.tipitaka.run(tool, arguments).await,
+            Kind::Myanmar => services.myanmar.run(tool, arguments).await,
             Kind::Projects => services.projects.run(user, tool, arguments, once).await,
             Kind::Code => services.code.run(user, tool, arguments, once).await,
             Kind::Secrets => services.secrets.run(user, tool, arguments).await,
@@ -1130,6 +1168,7 @@ mod tests {
                 "secrets",
                 "markets",
                 "tipitaka",
+                "myanmar",
                 "projects",
                 "brain",
                 "notes",

@@ -156,6 +156,27 @@ impl Files {
             .collect())
     }
 
+    /// The files written after `since` (a time as Postgres writes it), or all of them without one.
+    pub async fn changed_since(&self, account: Uuid, root: Uuid, since: Option<&str>) -> Result<Vec<File>> {
+        let rows = sqlx::query(
+            "SELECT path, content, bytes FROM core.file
+             WHERE account_id = $1 AND root_id = $2 AND ($3::text IS NULL OR updated_at > $3::timestamptz) ORDER BY path",
+        )
+        .bind(account)
+        .bind(root)
+        .bind(since)
+        .fetch_all(&self.db)
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| File {
+                path: row.get("path"),
+                content: row.get("content"),
+                bytes: row.get("bytes"),
+            })
+            .collect())
+    }
+
     /// Makes or replaces a file.
     pub async fn write(&self, account: Uuid, root: Uuid, path: &str, content: &str) -> Result<Entry> {
         let path = check_path(path)?;

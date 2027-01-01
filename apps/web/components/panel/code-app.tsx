@@ -114,7 +114,7 @@ export function CodeApp({ onText }: { onText: (text: string) => void }) {
   // A page Tara started shows first, on the project it belongs to if there is one.
   if (preview) {
     const project = listing?.projects.find((other) => other.sandboxId === preview.sandboxId);
-    return <CodeEditor key={`${preview.sandboxId}:${preview.port}`} projectId={project?.id} sandboxId={preview.sandboxId} name={project?.name ?? "Machine"} startOnPage={preview.port}
+    return <CodeEditor key={`${preview.sandboxId}:${preview.port}`} projectId={project?.id} sandboxId={preview.sandboxId} name={project?.name ?? "Your page"} startOnPage={preview.port}
       onBack={() => { setPreview(null); void load(); }} onAsk={onText} />;
   }
 

@@ -36,6 +36,7 @@ tara-unslop.workspace = true
 tara-ads.workspace = true
 tara-tarafold.workspace = true
 tara-tipitaka.workspace = true
+tara-myanmar.workspace = true
 tara-design.workspace = true
 tara-video.workspace = true
 tara-distributors.workspace = true

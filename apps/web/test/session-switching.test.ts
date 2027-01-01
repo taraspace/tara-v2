@@ -61,3 +61,42 @@ test("the server's newer view replaces one read ahead", async () => {
   await sync.open("one", true);
   expect(store.getState().active).toBe("bag");
 });
+
+test("a reload shows the app that was open, in a new chat and before the server had it", async () => {
+  const items = new Map<string, string>();
+  const storage = { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key) };
+  const had = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { value: storage, configurable: true });
+  try {
+    const saves: [string, unknown][] = [];
+    const load = (delayMs: number) => {
+      const store = createPanelStore(() => undefined, () => storage as unknown as Storage);
+      const sync = createOrbitSync({ api: { orbit: async () => ({ tabs: ["bag"], active: "bag" }), saveOrbit: async (id, view) => void saves.push([id, view]) }, store, delayMs });
+      return { store, sync };
+    };
+    const first = load(60_000);
+    first.store.getState().init(true);
+    first.store.getState().launch("servers");
+    const again = load(60_000);
+    again.store.getState().init(true);
+    expect(again.store.getState()).toMatchObject({ tabs: ["servers"], active: "servers" });
+
+    // A chat with a change the server has not had: the older view there does not take its place.
+    await again.sync.open("chat-1", true);
+    again.store.getState().launch("notes");
+    const third = load(1);
+    await third.sync.open("chat-1", true);
+    third.store.getState().init(true);
+    expect(third.store.getState().active).toBe("notes");
+    await new Promise((done) => setTimeout(done, 20));
+    expect(saves.at(-1)).toMatchObject(["chat-1", { active: "notes" }]);
+
+    // A chat that began is not a new one any more: the next new chat starts clean.
+    third.sync.open(null, true);
+    const fourth = load(1);
+    fourth.store.getState().init(true);
+    expect(fourth.store.getState().tabs).toEqual([]);
+  } finally {
+    if (had) Object.defineProperty(globalThis, "sessionStorage", had); else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});

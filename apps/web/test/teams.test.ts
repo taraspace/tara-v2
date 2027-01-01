@@ -95,9 +95,9 @@ describe("the place a person is in", () => {
     const slow = later<ChatSummary[]>();
     const session = (id: string) => ({ id, title: id, updated_at: "", working: false, asking: false });
     const api = {
-      list: (_search: string, _signal: AbortSignal | undefined, team?: string) => {
+      page: async ({ team }: { team?: string }) => {
         asked.push(team);
-        return team ? slow.promise : Promise.resolve([session("mine")]);
+        return { chats: team ? await slow.promise : [session("mine")], also: [], next: null };
       },
       read: async (id: string) => ({ id, title: id, messages: [], turns: [] }),
     } as unknown as TaraChat;

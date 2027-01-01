@@ -457,6 +457,19 @@ async fn only_the_member_opens_their_session() {
     }
     assert_eq!(list(outsider.clone(), here.clone()).await.0, StatusCode::NOT_FOUND);
 
+    // A page at a time, naming it as the open one: still the member's and nobody else's.
+    let paged = format!("/v1/chats?limit=5&team={}&open={chat}", t.id);
+    for (token, theirs) in [(&t.member.1, 1), (&t.owner.1, 0), (&t.other.1, 0)] {
+        let (_, body) = request(&s.app, token, "GET", &paged, None).await;
+        let page: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(page["chats"].as_array().unwrap().len(), theirs, "{body}");
+        assert_eq!(page["also"].as_array().unwrap().len(), theirs, "{body}");
+    }
+    assert_eq!(request(&s.app, &outsider, "GET", &paged, None).await.0, StatusCode::NOT_FOUND);
+    // Outside the team, the team's session is not one of the member's own, even named.
+    let (_, body) = request(&s.app, &t.member.1, "GET", &format!("/v1/chats?limit=5&open={chat}"), None).await;
+    assert_eq!(body, r#"{"also":[],"chats":[],"next":null}"#);
+
     for (who, token) in [("owner", &t.owner.1), ("member", &t.other.1), ("outsider", &outsider)] {
         shut_out(&s, who, token, chat, turn, &call).await;
     }

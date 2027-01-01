@@ -17,6 +17,11 @@ export type ChatSummary = {
   /** The reply being made, and the tool it runs now. */
   work?: { turn: string; since: string; doing: string | null } | null;
 };
+/**
+ * A page of the list: the unpinned sessions after the cursor, newest first. `next` asks for the page after. The first
+ * page's `also` has what must show however old it is: pinned, being worked on, asking, and the open one.
+ */
+export type ChatPage = { chats: ChatSummary[]; also?: ChatSummary[]; next?: string | null };
 export type ChatArtifact = { id: string; title: string; version: number };
 /** A picture a reply edited and saved: the file and the Space it is in. */
 export type ChatPicture = { id: string; space: string; name: string };
@@ -178,6 +183,8 @@ export type ChatEvent =
       /** It is not over: it goes on as this background job. */
       job?: string;
     }
+  /** Tara is writing this file now: the call itself starts once it is written. */
+  | { type: "writing"; name: string; path: string }
   /** Subagents were started. */
   | { type: "agents" }
   /** The person is asked something. */
@@ -229,6 +236,11 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
     /** With `team`, the person's own sessions in that team; without it, personal ones only. */
     list: async (search = "", signal?: AbortSignal, team?: string) =>
       ((await (await request(`/v1/chats?q=${encodeURIComponent(search)}${team ? `&team=${encodeURIComponent(team)}` : ""}`, "GET", undefined, signal)).json()) as { chats: ChatSummary[] }).chats,
+    /** The same list a page at a time. No `cursor` is the first page; `open` is the session on screen. */
+    page: async ({ limit, cursor, open, team }: { limit: number; cursor?: string; open?: string; team?: string }, signal?: AbortSignal) => {
+      const query = new URLSearchParams({ limit: String(limit), ...(cursor ? { cursor } : {}), ...(open ? { open } : {}), ...(team ? { team } : {}) });
+      return (await (await request(`/v1/chats?${query}`, "GET", undefined, signal)).json()) as ChatPage;
+    },
     read: async (id: string, signal?: AbortSignal) => (await (await request(chat(id), "GET", undefined, signal)).json()) as ChatView,
     /**
      * `id` is chosen by the caller: sending the same one again adds nothing. A new `chatId` starts a chat.

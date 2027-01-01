@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, type ComponentProps } from "react";
+import { createContext, lazy, Suspense, useContext, useMemo, type ComponentProps } from "react";
 import type { StreamdownProps } from "streamdown";
 
 import { cn } from "../utils";
@@ -48,6 +48,9 @@ export function MessageContent({
   );
 }
 
+/** Opens a link inside the app, where the app can: answers true when it did. Any other link asks before leaving. */
+export const LinkOpener = createContext<((url: string) => Promise<boolean>) | undefined>(undefined);
+
 export type MessageResponseProps = StreamdownProps & {
   isStreaming?: boolean;
 };
@@ -78,6 +81,12 @@ export function MessageResponse({
   components,
   ...props
 }: MessageResponseProps) {
+  const openHere = useContext(LinkOpener);
+  // Streamdown only knows "open outside" (true) and "ask first" (false). A link opened here needs neither, so it gets no answer.
+  const linkSafety = useMemo(() => openHere && {
+    enabled: true,
+    onLinkCheck: async (url: string) => (await openHere(url)) ? new Promise<boolean>(() => undefined) : false,
+  }, [openHere]);
   const style = cn(
     "prose prose-sm max-w-none text-sm leading-relaxed dark:prose-invert prose-p:my-1.5 prose-ul:my-1.5 prose-li:my-0.5 prose-pre:my-2",
     className,
@@ -85,7 +94,7 @@ export function MessageResponse({
   // Until the renderer has arrived the words show as they are, never a placeholder in their place.
   return (
     <Suspense fallback={<div className={cn(style, "whitespace-pre-wrap")}>{props.children}</div>}>
-      <Streamdown className={style} isAnimating={isStreaming} components={{ ...components, input: components?.input ?? MarkdownInput }} {...props} />
+      <Streamdown className={style} isAnimating={isStreaming} components={{ ...components, input: components?.input ?? MarkdownInput }} {...(linkSafety ? { linkSafety } : {})} {...props} />
     </Suspense>
   );
 }

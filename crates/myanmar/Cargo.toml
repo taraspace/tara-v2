@@ -1,0 +1,13 @@
+[package]
+name = "tara-myanmar"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tara-db.workspace = true
+tokio.workspace = true
+tracing.workspace = true

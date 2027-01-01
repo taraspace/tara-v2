@@ -47,6 +47,39 @@ impl Connectors {
         Error(StatusCode::BAD_GATEWAY, format!("GitHub would not {what}: {why}"))
     }
 
+    /// A new, empty repository on the member's own account. One of that name that is theirs and still empty is used as it
+    /// is, so a push that failed can be tried again; one with anything in it is refused.
+    pub async fn github_new_repo(&self, account: Uuid, name: &str, public: bool) -> Result<Value> {
+        let token = self.github_token(account).await?;
+        let body = json!({"name": name, "private": !public, "auto_init": false, "has_wiki": false});
+        let (status, made) = self.github_api(account, &token, Method::POST, "user/repos", Some(body)).await?;
+        let found = |repo: &Value| json!({"repo": repo["full_name"], "url": repo["html_url"]});
+        if status.is_success() {
+            return Ok(found(&made));
+        }
+        if status != StatusCode::UNPROCESSABLE_ENTITY {
+            return Err(Self::github_refused(status, &made, "make that repository"));
+        }
+        let (_, me) = self.github_api(account, &token, Method::GET, "user", None).await?;
+        let login = me["login"].as_str().unwrap_or_default();
+        let (status, repo) = self.github_api(account, &token, Method::GET, &format!("repos/{login}/{name}"), None).await?;
+        if !status.is_success() {
+            return Err(Self::github_refused(StatusCode::UNPROCESSABLE_ENTITY, &made, "make that repository"));
+        }
+        let (status, branches) = self
+            .github_api(account, &token, Method::GET, &format!("repos/{login}/{name}/branches"), None)
+            .await?;
+        // As private or public as was asked now, or a private project could land in a public repository.
+        let same = repo["private"].as_bool() == Some(!public);
+        if !status.is_success() || branches.as_array().is_none_or(|all| !all.is_empty()) || !same {
+            return Err(Error(
+                StatusCode::CONFLICT,
+                format!("They already have a repository called {name} on GitHub. Pick another name"),
+            ));
+        }
+        Ok(found(&repo))
+    }
+
     /// The repository's branches (up to 100) and its default one.
     pub async fn github_branches(&self, account: Uuid, repo: &str) -> Result<Value> {
         let token = self.github_token(account).await?;

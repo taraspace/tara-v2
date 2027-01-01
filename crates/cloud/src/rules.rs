@@ -35,9 +35,18 @@ pub fn parse_ssh_key(text: &str) -> Result<(String, String), &'static str> {
     Ok((format!("{kind} {}", general_purpose::STANDARD.encode(&blob)), fingerprint))
 }
 
-/// First boot: only the customer's key may sign in as the image's user, and Docker is set up.
-/// `key` comes from `parse_ssh_key`, so it holds only a key type and base64 characters.
-pub fn user_data(ssh_user: &str, key: &str) -> String {
+/// The most hours a month has. The provider's hourly price is its monthly one divided by this.
+pub const MONTH_HOURS: i64 = 744;
+
+/// What the first `hours` of a calendar month cost, in all: by the hour, never more than the month's price.
+pub fn month_cost(price: i64, hours: i64) -> i64 {
+    (price * hours.clamp(0, MONTH_HOURS) + MONTH_HOURS - 1) / MONTH_HOURS
+}
+
+/// First boot: only these keys (the person's, and Tara's when she is let in) may sign in as the image's user, and
+/// Docker is set up. Each comes from `parse_ssh_key`, so it holds only a key type and base64 characters.
+pub fn user_data(ssh_user: &str, keys: &[String]) -> String {
+    let key = keys.join("\n");
     format!(
         r#"#!/bin/bash
 set -eu
@@ -100,6 +109,18 @@ pub fn port_infos(rules: &[PortRule]) -> Result<Vec<Value>, String> {
         .collect()
 }
 
+/// A path in the person's own words, safe inside a shell command. `~/` and no slash at all mean the home folder, where a
+/// command starts.
+pub fn quoted_path(path: &str) -> Result<String, &'static str> {
+    let path = path.trim();
+    let path = path.strip_prefix("~/").unwrap_or(path);
+    if path.is_empty() || path == "~" || path.len() > 1000 || path.ends_with('/') || path.chars().any(char::is_control) {
+        return Err("Give the file's path, such as ~/my-files/photo.jpg");
+    }
+    let from = if path.starts_with('/') { "" } else { "./" };
+    Ok(format!("'{from}{}'", path.replace('\'', r"'\''")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,13 +144,31 @@ mod tests {
 
     #[test]
     fn first_boot_installs_only_the_customers_key() {
-        let script = user_data("ubuntu", "ssh-ed25519 AAAA");
+        let script = user_data("ubuntu", &["ssh-ed25519 AAAA".into()]);
         assert!(script.starts_with("#!/bin/bash"));
         assert!(script.contains("K='ssh-ed25519 AAAA'"));
         assert!(script.contains("printf '%s\\n' \"$K\" > \"/home/$U/.ssh/authorized_keys\""));
         assert!(script.contains("get.docker.com"));
-        // No key: nothing is written (Tara reaches the server with Lightsail's short-lived key instead).
-        assert!(user_data("ubuntu", "").contains("K=''\nif [ -n \"$K\" ]"));
+        assert!(user_data("ubuntu", &["ssh-rsa A".into(), "ssh-rsa B".into()]).contains("K='ssh-rsa A\nssh-rsa B'"));
+        assert!(user_data("ubuntu", &[]).contains("K=''\nif [ -n \"$K\" ]"));
+    }
+
+    #[test]
+    fn a_month_is_paid_by_the_hour_and_never_over_its_price() {
+        assert_eq!((month_cost(9_100, 0), month_cost(9_100, 1), month_cost(9_100, 24)), (0, 13, 294));
+        assert_eq!((month_cost(9_100, 744), month_cost(9_100, 900)), (9_100, 9_100));
+        assert!((1..=744).all(|hour| month_cost(57_200, hour) >= month_cost(57_200, hour - 1)));
+    }
+
+    #[test]
+    fn a_path_cannot_leave_its_quotes() {
+        assert_eq!(quoted_path("~/my-files/a b.jpg").unwrap(), "'./my-files/a b.jpg'");
+        assert_eq!(quoted_path("/srv/x").unwrap(), "'/srv/x'");
+        assert_eq!(quoted_path("-rf").unwrap(), "'./-rf'");
+        assert_eq!(quoted_path("x'; rm -rf / #").unwrap(), r"'./x'\''; rm -rf / #'");
+        for bad in ["", " ", "~", "~/", "/srv/", "a\nb"] {
+            assert!(quoted_path(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

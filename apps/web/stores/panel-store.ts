@@ -130,7 +130,9 @@ export type PanelState = OrbitView & {
 
 export const viewOf = ({ tabs, active, artifact, space, thread, item, note }: OrbitView): OrbitView => ({ tabs, active, artifact, space, thread, item, note });
 
-const KEPT_KEY = "tara:v2:kept";
+export const KEPT_KEY = "tara:v2:kept";
+/** In the kept views, the session not started yet: a reload of it brings its apps back. */
+export const NEW_SESSION = "new";
 const MAX_KEPT = 20;
 
 /** Views this browser held, so a reload restores them before the server answers. */
@@ -193,7 +195,12 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
       init: (wide) => {
         const saved = quietly(() => JSON.parse(session()?.getItem(ATTACHED_KEY) ?? "[]") as Picture[]) ?? [];
         const attached = get().attached.length ? get().attached : saved;
+        const { ready, session: current, tabs } = get();
+        const { [NEW_SESSION]: started, ...kept } = get().kept;
+        const before = !ready && !current && !tabs.length ? started : undefined;
         set({
+          ...before,
+          kept,
           ready: true,
           open: wide && quietly(() => local()?.getItem(OPEN_KEY)) !== "shut",
           attached,
@@ -323,7 +330,9 @@ export function createPanelStore(local: () => Storage | undefined, session: () =
         // A change Tara made (no `open`) never takes the screen from someone who is looking at an app: the app is added
         // behind it and its list is refreshed, and the note, thread or file being read stays as it is.
         // A form Tara filled in for the person (a picture description, a secret) is what they asked for, so it opens.
-        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("ai:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"));
+        const asked = (app === "images" && (id?.startsWith("draw:") || id?.startsWith("edit:") || id?.startsWith("design:") || id?.startsWith("ai:") || id?.startsWith("steps:"))) || (app === "secrets" && id?.startsWith("new:"))
+          // A page Tara started is what they asked to see, and nothing else tells them it is up.
+          || (app === "code" && id?.startsWith("preview:"));
         if (!action && !asked && get().active !== null) {
           get().appChanged(app);
           return;

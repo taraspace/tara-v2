@@ -1,15 +1,17 @@
 {
   "region": "ap-southeast-1",
   "region_name": "Singapore",
-  "term_days": 30,
-  "markup": "1.30",
+  "start_hours": 72,
+  "markup": "2.00",
+  "extra_gb_aws_usd": "0.12",
+  "extra_gb_price": 240,
   "suspend_grace_days": 3,
   "max_per_account": 3,
   "plans": [
-    { "id": "micro", "bundle_id": "micro_3_0", "vcpu": 2, "ram_gb": 1, "disk_gb": 40, "transfer_gb": 2048, "aws_usd_per_month": "7.00", "price": 9100 },
-    { "id": "small", "bundle_id": "small_3_0", "vcpu": 2, "ram_gb": 2, "disk_gb": 60, "transfer_gb": 3072, "aws_usd_per_month": "12.00", "price": 15600 },
-    { "id": "medium", "bundle_id": "medium_3_0", "vcpu": 2, "ram_gb": 4, "disk_gb": 80, "transfer_gb": 4096, "aws_usd_per_month": "24.00", "price": 31200 },
-    { "id": "large", "bundle_id": "large_3_0", "vcpu": 2, "ram_gb": 8, "disk_gb": 160, "transfer_gb": 5120, "aws_usd_per_month": "44.00", "price": 57200 }
+    { "id": "micro", "bundle_id": "micro_3_0", "vcpu": 2, "ram_gb": 1, "disk_gb": 40, "transfer_gb": 2048, "aws_usd_per_month": "7.00", "price": 14000 },
+    { "id": "small", "bundle_id": "small_3_0", "vcpu": 2, "ram_gb": 2, "disk_gb": 60, "transfer_gb": 3072, "aws_usd_per_month": "12.00", "price": 24000 },
+    { "id": "medium", "bundle_id": "medium_3_0", "vcpu": 2, "ram_gb": 4, "disk_gb": 80, "transfer_gb": 4096, "aws_usd_per_month": "24.00", "price": 48000 },
+    { "id": "large", "bundle_id": "large_3_0", "vcpu": 2, "ram_gb": 8, "disk_gb": 160, "transfer_gb": 5120, "aws_usd_per_month": "44.00", "price": 88000 }
   ],
   "images": [
     { "id": "ubuntu_24_04", "name": "Ubuntu 24.04 LTS", "ssh_user": "ubuntu" },

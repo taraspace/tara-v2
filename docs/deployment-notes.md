@@ -48,8 +48,10 @@ workflow. GitHub never shows a value again, only lets it be replaced, and masks 
   NVIDIA, Bedrock, Modal), E2B, Spaces R2, Supabase, search and Exa, LiveKit, email (SES), and Google sign-in; the
   last ones copied from the development `.env.local` files, so **production and development share those accounts**:
   spending in development spends the same provider accounts real members use.
-- **Left out on purpose:** `LIGHTSAIL_*` and `NEON_CUSTOMER_*`. With them, real members could buy billed servers
-  and databases on our provider accounts; add them only when that is wanted. Also `CORE_ADMIN_KEY`.
+- **Renting servers:** on once `LIGHTSAIL_ACCESS_KEY_ID` and `LIGHTSAIL_SECRET_ACCESS_KEY` are in `beta` (the owner decided this
+  on 2027-01-01). Members then rent real machines on our AWS account, paid from their credit at twice its price.
+- **Left out on purpose:** `NEON_CUSTOMER_*`. With them, real members could buy billed databases on our provider
+  account; add them only when that is wanted. Also `CORE_ADMIN_KEY`.
 
 **`SECRETS_KEY` and `CONNECTORS_KEY` exist only in GitHub and on the machine, and GitHub will not show them again.**
 To keep a copy, read it on the machine (`grep SECRETS_KEY /opt/tara/core.env`) into a password manager. Losing
