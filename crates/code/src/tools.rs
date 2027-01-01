@@ -206,7 +206,7 @@ impl Code {
             spec(
                 "save_code_project",
                 "save",
-                "Keep the open project's work: a new snapshot, or a commit pushed to its GitHub branch (message is the commit message). A paused project needs no saving.".into(),
+                "Keep the open project's work: a new snapshot, or a commit pushed to its GitHub branch (message is the commit message). When its page is being served, `page` says whether it works right now: if `page.ready` is false the page is broken, its log says why, so fix that and save again. A paused project needs no saving.".into(),
                 json!({"projectId": id, "message": {"type": "string", "maxLength": 200}}),
                 &["projectId"],
                 false,
@@ -320,7 +320,7 @@ impl Code {
             }
             "save_code_project" => {
                 let input: Save = parse(arguments)?;
-                json!(self.save(account, input.project_id, input.message.as_deref()).await?)
+                self.saved(account, input.project_id, input.message.as_deref()).await?
             }
             "close_code_project" => {
                 let input: One = parse(arguments)?;
