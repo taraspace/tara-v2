@@ -38,6 +38,7 @@ pub fn router(chat: Chat) -> Router {
         .route("/v1/approvals", get(read_approvals).put(save_approvals))
         .route("/v1/chat-gateway", get(read_gateway).put(save_gateway).delete(reset_gateway))
         .route("/v1/chats/{id}", get(read).patch(rename).delete(archive))
+        .route("/v1/chats/{id}/restore", post(restore))
         .route("/v1/chats/{id}/context", get(read_context))
         .route("/v1/chats/{id}/context/history", get(read_context_history))
         .route("/v1/chats/{id}/compact", post(compact))
@@ -167,14 +168,24 @@ async fn pin(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>,
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Only what is given changes.
 #[derive(Deserialize)]
 struct Rename {
-    title: String,
+    title: Option<String>,
+    pinned: Option<bool>,
 }
 
 async fn rename(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>, Json(input): Json<Rename>) -> Result<StatusCode> {
     let user = chat_caller(&chat, &headers, id).await?;
-    store::rename(&chat.db, user.id, id, &input.title).await?;
+    if input.title.is_none() && input.pinned.is_none() {
+        return Err(bad("Give a title, or pinned"));
+    }
+    if let Some(title) = &input.title {
+        store::rename(&chat.db, user.id, id, title).await?;
+    }
+    if let Some(pinned) = input.pinned {
+        store::pin(&chat.db, user.id, id, pinned).await?;
+    }
     ping_sessions(&chat, store::team_of_chat(&chat.db, id).await?).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -184,6 +195,15 @@ async fn archive(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uu
     store::archive(&chat.db, user.id, id).await?;
     ping_sessions(&chat, store::team_of_chat(&chat.db, id).await?).await;
     tracing::info!(chat = %id, account = %user.id, "chat archived");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The Undo of a delete, for whoever may delete it.
+async fn restore(State(chat): State<Chat>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let user = chat_caller(&chat, &headers, id).await?;
+    store::restore(&chat.db, user.id, id).await?;
+    ping_sessions(&chat, store::team_of_chat(&chat.db, id).await?).await;
+    tracing::info!(chat = %id, account = %user.id, "chat restored");
     Ok(StatusCode::NO_CONTENT)
 }
 

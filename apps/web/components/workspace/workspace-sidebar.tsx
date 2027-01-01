@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
-import { ChevronRight, Lock, Network, SquarePen } from "lucide-react";
+import { ChevronRight, Lock, PanelLeft, SquarePen } from "lucide-react";
 
-import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
+import { TaraLogo } from "@tara/ui/brand/tara-logo";
 import { Button } from "@tara/ui/ui/button";
 import { SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@tara/ui/ui/sidebar";
-import { SearchDialog } from "@/components/workspace/search-dialog";
+import { CommandBox } from "@/components/workspace/command-box";
 import { FellowList } from "@/components/workspace/fellow-list";
 import { SessionList } from "@/components/workspace/session-list";
 import { TeamSwitcher, WaitingButton } from "@/components/teams/team-switcher";
@@ -16,7 +16,6 @@ import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
 import { chatLinkClick } from "@/lib/chat/go";
 import { useWorkspaceStore } from "@/stores/workspace-store";
-import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
 import { openSettings } from "@/lib/settings-address";
 
@@ -46,31 +45,32 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
   };
 
   return <section aria-label="Sidebar" className="contents" data-team-colour={place?.colour}>
-    <SidebarHeader className="h-12 shrink-0 flex-row items-center justify-start gap-2 px-4 py-0">
-      <Button type="button" variant="ghost" size="icon-sm" className="group/mark h-8 w-auto min-w-8 rounded-lg px-1.5" aria-label="Close sidebar" title="Close sidebar" onClick={() => { sidebar.setOpen(false); sidebar.setOpenMobile(false); }}>
-        <SidebarMark />
-      </Button>
-      <div className="ml-auto flex items-center gap-1">
-        {signedIn ? <Button type="button" variant="ghost" size="icon-sm" className="size-8 rounded-lg" aria-label="Brain" title="Brain" onClick={openBrain}><Network className="size-4 text-accent" aria-hidden="true" /></Button> : null}
-        {signedIn ? <SearchDialog onNavigate={navigate} /> : null}
+    <SidebarHeader className="h-12 shrink-0 flex-row items-center justify-start gap-0.5 py-0 pr-1.5 pl-4">
+      <TaraLogo showWordmark={false} markClassName="size-6" />
+      {signedIn && teamsOpen ? <TeamSwitcher name={name} onNavigate={navigate} /> : null}
+      <div className="ml-auto flex shrink-0 items-center">
+        {signedIn ? <Button type="button" variant="ghost" size="xs" className="h-9 px-2 text-[13px] text-muted-foreground hover:bg-sidebar-accent hover:text-foreground sm:h-8" title="Your chats and what Tara did in them, as a map" onClick={openBrain}>Brain</Button> : null}
+        <Button type="button" variant="ghost" size="icon-sm" className="size-9 rounded-lg text-muted-foreground hover:text-foreground sm:size-8" aria-label="Close sidebar" title="Close sidebar" onClick={() => { sidebar.setOpen(false); sidebar.setOpenMobile(false); }}>
+          <PanelLeft className="size-4" aria-hidden="true" />
+        </Button>
       </div>
     </SidebarHeader>
-    {signedIn && teamsOpen ? <TeamSwitcher name={name} onNavigate={navigate} /> : null}
-    <SidebarContent className="gap-0 px-3 py-1">
+    <SidebarContent className="gap-0 px-3 py-0">
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
+        {signedIn ? <CommandBox onNavigate={navigate}>
         {/* Named and always here, so no other plus is taken for it. */}
-        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={(event) => { startNewChat(); navigate(); chatLinkClick(event, router); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="mb-1 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
+        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={(event) => { startNewChat(); navigate(); chatLinkClick(event, router); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="mt-1.5 mb-0.5 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
           <SquarePen className="size-4" aria-hidden="true" />New chat
         </Button>
-        <ScrollArea className="-mr-3 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>
-          {/* Fellows are the person's own; a team has none yet. */}
-          {signedIn ? <FellowList key={place?.id ?? "personal"} team={place ?? undefined} activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
-          {place ? <p className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs text-muted-foreground"><Lock className="size-3.5" aria-hidden="true" />My sessions</p> : null}
-          {signedIn ? <SessionList activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} /> : null}
-        </ScrollArea>
+          <SessionList key={place?.id ?? "personal"} activeId={activeId} onNavigate={navigate} onDeleted={onDeleted}>
+            {/* Fellows are the person's own; a team has none yet. */}
+            <FellowList team={place ?? undefined} activeId={activeId} onNavigate={navigate} onDeleted={onDeleted} />
+            {place ? <p className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs text-muted-foreground"><Lock className="size-3.5" aria-hidden="true" />My sessions</p> : null}
+          </SessionList>
+        </CommandBox> : null}
       </nav>
     </SidebarContent>
-    {signedIn ? <SidebarFooter className="px-3 py-1.5">
+    {signedIn ? <SidebarFooter className="border-t border-sidebar-border px-3 py-1.5">
       {teamsOpen ? <WaitingButton onNavigate={navigate} /> : null}
       <SidebarMenu>
         <SidebarMenuItem><SidebarMenuButton className="h-10 gap-2 rounded-lg px-3 py-1 sm:h-9" aria-label={`${name} profile`} render={<a href="?settings=account" onClick={(event) => {

@@ -389,7 +389,9 @@ fn routes(chat: Uuid, turn: Uuid, call: &str) -> Vec<(&'static str, String, Opti
     vec![
         ("GET", format!("/v1/chats/{chat}"), None),
         ("PATCH", format!("/v1/chats/{chat}"), Some(json!({"title": "mine now"}))),
+        ("PATCH", format!("/v1/chats/{chat}"), Some(json!({"pinned": true}))),
         ("DELETE", format!("/v1/chats/{chat}"), None),
+        ("POST", format!("/v1/chats/{chat}/restore"), None),
         ("GET", format!("/v1/chats/{chat}/context"), None),
         ("GET", format!("/v1/chats/{chat}/context/history"), None),
         ("POST", format!("/v1/chats/{chat}/compact"), None),

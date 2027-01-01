@@ -76,6 +76,10 @@ export type WorkspaceState = {
   answer: (id: string, turn: string, call: string, reply: ChatReply) => Promise<void>;
   rename: (id: string, title: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
+  /** Keeps sessions at the top of the list, or lets them go. */
+  pin: (ids: string[], pinned: boolean) => Promise<void>;
+  /** Brings back what was just removed. Answers what went wrong, or null. */
+  restore: (ids: string[]) => Promise<string | null>;
   startNewChat: () => void;
   setStartedChat: (id: string | null) => void;
   /** The person is in another place (Personal or a team): its sessions are shown. `leave` stops watching the open one. */
@@ -145,7 +149,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       try {
         const saved = JSON.parse(storage()?.getItem(listKey(userId)) ?? "[]") as ChatSummary[];
         // Working/asking are live facts, not list facts: a cached spinner would lie, so they start false.
-        return Array.isArray(saved) ? saved.filter((s) => typeof s?.id === "string" && typeof s?.title === "string").slice(0, 100).map((s) => ({ ...s, working: false, asking: false })) : [];
+        return Array.isArray(saved) ? saved.filter((s) => typeof s?.id === "string" && typeof s?.title === "string").slice(0, 100).map((s) => ({ ...s, working: false, asking: false, work: null })) : [];
       } catch { return []; }
     };
     const saveSessions = (list: readonly ChatSummary[]) => {
@@ -485,7 +489,11 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       stop: async (id) => {
         if (await sending.get(id)) return;
         try {
-          for (const turn of get().chats[id]?.turns ?? []) if (isOpen(turn.status)) await api.stop(turn.id);
+          const open = (get().chats[id]?.turns ?? []).filter((turn) => isOpen(turn.status)).map((turn) => turn.id);
+          // Stopped from the list, where the chat itself may not have been read.
+          const listed = get().sessions.find((session) => session.id === id)?.work?.turn;
+          for (const turn of new Set([...open, ...(listed ? [listed] : [])])) await api.stop(turn);
+          void get().refresh();
         } catch (problem) {
           fail(id, problem);
         }
@@ -526,6 +534,20 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
           fail(id, problem);
           await get().refresh();
         }
+      },
+      pin: async (ids, pinned) => {
+        ids.forEach((id) => patch(id, { pinned }));
+        try {
+          await Promise.all(ids.map((id) => api.pin(id, pinned)));
+        } finally {
+          await get().refresh();
+        }
+      },
+      restore: async (ids) => {
+        const back = await Promise.allSettled(ids.map((id) => api.restore(id)));
+        await get().refresh();
+        const lost = back.find((one) => one.status === "rejected");
+        return lost ? message(lost.reason) : null;
       },
       startNewChat: () => set({ startedChatId: null, newChatNonce: get().newChatNonce + 1 }),
       setStartedChat: (startedChatId) => set({ startedChatId }),

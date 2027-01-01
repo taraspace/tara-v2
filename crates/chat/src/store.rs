@@ -1743,6 +1743,21 @@ pub struct Summary {
     pub working: bool,
     /// A reply is waiting for this person's answer.
     pub asking: bool,
+    /// Kept at the top by its person.
+    pub pinned: bool,
+    /// The newest reply ended in an error.
+    pub failed: bool,
+    /// The reply being made.
+    pub work: Option<Work>,
+}
+
+/// What a list says of a reply being made: enough to show it and to stop it, never what it was given.
+#[derive(Serialize)]
+pub struct Work {
+    pub turn: Uuid,
+    pub since: String,
+    /// The tool that runs now.
+    pub doing: Option<String>,
 }
 
 pub(crate) const ISO: &str = "YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"";
@@ -1759,14 +1774,21 @@ pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) 
         "SELECT c.id, c.title, to_char(c.updated_at AT TIME ZONE 'UTC', $3) AS updated_at,
                 EXISTS (SELECT 1 FROM core.turn t WHERE t.chat_id = c.id AND t.status IN ('queued', 'running', 'waiting')) AS working,
                 EXISTS (SELECT 1 FROM core.turn t JOIN core.ask a ON a.turn_id = t.id WHERE t.chat_id = c.id AND t.status = 'waiting'
-                        AND a.answered_at IS NULL AND a.closed_at IS NULL AND a.expires_at > now()) AS asking
+                        AND a.answered_at IS NULL AND a.closed_at IS NULL AND a.expires_at > now()) AS asking,
+                c.pinned_at IS NOT NULL AS pinned,
+                coalesce((SELECT t.status = 'failed' FROM core.turn t WHERE t.chat_id = c.id AND t.parent_id IS NULL ORDER BY t.seq DESC LIMIT 1), false) AS failed,
+                w.id AS turn, to_char(w.created_at AT TIME ZONE 'UTC', $3) AS since,
+                (SELECT r.name FROM core.tool_run r WHERE r.turn_id = w.id AND r.finished_at IS NULL ORDER BY r.started_at DESC LIMIT 1) AS doing
          FROM core.chat c
+         LEFT JOIN LATERAL (SELECT t.id, t.created_at FROM core.turn t
+                            WHERE t.chat_id = c.id AND t.parent_id IS NULL AND t.status IN ('queued', 'running', 'waiting')
+                            ORDER BY t.status = 'queued', t.seq LIMIT 1) w ON true
          WHERE c.account_id = coalesce($4, $1) AND core.opens_chat(c.account_id, c.member_id, $1) AND c.archived_at IS NULL AND c.kind = 'session'
            AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS word
                            WHERE c.title NOT ILIKE word AND NOT EXISTS (
                                SELECT 1 FROM core.turn t JOIN core.message m ON m.turn_id = t.id
                                WHERE t.chat_id = c.id AND t.parent_id IS NULL AND m.body->>'role' <> 'tool' AND m.body->>'content' ILIKE word))
-         ORDER BY c.updated_at DESC LIMIT 200",
+         ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200",
     )
     .bind(account)
     .bind(words)
@@ -1774,7 +1796,7 @@ pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) 
     .bind(team)
     .fetch_all(db)
     .await?;
-    Ok(rows
+    let mut found: Vec<Summary> = rows
         .into_iter()
         .map(|row| Summary {
             id: row.get("id"),
@@ -1782,8 +1804,18 @@ pub async fn list(db: &PgPool, account: Uuid, team: Option<Uuid>, search: &str) 
             updated_at: row.get("updated_at"),
             working: row.get("working"),
             asking: row.get("asking"),
+            pinned: row.get("pinned"),
+            failed: row.get("failed"),
+            work: row.get::<Option<Uuid>, _>("turn").map(|turn| Work {
+                turn,
+                since: row.get("since"),
+                doing: row.get("doing"),
+            }),
         })
-        .collect())
+        .collect();
+    // Pinned ones are read first only so that an old one is never past the limit. Every client gets the newest first.
+    found.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(found)
 }
 
 /// One tool call of the person's own reply or helper, with the whole of its arguments and result.
@@ -2151,6 +2183,39 @@ pub async fn save_orbit(db: &PgPool, account: Uuid, chat: Uuid, view: &Value) ->
         .bind(view)
         .execute(db)
         .await?;
+    if done.rows_affected() == 0 {
+        return Err(missing());
+    }
+    Ok(())
+}
+
+/// Keeps a session at the top of its person's list, or lets it go. Its place by date stays as it was.
+pub async fn pin(db: &PgPool, account: Uuid, chat: Uuid, pinned: bool) -> Result<()> {
+    let done = sqlx::query(
+        "UPDATE core.chat SET pinned_at = CASE WHEN $3 THEN coalesce(pinned_at, now()) END
+         WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at IS NULL AND kind = 'session'",
+    )
+    .bind(chat)
+    .bind(account)
+    .bind(pinned)
+    .execute(db)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(missing());
+    }
+    Ok(())
+}
+
+/// Undo for `archive`, within the hour. What it stopped stays stopped.
+pub async fn restore(db: &PgPool, account: Uuid, chat: Uuid) -> Result<()> {
+    let done = sqlx::query(
+        "UPDATE core.chat SET archived_at = NULL
+         WHERE id = $1 AND core.opens_chat(account_id, member_id, $2) AND archived_at > now() - interval '1 hour' AND kind = 'session'",
+    )
+    .bind(chat)
+    .bind(account)
+    .execute(db)
+    .await?;
     if done.rows_affected() == 0 {
         return Err(missing());
     }

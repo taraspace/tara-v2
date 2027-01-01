@@ -48,7 +48,9 @@ function server() {
     saveHiddenModels: async (hidden) => hidden,
     saveApproval: async (mode) => mode,
     rename: async (_id, title) => void calls.push(`rename ${title}`),
+    pin: async (id, pinned) => void calls.push(`pin ${id} ${pinned}`),
     remove: async (id) => void chats.delete(id),
+    restore: async (id) => void calls.push(`restore ${id}`),
     async stop(turn) {
       calls.push("stop");
       finish("stopped", turn);
