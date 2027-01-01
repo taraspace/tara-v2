@@ -1,16 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { ChatConversation, ConversationSkeleton } from "@/components/chat/chat-conversation";
 import { Button } from "@tara/ui/ui/button";
 import { fellowsClient } from "@/lib/fellows/client";
+import { isRecent, markRead } from "@/lib/recent";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
-export function ChatSession() {
-  const { id } = useParams<{ id: string }>();
+/** Every fellow's channel in a place, from the last time it was asked. */
+const channels = new Map<string, string[]>();
+async function channelsOf(team: string | undefined) {
+  const place = team ?? "personal", key = `channels:${place}`;
+  const known = channels.get(place);
+  if (known && isRecent(key)) return known;
+  const { fellows, shared } = await fellowsClient(team).list();
+  const ids = [...(shared ? [shared.id] : []), ...fellows.map((fellow) => fellow.id)];
+  channels.set(place, ids);
+  markRead(key);
+  return ids;
+}
+
+export function ChatSession({ id }: { id: string }) {
   const router = useRouter();
   const status = useWorkspaceStore((state) => state.viewer.status);
   const missing = useWorkspaceStore((state) => state.missing[id]);
@@ -22,8 +35,8 @@ export function ChatSession() {
   useEffect(() => {
     if (status !== "user" || missing) return;
     let stale = false;
-    fellowsClient(team).list().then(
-      ({ fellows, shared }) => { if (!stale && (shared?.id === id || fellows.some((fellow) => fellow.id === id))) router.replace(`/fellows/${id}`); },
+    channelsOf(team).then(
+      (ids) => { if (!stale && ids.includes(id)) router.replace(`/fellows/${id}`); },
       () => undefined,
     );
     return () => { stale = true; };

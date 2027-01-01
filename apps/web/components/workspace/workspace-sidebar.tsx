@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback } from "react";
 import { ChevronRight, Lock, Network, SquarePen } from "lucide-react";
 
@@ -13,6 +14,7 @@ import { SessionList } from "@/components/workspace/session-list";
 import { TeamSwitcher, WaitingButton } from "@/components/teams/team-switcher";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
+import { chatLinkClick } from "@/lib/chat/go";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { UserAvatar } from "@tara/ui/ui/user-avatar";
@@ -25,6 +27,7 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
 }) {
   const sidebar = useSidebar();
   const viewer = useWorkspaceStore((state) => state.viewer);
+  const router = useRouter();
   const startNewChat = useWorkspaceStore((state) => state.startNewChat);
   const teamsOpen = useTeamStore((state) => state.open);
   const place = useTeamStore((state) => state.place);
@@ -56,7 +59,7 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
     <SidebarContent className="gap-0 px-3 py-1">
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
         {/* Named and always here, so no other plus is taken for it. */}
-        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={() => { startNewChat(); navigate(); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="mb-1 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
+        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={(event) => { startNewChat(); navigate(); chatLinkClick(event, router); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="mb-1 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
           <SquarePen className="size-4" aria-hidden="true" />New chat
         </Button>
         <ScrollArea className="-mr-3 flex-1" viewportProps={{ className: "overscroll-contain pr-3" }}>

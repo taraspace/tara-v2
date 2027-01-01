@@ -117,6 +117,9 @@ function pointDetail(point: ContextPoint) {
  * The Context panel for one session: what the next model call will carry (Now), how the context changed over time
  * (Over time), and the context tools: Compact now, Continue in a new chat and Keep turns (pin).
  */
+/** What each chat had when last looked at, so going back to one does not show an empty ring first. */
+const lastReports = new Map<string, ContextReport>();
+
 export const ContextPopover = memo(function ContextPopover({ chatId, actions }: { chatId: string; /** What can be done with the chat, such as saving it. The same element each time. */ actions?: ReactNode }) {
   const router = useRouter();
   const model = useWorkspaceStore((state) => state.model);
@@ -133,7 +136,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
   const [tab, setTab] = useState<"now" | "timeline">("now");
   const [expanded, setExpanded] = useState(false);
   const [tick, setTick] = useState(0);
-  const [report, setReport] = useState<ContextReport>();
+  const [report, setReport] = useState<ContextReport | undefined>(() => lastReports.get(chatId));
   const [reportError, setReportError] = useState<string>();
   const [history, setHistory] = useState<ContextHistory>();
   const [historyError, setHistoryError] = useState<string>();
@@ -149,7 +152,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
   useEffect(() => {
     const controller = new AbortController();
     fetchChatContext(chatId, model, controller.signal).then(
-      (next) => { setReport(next); setReportError(undefined); },
+      (next) => { lastReports.set(chatId, next); setReport(next); setReportError(undefined); },
       (problem) => { if (!controller.signal.aborted) setReportError(problemText(problem, "Could not read the context.")); },
     );
     return () => controller.abort();
@@ -428,8 +431,9 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
       onClick={() => { if (!open) setTick((n) => n + 1); setOpen((now) => !now); }}
       className="inline-flex h-8 pointer-coarse:h-10 pointer-coarse:min-w-10 justify-center items-center gap-1.5 rounded-pill border border-border/70 bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-expanded:border-accent/60 aria-expanded:text-foreground"
     >
-      {report ? <Ring percent={report.percent} /> : <span className="size-3.5 shrink-0 rounded-pill border border-current opacity-40" aria-hidden="true" />}
-      <span className={`font-medium tabular-nums text-foreground/90 ${report ? "hidden @md:inline" : ""}`}>{report ? `${pct}%` : "Context"}</span>
+      {/* As wide before the number is known as after, or the header moves each time a chat is opened. */}
+      <Ring percent={report?.percent ?? 0} />
+      <span className="hidden min-w-[4ch] text-center font-medium tabular-nums text-foreground/90 @md:inline">{report ? `${pct}%` : "–"}</span>
     </button>
 
     {open ? <aside

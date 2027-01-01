@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { memo, useCallback, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { ChatSummary } from "@tara/sdk";
 import { EllipsisVertical, LoaderCircle } from "lucide-react";
@@ -10,7 +11,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@tara/ui/ui/dropdown-menu";
 import { Input } from "@tara/ui/ui/input";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
+import { chatLinkClick } from "@/lib/chat/go";
+import { orbitSync } from "@/lib/orbit/sync";
 import { stepTo } from "@/lib/roving";
+import { useTeamStore } from "@/stores/team-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 type RowProps = {
@@ -27,10 +31,13 @@ type RowProps = {
 
 /** One session. Drawn again only when it changes: the list is read every few seconds while Tara works. */
 const SessionRow = memo(function SessionRow({ session, active, menuOpen, tabStop, onReach, onNavigate, onMenu }: RowProps) {
-  const prefetch = useWorkspaceStore((state) => state.prefetch);
+  const router = useRouter();
+  const readChat = useWorkspaceStore((state) => state.prefetch);
+  // The words and the apps beside them, read while the pointer is on its way.
+  const prefetch = (id: string) => { readChat(id); if (!active && !useTeamStore.getState().place) void orbitSync.prefetch(id); };
   const tabIndex = tabStop ? 0 : -1;
   return <SidebarMenuItem data-active={active} onFocus={() => onReach(session.id)} className="group/row flex flex-wrap items-center rounded-lg hover:bg-sidebar-accent/60 data-[active=true]:bg-sidebar-accent">
-    <SidebarMenuButton className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent text-sm sm:h-7 sm:text-[13px]" render={<Link data-session-link tabIndex={tabIndex} href={`/chat/${session.id}`} onClick={onNavigate} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
+    <SidebarMenuButton className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 hover:bg-transparent active:bg-transparent data-[active=true]:bg-transparent text-sm sm:h-7 sm:text-[13px]" render={<Link data-session-link tabIndex={tabIndex} prefetch={false} href={`/chat/${session.id}`} onClick={(event) => { onNavigate(); chatLinkClick(event, router); }} onPointerEnter={() => prefetch(session.id)} onPointerDown={() => prefetch(session.id)} onFocus={() => prefetch(session.id)} aria-current={active ? "page" : undefined} />}>
       {/* Quiet until it is the open one, so the open one stands out. */}
       <span className={`min-w-0 flex-1 truncate ${menuOpen ? "text-sidebar-foreground" : "text-muted-foreground transition-colors group-hover/row:text-sidebar-foreground group-focus-within/row:text-sidebar-foreground group-data-[active=true]/row:text-sidebar-foreground"}`} title={session.title}>{session.title}</span>
       {session.asking ? <span className="size-2 shrink-0 rounded-full bg-accent" role="img" aria-label="Needs your answer" title="Needs your answer" /> : session.working ? <LoaderCircle className="ml-auto size-3.5 shrink-0 animate-spin text-accent" aria-label="Tara is working" /> : null}

@@ -5,7 +5,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { cn } from "../utils";
 import { ArrowDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
@@ -28,6 +28,11 @@ export const ConversationContent = ({
 }: ConversationContentProps) => {
   // The scroll area's own elements are the ones kept stuck to the bottom.
   const { scrollRef, contentRef } = useStickToBottomContext();
+  // It goes to the bottom a frame after it is drawn, so the top of the chat flashed first. This is before that frame.
+  useLayoutEffect(() => {
+    const view = scrollRef.current;
+    if (view) view.scrollTop = view.scrollHeight;
+  }, [scrollRef]);
   return (
     <ScrollArea className="size-full" viewportRef={scrollRef}>
       <div

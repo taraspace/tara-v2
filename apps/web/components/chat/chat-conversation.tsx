@@ -85,6 +85,9 @@ export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = f
   const [createdId, setCreatedId] = useState<string>();
   const id = sessionId ?? createdId;
   const chat = useWorkspaceStore((state) => (id ? state.chats[id] : undefined));
+  // Until it is read: its name from the list, and the message box where it will be, so nothing moves when it arrives.
+  const listedTitle = useWorkspaceStore((state) => (id && !chat ? state.sessions.find((session) => session.id === id)?.title : undefined));
+  const reading = Boolean(id) && !chat;
   const working = isBusy(chat);
   useReadJobs(chat);
   const mayStop = manages || !chat?.turns.some((turn) => turn.mine === false && isOpen(turn.status));
@@ -229,7 +232,7 @@ ${said.text}` : said.text));
   // `spoken`: sent from the recording bar, while the microphone stays on.
   // `after`: waits for the reply that is running instead of steering it.
   const submit = (spoken = false, after = false) => {
-    if (recording && !spoken) return;
+    if (reading || (recording && !spoken)) return;
     const typed = input.trim();
     const text = withUploads(withFiles(withMentions(typed, mentions), files), uploads);
     if (uploads.some((u) => u.state === "sending")) return;
@@ -310,7 +313,7 @@ ${said.text}` : said.text));
     {guest ? <TaraLogo markClassName="size-6" className="shrink-0 [&>span]:hidden @md:[&>span]:inline" /> : <Button type="button" variant="ghost" size="icon-sm" className={`group/mark h-10 w-auto min-w-10 rounded-lg px-2 sm:h-8 sm:min-w-8 ${sidebar.open ? "md:hidden" : ""}`} aria-label="Open sidebar" title="Open sidebar" onClick={sidebar.toggleSidebar}>
       <SidebarMark />
     </Button>}
-    {guest ? null : chat ? <h1 className="flex h-5 min-w-0 flex-1 items-center truncate text-sm leading-5 font-medium">{chat.title}</h1> : <h1 className="flex h-5 min-w-0 flex-1 items-center truncate text-sm leading-5 font-medium text-muted-foreground">New chat</h1>}
+    {guest ? null : chat ? <h1 className="flex h-5 min-w-0 flex-1 items-center truncate text-sm leading-5 font-medium">{chat.title}</h1> : <h1 className={`flex h-5 min-w-0 flex-1 items-center truncate text-sm leading-5 font-medium ${id ? "" : "text-muted-foreground"}`}>{id ? listedTitle : "New chat"}</h1>}
     {/* An open Orbit has its own hide button. In a narrow column the names give way to the icons. */}
     {guest ? <div className="ml-auto flex shrink-0 items-center gap-2">
       <span className="lg:hidden"><AppsButton onOpen={openApps} /></span>
@@ -482,7 +485,12 @@ ${said.text}` : said.text));
       </div>
     </div>;
   } else if (!chat) {
-    main = <div className="min-h-0 flex-1"><MessageSkeleton /></div>;
+    main = <>
+      <div className="min-h-0 flex-1"><MessageSkeleton /></div>
+      <div className="w-full shrink-0 px-[clamp(1rem,4%,2rem)] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className={`mx-auto ${COMPOSER_WIDTH[look.width]}`}>{composerBox}</div>
+      </div>
+    </>;
   } else {
     main = <>
         <Thread chat={chat} look={look} working={working} notice={notice} onOpenSession={onOpenSession} />

@@ -10,6 +10,7 @@ import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
 import { Input } from "@tara/ui/ui/input";
 import { chatClient } from "@/lib/chat/client";
+import { chatLinkClick, goToChat } from "@/lib/chat/go";
 import { useTeamStore } from "@/stores/team-store";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 
@@ -66,7 +67,7 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
   const openChat = (id: string) => {
     closeSearch();
     onNavigate();
-    router.push(`/chat/${id}`);
+    goToChat(`/chat/${id}`, router);
   };
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -120,7 +121,7 @@ export function SearchDialog({ onNavigate }: { onNavigate: () => void }) {
         <ScrollArea className="min-h-52">
         {results.length > 0 ? <ul id={listId} role="listbox" aria-label="Sessions" className="space-y-1 p-2">
           {results.map((session, index) => <li key={session.id} role="presentation">
-            <Link id={`${listId}-${index}`} role="option" aria-selected={index === current} href={`/chat/${session.id}`} onClick={() => { closeSearch(); onNavigate(); }} onMouseMove={() => setActive(index)} className={`flex min-h-12 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring${index === current ? " bg-muted" : ""}`}>
+            <Link id={`${listId}-${index}`} role="option" aria-selected={index === current} href={`/chat/${session.id}`} onClick={(event) => { closeSearch(); onNavigate(); chatLinkClick(event, router); }} onMouseMove={() => setActive(index)} className={`flex min-h-12 items-center gap-3 rounded-md px-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring${index === current ? " bg-muted" : ""}`}>
               <MessageSquare className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" /><span className="truncate font-medium">{session.title}</span>
             </Link>
           </li>)}

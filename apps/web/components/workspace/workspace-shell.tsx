@@ -10,6 +10,7 @@ import { TeamHost } from "@/components/teams/team-host";
 import { LookKeys } from "@/components/workspace/look-keys";
 import { useViewer } from "@/hooks/use-viewer";
 import { useTeamStore } from "@/stores/team-store";
+import { goToChat } from "@/lib/chat/go";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 function skipToContent() {
@@ -70,7 +71,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
       if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== "o") return;
       event.preventDefault();
       startNewChat();
-      if (window.location.pathname !== "/chat") router.push("/chat");
+      goToChat("/chat", router);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -84,7 +85,7 @@ export function WorkspaceShell({ sidebarOpen: openAtStart, children }: { sidebar
       <WorkspaceSidebar
         activeId={activeId}
         showNewChat={!onNewScreen || Boolean(startedChatId)}
-        onDeleted={(id) => { if (id === activeId) { startNewChat(); router.push("/chat"); } }}
+        onDeleted={(id) => { if (id === activeId) { startNewChat(); goToChat("/chat", router); } }}
       />
     </Sidebar>}
     <SidebarInset id="content" tabIndex={-1} className="min-h-0 min-w-0 outline-none">

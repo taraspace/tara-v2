@@ -6,6 +6,7 @@ import { CalendarDays, MessageSquareText, NotebookPen } from "lucide-react";
 
 import { calendarClient } from "@/lib/calendar/client";
 import { chatClient } from "@/lib/chat/client";
+import { goToChat } from "@/lib/chat/go";
 import { notesClient } from "@/lib/notes/client";
 import { goingOn, type Going } from "@/lib/orbit/continue";
 import { hasUnsaved } from "@/lib/use-unsaved-warning";
@@ -60,7 +61,7 @@ export function ContinueCards({ owner }: { owner: string }) {
     if (one.kind === "job") {
       // On a phone the apps cover the chat.
       if (!window.matchMedia("(min-width: 1024px)").matches) panel.setOpen(false, false);
-      router.push(`/chat/${encodeURIComponent(one.chat)}`);
+      goToChat(`/chat/${encodeURIComponent(one.chat)}`, router);
     } else if (one.kind === "event") panel.launch("calendar");
     else {
       panel.launch("notes");

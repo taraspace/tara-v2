@@ -4,6 +4,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Cpu, Search } from "luci
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { cacheModels, cachedModels, groupByMaker, listModels, shownModels, type Model } from "@/lib/chat/models";
+import { isRecent, markRead } from "@/lib/recent";
 import { useHiddenModels } from "@/hooks/use-hidden-models";
 import { useTeamStore } from "@/stores/team-store";
 import { useHiddenModelsStore } from "@/stores/hidden-models-store";
@@ -57,6 +58,8 @@ const rowAt = (target: EventTarget) => {
  * a failed load never blocks chatting (the model in use still sends). It opens as the finger or button goes down, with
  * no fade: this is pressed often. While a reply is written it chooses for the next message; that reply keeps its own.
  */
+const MODELS_READ = "models";
+
 export const ModelPicker = memo(function ModelPicker({ className }: { className?: string }) {
   const sidebar = useSidebar();
   const compact = !sidebar.isMobile && sidebar.state === "expanded";
@@ -76,7 +79,7 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
   // The person's own choice is kept for elsewhere; here the first allowed one stands in for it.
   const model = only && chosen && !only.includes(chosen) ? (models[0]?.id ?? only[0]) : chosen;
   // Whether the list is being fetched, why the last fetch failed (null when it did not), and a counter Retry bumps to fetch again.
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !isRecent(MODELS_READ));
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState(false);
@@ -95,6 +98,8 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
     if (!signedIn) return;
     const cached = cachedModels();
     if (cached.length) setLevels(cached);
+    // Another chat was just opened: the list is the one this page read a moment ago. Retry always asks.
+    if (cached.length && !attempt && isRecent(MODELS_READ)) return;
     const controller = new AbortController();
     listModels(undefined, controller.signal).then(
       (list) => {
@@ -103,6 +108,7 @@ export const ModelPicker = memo(function ModelPicker({ className }: { className?
         // An empty list keeps whatever was cached and says so, so the picker never goes blank.
         if (list.length === 0) { setError("No models are available right now."); return; }
         cacheModels(list);
+        markRead(MODELS_READ);
         setModels(list);
         setLevels(list);
         // A saved choice that is no longer served gives way to the first model.
