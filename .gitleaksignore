@@ -3,3 +3,5 @@
 4fa6518f6f4ff854ded36d7fa4fa1de5c98675ad:services/api/test/harness.ts:generic-api-key:18
 # Minified xterm.js (the open-source terminal library) in Tara Doorway's history: not a secret.
 f03e8f7cc936c19641bd7ca1c5a94958f9006bd1:web/public/vendor/xterm.js:generic-api-key:1
+# The code that writes a new key in the OpenSSH format, not a key.
+4419ec3e912db24bce20a6ecc774f2d79f88482e:apps/web/lib/servers/ssh-key.ts:private-key:24

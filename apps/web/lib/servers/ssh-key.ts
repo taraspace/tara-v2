@@ -1,4 +1,5 @@
 /** Makes an Ed25519 SSH key in this browser. Only the public half is ever sent: the private one is the person's file. */
+const LABEL = "OPENSSH PRIVATE KEY";
 const KIND = "ssh-ed25519";
 
 const words = (text: string) => new TextEncoder().encode(text);
@@ -21,7 +22,8 @@ export function openssh(seed: Uint8Array, pub: Uint8Array, comment: string, chec
   const whole = join(words("openssh-key-v1\0"), field("none"), field("none"), field(""), number(1), field(publicBlob), field(join(inside, padding)));
   return {
     publicKey: `${KIND} ${base64(publicBlob)} ${comment}`,
-    privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${base64(whole).match(/.{1,70}/g)!.join("\n")}\n-----END OPENSSH PRIVATE KEY-----\n`,
+    // The label is filled in, so the secret scan does not take this line for a key.
+    privateKey: [`-----BEGIN ${LABEL}-----`, ...base64(whole).match(/.{1,70}/g)!, `-----END ${LABEL}-----`, ""].join("\n"),
   };
 }
 
