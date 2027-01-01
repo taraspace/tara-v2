@@ -228,7 +228,7 @@ export function asksForMessage(message: ChatMessage, messages: ChatMessage[], tu
 }
 
 /** A reply while it is being made, as the stream has delivered it so far. */
-export type LiveReply = { text: string; reasoning: string; steps: LiveStep[]; /** The reply these belong to. */ turn?: string };
+export type LiveReply = { text: string; reasoning: string; steps: LiveStep[]; /** The reply these belong to. */ turn?: string; /** The file being written now. */ writing?: string };
 
 export type LiveStep = {
   call: string;
@@ -281,7 +281,9 @@ export function liveParts(live: LiveReply, style: ThreadStyle): LiveParts {
   if (style.live !== "done" && style.tools !== "off") {
     parts.steps = steps.filter((step) => step.name !== "spawn_agent" && step.name !== "ask_user").map(({ call, name, state, since, moved, arguments: given }) => ({ ...callWords(name ?? "tool", given), call, state, since, moved, arguments: given }));
   }
-  if (running) parts.status = `Using ${callWords(running.name ?? "tool", running.arguments).label}…`;
+  // The newest thing she does, so it is said even under words already shown.
+  if (live.writing) parts.status = `Writing ${live.writing}…`;
+  else if (running) parts.status = `Using ${callWords(running.name ?? "tool", running.arguments).label}…`;
   else if (writing || parts.reasoning?.open) parts.status = undefined;
   else if (style.live === "done" && live.text) parts.status = "Writing…";
   else if (reasoning) parts.status = "Thinking…";

@@ -24,7 +24,18 @@ Coding in two places, both through chat.
   to subagents. The CLI refuses any path outside the folder, links included. `ask` confirms every call, `edits` lets
   file reads and changes run and confirms commands, `yolo` confirms nothing. Ctrl+C stops the reply. The web shows a
   device ask as waiting for the terminal.
-- Gaps: no MCP for Code (`ask_first` guards chat only); no save before a machine's time runs out, so unsaved work
+- **One set of files (`machine.rs`, `0097_code_machine.sql`):** a project's files (`core.file`) and its machine are kept
+  the same, so no file is written twice. Opening copies onto the machine what changed since `files_at` and deletes
+  `removed` (a GitHub project only once `files_at` is set, so an old copy never undoes the repository). While it runs, the
+  `*_code_file` tools write to both and take the machine's newer copy of that file first. Saving (and commit, import, a branch switch) reads the machine's text
+  files back, up to 1 MB each and 500 in all; if that fails the save itself still stands and a warning is logged.
+- **A website in one step (`start_website`):** the Next.js starter in `crates/code/starter/nextjs` (pinned versions with its
+  `bun.lock`), put in a new project on a machine that is opened, served and shown in one call. `open_code_project` serves too: `serve` installs with
+  Bun when `package.json` changed, starts `dev` on port 3000 and waits for it; a page that does not come up is said in
+  `page.log`, and the project stays open. With `E2B_TEMPLATE_WEB` set, the `web` size starts with the packages installed
+  and the dev server running; without it, `small` installs them. Build that template again after changing the starter.
+- While a file is being written, the reply's stream says `{"type":"writing","name","path"}` once per file, and web and desktop show "Writing app/page.tsx…".
+- Gaps: a site has no address of its own yet, so its page is gone when the machine stops; the CLI does not show `writing`; no MCP for Code (`ask_first` guards chat only); no save before a machine's time runs out, so unsaved work
   on an expired machine is lost; never run against real E2B; Monaco loads from the jsDelivr CDN, not from our own build; a closed project's
   files cannot be read without opening it; desktop has no
   screen and no local tools; the CLI polls the chat every second rather than watching the stream; a device ask left

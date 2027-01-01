@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { chatClient } from "@/lib/chat/client";
 import { keepSame } from "@/lib/keep-same";
+import { mergeFirstPage, mergeNextPage, PAGE } from "@/lib/workspace/session-pages";
 import { effortFor } from "@/lib/chat/efforts";
 import { listModels, type Model } from "@/lib/chat/models";
 import { changesArtifacts, forgetArtifacts } from "@/lib/artifacts/client";
@@ -39,8 +40,11 @@ export type Live = LiveReply;
 
 export type WorkspaceState = {
   viewer: Viewer;
-  /** The person's chats as the server lists them. */
+  /** The person's chats as the server lists them, as far as they have been loaded. */
   sessions: ChatSummary[];
+  /** Where the next page of sessions starts; null when all are loaded. */
+  more: string | null;
+  paging: "idle" | "loading" | "failed";
   /** Whether the server's session list has answered at least once; until then an empty list means "loading", not "none". */
   sessionsLoaded: boolean;
   chats: Record<string, ChatView | undefined>;
@@ -64,13 +68,21 @@ export type WorkspaceState = {
   levels: Record<string, ChatEffort[] | undefined>;
   setLevels: (list: readonly Model[]) => void;
   setViewer: (viewer: Viewer) => void;
+  /** Reads the first page of the list again. */
   refresh: () => Promise<void>;
+  /** Loads the page after what is loaded; one request at a time. */
+  loadMore: () => Promise<void>;
   /** Shows a chat and watches its reply. The returned function stops watching; the reply carries on. */
   open: (id: string) => () => void;
   /** Reads a chat ahead of opening it (a pointer over its row), so it shows at once. Does nothing if it is known. */
   prefetch: (id: string) => void;
   /** `sent` resolves to what went wrong, or null once the server has the message. */
   send: (sessionId: string | null, text: string, pictures?: Picture[], after?: boolean) => { id: string; sent: Promise<string | null> };
+  /** Replies asked to stop and not yet seen to end, by chat. Their words on screen stay as they are. */
+  stopping: Record<string, string[] | undefined>;
+  /** Chats whose last Stop did not reach the server, until it is pressed again. */
+  stopFailed: Record<string, boolean | undefined>;
+  /** Shows at once; pressing again does nothing. Never says a reply stopped until the server does. */
   stop: (id: string) => Promise<void>;
   /** Answers a question or an approval. */
   answer: (id: string, turn: string, call: string, reply: ChatReply) => Promise<void>;
@@ -116,6 +128,12 @@ const isAsking = (turn: ChatTurn) => turn.status === "waiting" && turn.asks.some
 /** A reply is being made, so a new message waits. One waiting for the person does not count: they may move on. */
 export const isBusy = (view: ChatView | undefined) => view?.turns.some((turn) => isOpen(turn.status) && !isAsking(turn)) ?? false;
 
+/** Every reply open in it was asked to stop, and none has been seen to end yet. */
+export function isStopping(view: ChatView | undefined, turns: string[] | undefined) {
+  const open = view?.turns.filter((turn) => isOpen(turn.status)) ?? [];
+  return open.length > 0 && open.every((turn) => turns?.includes(turn.id));
+}
+
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : "Tara could not do that. Try again.");
 
 export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobMs = 4000, upload = uploadPicture, onToolDone, onShow, device, place, allowed, onViewer }: Options) {
@@ -126,9 +144,18 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
   const fetching = new Set<string>();
   // The reply each chat is following: the words on screen, and how to drop them once a read brings them saved
   // (a read can land before the stream says the step ended, and both would show).
-  const followed = new Map<string, { turn: string; words: () => string; drop: () => void }>();
+  const followed = new Map<string, { turn: string; words: () => string; drop: () => void; redraw: () => void }>();
+  // Replies the server has taken a Stop for.
+  const accepted = new Set<string>();
   // The newest few chats are read once the list arrives, when the browser has nothing else to do.
   let warmed = false;
+  // Whether the server's first page is in (until then the list is this browser's saved one), and whose list it is.
+  let read = false;
+  let listing = 0;
+  // Deleted here: an answer already on its way does not bring one back.
+  const gone = new Map<string, ChatSummary | undefined>();
+  // The open chats the list was already read again for.
+  const sought = new Set<string>();
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   return create<WorkspaceState>()((set, get) => {
@@ -141,6 +168,11 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       saveSessions(sessions);
     };
     const team = () => place?.()?.id;
+    /** These are no longer shown as stopping. */
+    const release = (id: string, turns: string[]) => {
+      const left = (get().stopping[id] ?? []).filter((turn) => !turns.includes(turn));
+      set({ stopping: { ...get().stopping, [id]: left.length ? left : undefined } });
+    };
     // The sidebar paints from the last list this account saw, while refresh() replaces it with the server's.
     // Keyed by account so a different sign-in on this browser never sees the previous one's titles.
     const listKey = (userId: string) => { const at = team(); return at ? `${SESSIONS_KEY}:${userId}:${at}` : `${SESSIONS_KEY}:${userId}`; };
@@ -149,11 +181,12 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       try {
         const saved = JSON.parse(storage()?.getItem(listKey(userId)) ?? "[]") as ChatSummary[];
         // Working/asking are live facts, not list facts: a cached spinner would lie, so they start false.
-        return Array.isArray(saved) ? saved.filter((s) => typeof s?.id === "string" && typeof s?.title === "string").slice(0, 100).map((s) => ({ ...s, working: false, asking: false, work: null })) : [];
+        return Array.isArray(saved) ? saved.filter((s) => typeof s?.id === "string" && typeof s?.title === "string").slice(0, 260).map((s) => ({ ...s, working: false, asking: false, work: null })) : [];
       } catch { return []; }
     };
     const saveSessions = (list: readonly ChatSummary[]) => {
-      try { const key = sessionsKey(); if (key) storage()?.setItem(key, JSON.stringify(list.slice(0, 100))); } catch { /* private mode: no cache */ }
+      // Every pinned one and the newest of the rest: about what the first page will bring.
+      try { const key = sessionsKey(); if (key) storage()?.setItem(key, JSON.stringify(list.filter((session, at) => session.pinned || at < 60))); } catch { /* private mode: no cache */ }
     };
     // Whole conversations, cached per account (last 10, each at most ~250 KB) so opening one paints at once
     // from this browser while load() replaces it with the server's copy. Never the only copy: the server's wins.
@@ -181,6 +214,24 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       } catch { /* full or private mode: no cache */ }
     };
 
+    const opened = () => (watcher && !watcher.controller.signal.aborted ? watcher.id : undefined);
+    // An open chat older than what is loaded still has its row: the server sends it when told which one is open.
+    function seek() {
+      const id = opened();
+      if (!read || !id || sought.has(id) || sending.has(id) || !get().chats[id] || get().sessions.some((session) => session.id === id)) return;
+      sought.add(id);
+      void get().refresh();
+    }
+
+    const startOver = () => { read = false; listing++; gone.clear(); sought.clear(); };
+
+    // One that is older than the first page would not come back with the next refresh: its row is put back.
+    function comeBack(ids: string[]) {
+      const rows = ids.flatMap((id) => gone.get(id) ?? []);
+      ids.forEach((id) => gone.delete(id));
+      if (rows.length) set({ sessions: mergeNextPage(get().sessions, rows) });
+    }
+
     async function load(id: string, signal?: AbortSignal, live?: Live) {
       const read = await api.read(id, signal);
       // A read during a reply mostly brings back what is on screen: those messages stay the same objects.
@@ -197,9 +248,14 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         following.drop();
         live = { text: "", reasoning: "", steps: [] };
       }
+      // Nothing is being made any more, so words left over from a reply would only repeat the saved one.
+      if (!live && !isWorking(view) && get().live[id]) live = { text: "", reasoning: "", steps: [] };
       set({ chats: { ...get().chats, [id]: view }, missing: { ...get().missing, [id]: false }, ...(live ? { live: { ...get().live, [id]: live } } : {}) });
       saveChat(view);
       patch(id, { title: view.title, working: isWorking(view), asking: view.turns.some(isAsking) });
+      const ended = (get().stopping[id] ?? []).filter((turn) => accepted.has(turn) && !view.turns.some((other) => other.id === turn && isOpen(other.status)));
+      if (ended.length) release(id, ended);
+      seek();
       return view;
     }
 
@@ -212,6 +268,8 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       let frame: ReturnType<typeof setTimeout> | number | undefined;
       const flush = () => {
         frame = undefined;
+        // Stopping: what is on screen stays as it was. Over: the saved reply has taken its place.
+        if (get().stopping[id]?.includes(turn) || get().chats[id]?.turns.some((other) => other.id === turn && !isOpen(other.status))) return;
         set({ live: { ...get().live, [id]: live } });
       };
       const cancel = () => {
@@ -230,7 +288,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         }
       };
       show(empty, true);
-      const following = { turn, words: () => live.text, drop: () => { cancel(); live = empty; } };
+      const following = { turn, words: () => live.text, drop: () => { cancel(); live = empty; }, redraw: flush };
       followed.set(id, following);
       // The stream can go quiet without ending (a stalled SSE connection delivers nothing),
       // so a reply being made is read again now and then: anything finished shows up regardless.
@@ -241,7 +299,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         // Subagents finish without a word on this stream.
         if (view.turns.some((other) => other.status === "waiting" && !isAsking(other))) {
           void load(id, signal).catch(() => {});
-        } else if (view.turns.some((other) => other.status === "running") && Date.now() - lastRunningRead > 5000) {
+        } else if (view.turns.some((other) => other.status === "running") && (get().stopping[id] || Date.now() - lastRunningRead > 5000)) {
           lastRunningRead = Date.now();
           void load(id, signal).catch(() => {});
         }
@@ -251,8 +309,9 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
           if (signal.aborted) return false;
           if (event.type === "text") show({ ...live, text: live.text + event.text });
           else if (event.type === "reasoning") show({ ...live, reasoning: live.reasoning + event.text });
+          else if (event.type === "writing") show({ ...live, writing: event.path });
           else if (event.type === "tool") {
-            show({ ...live, steps: withStep(live.steps, event) });
+            show({ ...live, steps: withStep(live.steps, event), writing: undefined });
             if (event.status === "done" && !event.job) onToolDone?.(event.name);
             if (event.show) {
               const key = `${turn}:${event.show.action ?? ""}:${event.show.app}:${event.show.id}`;
@@ -318,11 +377,15 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
     return {
       viewer: { status: "loading" },
       sessions: [],
+      more: null,
+      paging: "idle",
       sessionsLoaded: false,
       chats: {},
       live: {},
       errors: {},
       missing: {},
+      stopping: {},
+      stopFailed: {},
       startedChatId: null,
       newChatNonce: 0,
       model: undefined,
@@ -366,30 +429,60 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         onViewer?.(viewer.status === "user" ? viewer.user.id : null);
         const before = get().viewer;
         if (before.status !== viewer.status || (before.status === "user" && viewer.status === "user" && before.user.id !== viewer.user.id)) forgetArtifacts();
-        set({ viewer, model, effort, sessions: viewer.status === "user" ? cachedSessions(viewer.user.id) : [], sessionsLoaded: false, chats: {}, live: {}, errors: {}, missing: {} });
+        startOver();
+        set({ viewer, model, effort, sessions: viewer.status === "user" ? cachedSessions(viewer.user.id) : [], more: null, paging: "idle", sessionsLoaded: false, chats: {}, live: {}, errors: {}, missing: {}, stopping: {}, stopFailed: {} });
         if (viewer.status === "user") void get().refresh();
       },
       refresh: async () => {
         if (!signedIn()) return;
         try {
           const at = team();
-          const sessions = await api.list("", undefined, at);
+          const asked = listing;
+          const page = await api.page({ limit: PAGE, open: opened(), team: at });
           // The person moved meanwhile: this is the list of where they were.
-          if (!signedIn() || team() !== at) return;
-          // A message on its way is not on the server's list yet.
-          const pending = get().sessions.filter((session) => sending.has(session.id) && !sessions.some((other) => other.id === session.id));
+          if (!signedIn() || team() !== at || asked !== listing) return;
           const before = get().sessions;
+          // The saved list is not built on: the server's replaces it.
+          const merged = mergeFirstPage(read ? before : [], get().more, page);
+          read = true;
+          const sessions = merged.sessions.filter((session) => !gone.has(session.id));
+          // A message on its way is not on the server's list yet.
+          const pending = before.filter((session) => sending.has(session.id) && !sessions.some((other) => other.id === session.id));
           const now = keepSame(before, [...pending, ...sessions]);
-          set({ sessions: now, sessionsLoaded: true });
+          set({ sessions: now, more: merged.more, sessionsLoaded: true, ...(merged.more ? {} : { paging: "idle" }) });
           if (now !== before) saveSessions(now);
+          // A reply stopped from the list, with no chat on screen to read: the list says when it is over.
+          for (const [id, turns = []] of Object.entries(get().stopping)) {
+            if (id === opened()) continue;
+            const row = now.find((session) => session.id === id);
+            const over = turns.filter((turn) => accepted.has(turn) && (!row?.working || (row.work && row.work.turn !== turn)));
+            if (over.length) release(id, over);
+          }
           if (!warmed) {
             warmed = true;
             // Warm the five most recent at once, so the likely next open is already here (and cached for reloads).
             sessions.slice(0, 5).forEach((session) => get().prefetch(session.id));
           }
+          seek();
         } catch {
           // The list stays as it was; the next refresh tries again.
           set({ sessionsLoaded: true });
+        }
+      },
+      loadMore: async () => {
+        const cursor = get().more;
+        if (!signedIn() || !cursor || get().paging === "loading") return;
+        const [at, asked] = [team(), listing];
+        const moved = () => team() !== at || asked !== listing;
+        set({ paging: "loading" });
+        try {
+          const page = await api.page({ limit: PAGE, cursor, team: at });
+          if (moved()) return;
+          // The list started over meanwhile (a refresh): this page belongs to the old one.
+          if (get().more !== cursor) return set({ paging: "idle" });
+          set({ sessions: keepSame(get().sessions, mergeNextPage(get().sessions, page.chats.filter((session) => !gone.has(session.id)))), more: page.next ?? null, paging: "idle" });
+        } catch {
+          if (!moved()) set({ paging: "failed" });
         }
       },
       prefetch: (id) => {
@@ -417,7 +510,10 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         // Messages still on their way here go out one after another, so the core numbers them as they were sent.
         const before = sending.get(id);
         const following = isBusy(view) || before !== undefined;
-        const steer = following && !after;
+        // A reply being stopped is not steered: the message is read once it has ended.
+        const held = get().stopping[id] ?? [];
+        const running = view && { ...view, turns: view.turns.filter((turn) => !held.includes(turn.id)) };
+        const steer = (isBusy(running) || (before !== undefined && !held.length)) && !after;
         const turn = crypto.randomUUID();
         const listed = get().sessions.find((session) => session.id === id);
         const started = sessionId === null ? place?.() : null;
@@ -431,8 +527,9 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         };
         set({
           chats: { ...get().chats, [id]: shown },
-          sessions: [{ id, title: base.title, updated_at: new Date().toISOString(), working: true, asking: false }, ...get().sessions.filter((session) => session.id !== id)],
+          sessions: [{ ...listed, id, title: base.title, updated_at: new Date().toISOString(), working: true, asking: false }, ...get().sessions.filter((session) => session.id !== id)],
           errors: { ...get().errors, [id]: undefined },
+          stopFailed: { ...get().stopFailed, [id]: false },
           missing: { ...get().missing, [id]: false },
         });
         saveSessions(get().sessions);
@@ -487,16 +584,31 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         return { id, sent };
       },
       stop: async (id) => {
-        if (await sending.get(id)) return;
+        const known = get().chats[id]?.turns ?? [];
+        const held = get().stopping[id] ?? [];
+        // Stopped from the list, where the chat itself may not have been read.
+        const listed = get().sessions.find((session) => session.id === id)?.work?.turn;
+        const open = known.filter((turn) => isOpen(turn.status)).map((turn) => turn.id);
+        const turns = [...new Set([...open, ...(listed && !known.some((turn) => turn.id === listed) ? [listed] : [])])].filter((turn) => !held.includes(turn));
+        if (!turns.length) return;
+        // Before anything is awaited, so the press shows at once.
+        set({ stopping: { ...get().stopping, [id]: [...held, ...turns] }, stopFailed: { ...get().stopFailed, [id]: false }, errors: { ...get().errors, [id]: undefined } });
+        // The message never arrived, so there is nothing to stop.
+        if (await sending.get(id)) return release(id, turns);
         try {
-          const open = (get().chats[id]?.turns ?? []).filter((turn) => isOpen(turn.status)).map((turn) => turn.id);
-          // Stopped from the list, where the chat itself may not have been read.
-          const listed = get().sessions.find((session) => session.id === id)?.work?.turn;
-          for (const turn of new Set([...open, ...(listed ? [listed] : [])])) await api.stop(turn);
-          void get().refresh();
+          // The newest first, so one waiting its turn does not start as the one before it ends.
+          for (const turn of [...turns].reverse()) await api.stop(turn);
         } catch (problem) {
-          fail(id, problem);
+          release(id, turns);
+          followed.get(id)?.redraw();
+          set({ stopFailed: { ...get().stopFailed, [id]: true } });
+          fail(id, new Error(`Could not stop: ${message(problem)} Press Stop to try again.`));
+          return;
         }
+        turns.forEach((turn) => accepted.add(turn));
+        // The saved reply, without waiting for the stream to say it ended.
+        if (get().chats[id]) void load(id).catch(() => {});
+        void get().refresh();
       },
       answer: async (id, turn, call, reply) => {
         set({ errors: { ...get().errors, [id]: undefined } });
@@ -524,6 +636,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
       },
       remove: async (id) => {
         if (watcher?.id === id) watcher.controller.abort();
+        gone.set(id, get().sessions.find((session) => session.id === id));
         set({ sessions: get().sessions.filter((session) => session.id !== id), chats: { ...get().chats, [id]: undefined } });
         saveSessions(get().sessions);
         try { const key = chatKey(id); if (key) storage()?.removeItem(key); } catch { /* no cache */ }
@@ -531,6 +644,7 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         try {
           await api.remove(id);
         } catch (problem) {
+          comeBack([id]);
           fail(id, problem);
           await get().refresh();
         }
@@ -540,11 +654,14 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
         try {
           await Promise.all(ids.map((id) => api.pin(id, pinned)));
         } finally {
+          // A refresh that crossed the change may have undone it here.
+          ids.forEach((id) => patch(id, { pinned }));
           await get().refresh();
         }
       },
       restore: async (ids) => {
         const back = await Promise.allSettled(ids.map((id) => api.restore(id)));
+        comeBack(ids.filter((_, at) => back[at].status === "fulfilled"));
         await get().refresh();
         const lost = back.find((one) => one.status === "rejected");
         return lost ? message(lost.reason) : null;
@@ -559,7 +676,8 @@ export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobM
           get().startNewChat();
         }
         warmed = false;
-        set({ sessions: cachedSessions(viewer.user.id), sessionsLoaded: false });
+        startOver();
+        set({ sessions: cachedSessions(viewer.user.id), more: null, paging: "idle", sessionsLoaded: false });
         void get().refresh();
       },
     };

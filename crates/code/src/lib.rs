@@ -11,6 +11,8 @@
 #![forbid(unsafe_code)]
 
 mod git;
+mod machine;
+mod publish;
 mod tools;
 
 use base64::Engine as _;
@@ -188,6 +190,7 @@ impl Code {
             .await?;
         let seen: Vec<String> = files.iter().map(|(path, _)| path.clone()).collect();
         self.files.sync(account, id, &files, &seen).await?;
+        self.same_now(account, id).await?;
         tracing::info!(project = %id, %account, files = files.len(), "code project files imported");
         Ok(serde_json::json!({"imported": files.len()}))
     }
@@ -283,10 +286,21 @@ impl Code {
         let seconds = minutes.map(|m| m * 60);
         let source = Source::Chat { once };
         let sandbox = match (found.state.as_str(), found.sandbox_id) {
-            ("paused", Some(paused)) => self.sandboxes.resume(account, source, paused, seconds).await?,
+            ("paused", Some(paused)) => {
+                let sandbox = self.sandboxes.resume(account, source, paused, seconds).await?;
+                // The machine is awake either way; a copy that failed is worth a line, not its sleep.
+                if let Err(error) = self.push_changed(account, &found, sandbox.id).await {
+                    tracing::warn!(project = %id, %account, "copying changed files to a woken machine failed: {}", error.1);
+                }
+                sandbox
+            }
             _ => {
                 let sandbox = self.sandboxes.start(account, source, seconds, Some(&found.size)).await?;
-                if let Err(error) = self.restore(account, &found, sandbox.id).await {
+                let brought = match self.restore(account, &found, sandbox.id).await {
+                    Ok(()) => self.push_changed(account, &found, sandbox.id).await,
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = brought {
                     // A machine without the project is no use to anyone: stop it at once, so little is spent.
                     self.sandboxes.stop(account, sandbox.id).await.ok();
                     return Err(error);
@@ -482,6 +496,10 @@ impl Code {
             }
             _ => {}
         }
+        // The work is kept by now: a copy that failed only means the files shown with no machine are the earlier ones.
+        if let Err(error) = self.pull(account, id, sandbox).await {
+            tracing::warn!(project = %id, %account, "taking in the machine's files failed: {}", error.1);
+        }
         tracing::info!(project = %id, %account, home = %found.home, "code project saved");
         self.get(account, id).await
     }
@@ -494,6 +512,9 @@ impl Code {
             _ => return Ok(found),
         };
         if found.home == "pause" {
+            if let Err(error) = self.pull(account, id, sandbox).await {
+                tracing::warn!(project = %id, %account, "taking in the machine's files failed: {}", error.1);
+            }
             self.sandboxes.pause(account, sandbox).await?;
         } else {
             let saved = self.save(account, id, None).await;

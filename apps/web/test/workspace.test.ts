@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createTaraChat, DEFAULT_THREAD_STYLE, TaraError, type ChatEvent, type ChatView, type TaraChat } from "@tara/sdk";
 
-import { createWorkspaceStore, isBusy, isWorking } from "@/stores/workspace-store";
+import { createWorkspaceStore, isBusy, isStopping, isWorking } from "@/stores/workspace-store";
 
 const user = { id: "u1", name: "Demo", email: "demo@example.com", image: null };
 
@@ -27,6 +27,7 @@ function server() {
     models: async () => [{ id: "m" }],
     agent: async () => { throw new Error("not used"); },
     list: async () => [...chats.values()].map((view) => ({ id: view.id, title: view.title, updated_at: "", working: isWorking(view), asking: false })),
+    page: async () => ({ chats: await api.list(), also: [], next: null }),
     async read(id) {
       const view = chats.get(id);
       if (!view) throw new TaraError(404, "Chat not found");
@@ -215,6 +216,91 @@ describe("workspace store", () => {
     store.getState().setViewer({ status: "guest" });
     expect(store.getState().sessions).toEqual([]);
     expect(store.getState().chats).toEqual({});
+  });
+});
+
+describe("stopping a reply", () => {
+  /** A reply being streamed, whose Stop is answered only when the test says so. */
+  async function streaming(stop: "waits" | "fails") {
+    const core = server();
+    let say: (event: ChatEvent | null) => void = () => {};
+    let accept: () => void = () => {};
+    const asked: string[] = [];
+    const sent: { text: string; steer?: boolean }[] = [];
+    const queue: (ChatEvent | null)[] = [];
+    const api: TaraChat = {
+      ...core.api,
+      send: async (id, message) => { sent.push(message); await core.api.send(id, message); },
+      async stop(turn) {
+        asked.push(turn);
+        if (stop === "fails") throw new TaraError(502, "No connection.");
+        await new Promise<void>((resolve) => { accept = resolve; });
+        await core.api.stop(turn);
+      },
+      async *events() {
+        for (;;) {
+          if (!queue.length) await new Promise<void>((resolve) => { say = (event) => { queue.push(event); resolve(); }; });
+          const event = queue.shift();
+          if (!event) return;
+          yield event;
+        }
+      },
+    };
+    const store = setup(api);
+    const { id, sent: gone } = store.getState().send(null, "write a lot");
+    await gone;
+    const close = store.getState().open(id);
+    await settled();
+    const word = async (text: string) => { say({ type: "text", text }); await new Promise((resolve) => setTimeout(resolve, 40)); };
+    await word("one ");
+    const stopped = () => isStopping(store.getState().chats[id], store.getState().stopping[id]);
+    return { store, id, asked, sent, word, stopped, close, accept: () => accept() };
+  }
+
+  test("the press shows at once, freezes the words and is sent once", async () => {
+    const chat = await streaming("waits");
+    const pressed = chat.store.getState().stop(chat.id);
+    expect(chat.stopped()).toBe(true);
+    void chat.store.getState().stop(chat.id);
+    await chat.word("two ");
+    expect(chat.store.getState().live[chat.id]?.text).toBe("one ");
+    expect(chat.asked).toHaveLength(1);
+    chat.accept();
+    await pressed;
+    await settled();
+    expect(chat.stopped()).toBe(false);
+    expect(chat.store.getState().stopping[chat.id]).toBeUndefined();
+    expect(isWorking(chat.store.getState().chats[chat.id])).toBe(false);
+    expect(chat.store.getState().live[chat.id]?.text ?? "").toBe("");
+    chat.close();
+  });
+
+  test("a message sent while it stops does not steer it", async () => {
+    const chat = await streaming("waits");
+    const pressed = chat.store.getState().stop(chat.id);
+    const next = chat.store.getState().send(chat.id, "something else");
+    await next.sent;
+    expect(chat.sent.at(-1)).toMatchObject({ text: "something else" });
+    expect(chat.sent.at(-1)?.steer).toBeUndefined();
+    chat.accept();
+    await pressed;
+    chat.close();
+  });
+
+  test("a stop that fails says so, brings the words up to date and can be pressed again", async () => {
+    const chat = await streaming("fails");
+    const pressed = chat.store.getState().stop(chat.id);
+    await chat.word("two ");
+    await pressed;
+    await settled();
+    expect(chat.stopped()).toBe(false);
+    expect(chat.store.getState().stopFailed[chat.id]).toBe(true);
+    expect(chat.store.getState().errors[chat.id]).toBe("Could not stop: No connection. Press Stop to try again.");
+    expect(chat.store.getState().live[chat.id]?.text).toBe("one two ");
+    expect(isWorking(chat.store.getState().chats[chat.id])).toBe(true);
+    await chat.store.getState().stop(chat.id);
+    expect(chat.asked).toHaveLength(2);
+    chat.close();
   });
 });
 

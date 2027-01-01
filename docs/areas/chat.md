@@ -36,6 +36,17 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   more (`FINISH_SAYING`), as most answers end by then. Only the writer's own reply gives way, never a helper, a run the clock started
   or a teammate's. The clock button on the web sends "after this reply" instead. Gaps: a reply waiting for its helpers reads the
   message when they end; the CLI still holds messages until the reply ends.
+- **Stop** (`POST /v1/turns/{id}/stop`) ends a reply and its subagents in any phase: thinking, writing words or a call's
+  arguments, running a tool, waiting for the model. The route writes `stop_requested`, then publishes the turn on Redis
+  (`tara:stop`, `live.rs`), so the worker on whichever copy looks at once and drops what it was doing; a lost message is
+  caught by the next heartbeat (3 s). A reply nothing is working on (queued, waiting to retry, for the person or for helpers)
+  ends in the route, which publishes its `end` event. What was written is kept, except a half-written call; a tool cut off is
+  not run again and the model is told it may or may not have happened. Unlike steering, Stop does not wait for anything. In
+  the web the press shows before the server answers: words freeze, the button and status say "Stopping…", and a message sent
+  meanwhile waits for the end and does not steer. A failed request says so and can be pressed again (`stopping` and
+  `stopFailed` in `workspace-store.ts`). Gaps: Tara Gateway reads a cut stream to the end and charges for all of it, so the
+  provider may go on writing after Stop; a tool's own service may go on too; background jobs have their own Stop, which
+  shows no "Stopping…" in the sidebar; the desktop, CLI and Orbit's code side chat do not show it early.
 - A session has no end: auto context (`crates/chat/src/context.rs`) keeps what each step sends inside a budget (the
   model's window, at most 400k tokens). Earlier turns that do not fit are summarised into `core.chat.digest`; inside
   a reply, old tool results are cut to their start (8 messages at a time, `CUT_EVERY`, so providers can reuse the start of
@@ -51,10 +62,10 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   them; loaded tools stay offered on later replies in the same chat until unloaded. A new chat starts with only the
   pinned tools. The session set is replayed from saved `load_tools`/`unload_tools` calls in the chat's main turns
   (`Claimed::tool_messages` in `store.rs`; a subagent sees only its own turn). `search_tools` marks loaded cards,
-  the session cap is 32, and unloading frees a slot. Earlier replies' meta-tool calls are hidden from model history
+  the session cap is 48 (code and sandbox together need 33), and unloading frees a slot. Earlier replies' meta-tool calls are hidden from model history
   (`forget_tool_loading`). Pinned tools are always offered (`ChatTools::pinned`), so each is paid for on every step.
 - **Tools come by kit, in one step:** a kit (`services/core/src/kits.rs`) is every tool one kind of work needs. `load_tools` takes
-  `kits`, `names`, or `need` (plain words, which it searches itself); a full session drops its oldest tools to make room.
+  `kits`, `names`, or `need` (plain words, which it searches itself); a full session drops the tools used longest ago to make room.
   Words in a message that name a kit's work (`Kit::ready`, English, Burmese, Thai) put it in place before the first step, two
   at most, and the brief says so. `search_tools` answers "nothing does this" honestly, and stops after two in a row. Every tool
   must be in exactly one kit: `services/core/tests/tool_use.rs` checks that and measures finding over the real catalog
@@ -128,6 +139,17 @@ any core copy takes the job. Apps only watch (`/v1/turns/{id}/events`) and only 
   from the message box, and a message is drawn again only when it, its turn or the style changed. That relies on the
   store keeping unchanged messages, turns and sessions the same objects (`keepSame`, `lib/keep-same.ts`): put anything
   read from the server through it. Sidebar rows are memoised; pass them functions that stay the same.
+- **The chat list is read a page at a time** (`store::page`, `lib/workspace/session-pages.ts`). `GET /v1/chats?limit=30`
+  (at most 100) gives `chats` (unpinned, newest first by `updated_at` then id), `next` (a keyset cursor for `&cursor=`,
+  never an offset) and, on the first page only, `also`: pinned ones (at most 200), every one with a reply or background
+  job under way, and `open=<id>`. Without `limit` or `cursor` it is the whole list as before (at most 200), which the CLI
+  and desktop still read; a search (`q`) always answers that way and looks at every chat. A cursor only says where to go
+  on: the same owner and team rule picks the rows. The web reads the next page as its end comes near (or "Load more"),
+  and every refresh (3 s while something runs, on focus) reads the first page only and merges it (`mergeFirstPage`).
+  `chat_account_idx` gives the order. Long lists are not virtualised: rows are `content-visibility: auto`, so the DOM
+  grows only as far as the person scrolls, and keyboard and held layout see every loaded row. Gaps: a chat older than the
+  first page that is renamed, deleted or unpinned on another device shows as it was (unpinned: is missing) until a
+  reload; the CLI and desktop do not page (newest 200).
 - **One sign-in token for every call** (`authorization` in `apps/web/lib/core.ts`): kept until a minute before it ends,
   asked for once at a time and never through the browser's cache, dropped on sign-out and on coming back to the tab.
 - **Keyboard and screen readers**: the first Tab stop is "Skip to message" (`workspace-shell.tsx`). The chat list is one Tab

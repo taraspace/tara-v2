@@ -198,8 +198,9 @@ export const useStore = create<State>()((set, get) => {
         if (signal.aborted) return false;
         if (event.type === "text") show({ ...live, text: live.text + event.text });
         else if (event.type === "reasoning") show({ ...live, reasoning: live.reasoning + event.text });
+        else if (event.type === "writing") show({ ...live, writing: event.path });
         else if (event.type === "tool") {
-          show({ ...live, steps: withStep(live.steps, event) });
+          show({ ...live, steps: withStep(live.steps, event), writing: undefined });
         } else if (event.type === "step") show(empty, true);
         else {
           cancel();

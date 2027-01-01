@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Clock, ArrowUp, Eye, EyeOff, FileText, Lock, Orbit, Square, Users, X } from "lucide-react";
+import { Clock, ArrowUp, Eye, EyeOff, FileText, LoaderCircle, Lock, Orbit, Square, Users, X } from "lucide-react";
 import { isOpen } from "@tara/sdk";
 
 import { GoogleButton } from "@/components/account/google-button";
@@ -41,7 +41,7 @@ import { MAX_PICTURES } from "@/lib/pictures";
 import { useBuddyStore } from "@/stores/buddy-store";
 import { SEEN_KEY, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
-import { isBusy, useWorkspaceStore } from "@/stores/workspace-store";
+import { isBusy, isStopping, useWorkspaceStore } from "@/stores/workspace-store";
 
 /** A reply to a spoken message is expected: the last message when it was sent. Outside the component, because the
  * first message of a new chat rebuilds it. */
@@ -89,6 +89,7 @@ export function ChatConversation({ sessionId, initialPrompt = "", hideHeader = f
   const listedTitle = useWorkspaceStore((state) => (id && !chat ? state.sessions.find((session) => session.id === id)?.title : undefined));
   const reading = Boolean(id) && !chat;
   const working = isBusy(chat);
+  const stopping = useWorkspaceStore((state) => (id ? isStopping(state.chats[id], state.stopping[id]) : false));
   useReadJobs(chat);
   const mayStop = manages || !chat?.turns.some((turn) => turn.mine === false && isOpen(turn.status));
   const readAloud = useVoicePrefs().readAloud !== false;
@@ -427,15 +428,16 @@ ${said.text}` : said.text));
         }}
           onWords={(words) => setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))} /> : null}
         {working && id && mayStop
-          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-pill duration-200 fade-in zoom-in transition-transform active:scale-95" aria-label="Stop response" onClick={() => void stop(id)}><Square /></Button>
+          // Not `disabled`, which would drop the keyboard's place: the store ignores a second press.
+          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-pill duration-200 fade-in zoom-in transition-transform active:scale-95 aria-disabled:opacity-60" aria-label={stopping ? "Stopping…" : "Stop response"} title={stopping ? "Stopping…" : "Stop response"} aria-disabled={stopping} onClick={() => void stop(id)}>{stopping ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <Square />}</Button>
           : null}
         {/* Stop stays while a reply runs; sending joins it only when there is something to say: now, or once this reply ends. */}
-        {working && id && !recording && (input.trim() || attached.length || files.length || uploads.length)
+        {working && id && !stopping && !recording && (input.trim() || attached.length || files.length || uploads.length)
           ? <Button key="after" type="button" size="icon" variant="ghost" className="size-9 shrink-0 rounded-pill text-muted-foreground" aria-label="Send after this reply" title="Send after this reply" disabled={uploads.some((u) => u.state === "sending")} onClick={() => submit(false, true)}><Clock aria-hidden="true" /></Button>
           : null}
         {recording || (working && id && mayStop && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
-          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-pill p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label="Send message" title={working ? "Send now: Tara reads it while she works" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
+          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-pill p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label="Send message" title={working && !stopping ? "Send now: Tara reads it while she works" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
       </PromptInputActions>
       </div>
     </PromptInput>

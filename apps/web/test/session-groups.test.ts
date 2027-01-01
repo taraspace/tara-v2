@@ -25,9 +25,17 @@ describe("sessions by day", () => {
   });
   test("held, nothing changes place: what is gone goes and what is new is on top", () => {
     const before = [{ name: "Pinned", ids: ["p"] }, { name: "Yesterday", ids: ["a", "b"] }];
-    expect(holdGroups(before, [session("b", 0), session("a", 30), session("p", 1)], none)).toEqual(before);
-    expect(holdGroups(before, [session("new"), session("b"), session("p")], none)).toEqual([{ name: "Pinned", ids: ["p"] }, { name: "Today", ids: ["new"] }, { name: "Yesterday", ids: ["b"] }]);
+    expect(holdGroups(before, [session("b", 0), session("a", 30), session("p", 1)], none, NOW)).toEqual(before);
+    expect(holdGroups(before, [session("new"), session("b", 20), session("p")], none, NOW)).toEqual([{ name: "Pinned", ids: ["p"] }, { name: "Today", ids: ["new"] }, { name: "Yesterday", ids: ["b"] }]);
   });
+});
+
+test("held, a further page goes below what is there and a pin into its group", () => {
+  const before = [{ name: "Today", ids: ["a"] }, { name: "Older", ids: ["f", "open"] }];
+  const now = [session("a", 1), session("b", 2), session("c", 20), session("f", 200), session("g", 300), session("open", 900), session("p", 500, { pinned: true })];
+  expect(holdGroups(before, now, none, NOW)).toEqual([
+    { name: "Pinned", ids: ["p"] }, { name: "Today", ids: ["a", "b"] }, { name: "Yesterday", ids: ["c"] }, { name: "Older", ids: ["f", "g", "open"] },
+  ]);
 });
 
 describe("working now", () => {

@@ -21,9 +21,9 @@ export const DEFAULT_FELLOW_ICON = "sparkles";
 export function FellowIcon({ icon, className = "size-9" }: { icon?: string | null; className?: string }) {
   const found = FELLOW_ICONS.find((item) => item.id === icon) ?? FELLOW_ICONS[0];
   const Glyph = found.icon;
-  // Drawn in the icon style chosen for the apps, so the two always match.
-  const { icons } = useOrbitPrefs();
-  return <span data-orbit-icons={icons} className="contents" aria-hidden="true"><span className={`orbit-icon grid shrink-0 place-items-center ${found.tone} ${className}`}>
+  // Drawn in the icon style and shape chosen for the apps, so the two always match.
+  const { icons, shape } = useOrbitPrefs();
+  return <span data-orbit-icons={icons} data-orbit-shape={shape} className="contents" aria-hidden="true"><span className={`orbit-icon grid shrink-0 place-items-center ${found.tone} ${className}`}>
     <Glyph className="size-[55%]" strokeWidth={2} />
   </span></span>;
 }
@@ -38,7 +38,7 @@ export function FellowIconPicker({ value, onChange }: { value: string; onChange:
       aria-label={item.label}
       title={item.label}
       onClick={() => onChange(item.id)}
-      className={`rounded-[30%] p-0.5 outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring ${value === item.id ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : "opacity-70 hover:opacity-100"}`}
+      className={`rounded-lg p-0.5 outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring ${value === item.id ? "ring-2 ring-ring ring-offset-2 ring-offset-background" : "opacity-70 hover:opacity-100"}`}
     >
       <FellowIcon icon={item.id} className="size-9" />
     </button>)}

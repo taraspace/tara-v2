@@ -68,9 +68,29 @@ impl Code {
                 false,
             ),
             spec(
+                "start_website",
+                "start_website",
+                format!("Start a new website or web app and show it, in one step: makes the project (Next.js App Router, React, TypeScript, Tailwind 4, lucide-react, all installed), starts its machine for `minutes` (30 if left out, at most 60; paid by the second from the person's credit) and opens its page for the person. Call this first for anything new that runs in a browser, and send the first screen with it: `page`, all of app/page.tsx, with only what is seen before scrolling, designed for this person with real words (about 40 to 70 lines, Tailwind classes, no imports of files or packages that are not there, no pictures yet), and `styles`, all of app/globals.css (starts with @import \"tailwindcss\"; colours and fonts as @theme). They see it a few seconds later. Then build the rest with write_code_file: each file shows the moment it is written. Do not install, start or preview anything yourself. Prices: {}.", prices.join(", ")),
+                json!({"name": {"type": "string", "maxLength": 80, "description": "Also the page's title."},
+                    "styles": {"type": "string", "description": "app/globals.css"},
+                    "page": {"type": "string", "description": "app/page.tsx: the first screen only."},
+                    "minutes": {"type": "integer", "minimum": 1, "maximum": 60}}),
+                &["name"],
+                // What the person asked for, for a few cents at most: like a web search, it does not stop to ask. Strict still asks.
+                false,
+            ),
+            spec(
+                "save_to_github",
+                "to_github",
+                "Put a project that is not on GitHub yet into a new repository on the person's own GitHub account, private unless they asked for public. From then on save_code_project pushes to it. Environment values and installed packages are left out. GitHub must be connected (Connectors).".into(),
+                json!({"projectId": id, "name": {"type": "string", "maxLength": 80, "description": "The repository's name; the project's own if left out."}, "public": {"type": "boolean"}}),
+                &["projectId"],
+                true,
+            ),
+            spec(
                 "list_code_files",
                 "list_files",
-                "The project's files (path, size, changed), kept by Tara with no machine running, and how much of the account's storage is used. Start here: read and edit files with these tools, and open a machine only to build, test or preview.".into(),
+                "The project's files (path, size, changed), kept by Tara with no machine running, and how much of the account's storage is used. Start here: read and edit files with these tools, and open a machine only to build, test or preview. While a machine runs they work on it too.".into(),
                 json!({"projectId": id}),
                 &["projectId"],
                 false,
@@ -159,7 +179,7 @@ impl Code {
                 "open_code_project",
                 "open",
                 format!(
-                    "Start the project's machine with its files in {FOLDER}, for `minutes` (default 5, at most 60), paid by the second from the person's credit at its size's price. Then work in it with the sandbox tools on the sandboxId it gives (list_sandbox_files, read_sandbox_file, edit_sandbox_file, write_sandbox_file, search_sandbox, run_command with cwd {FOLDER}, preview_sandbox for a running server). Save before the time runs out: unsaved work on a stopped machine is lost."
+                    "Start the project's machine with all its files in {FOLDER}, for `minutes` (default 5, at most 60), paid by the second from the person's credit at its size's price. A project with a dev script is installed, served and shown to the person too (`page`), so do not do that again; if `page.ready` is false its log says why. Keep changing files with write_code_file and edit_code_file: they go to the machine as well, never write a file twice. run_command (cwd {FOLDER}) is for the rest. Save before the time runs out: what only the machine has is lost when it stops."
                 ),
                 json!({"projectId": id, "minutes": {"type": "integer", "minimum": 1, "maximum": 60}}),
                 &["projectId"],
@@ -217,33 +237,19 @@ impl Code {
             }
             "read_code_file" => {
                 let input: Path = parse(arguments)?;
-                json!(
-                    self.files(account, input.project_id)
-                        .await?
-                        .read(account, input.project_id, &input.path)
-                        .await?
-                )
+                json!(self.read_one(account, input.project_id, &input.path).await?)
             }
             "write_code_file" => {
                 let input: Write = parse(arguments)?;
-                json!(
-                    self.files(account, input.project_id)
-                        .await?
-                        .write(account, input.project_id, &input.path, &input.content)
-                        .await?
-                )
+                self.write_one(account, input.project_id, &input.path, &input.content).await?
             }
             "edit_code_file" => {
                 let input: Edit = parse(arguments)?;
-                let files = self.files(account, input.project_id).await?;
-                json!(files.edit(account, input.project_id, &input.path, &input.old, &input.new).await?)
+                self.edit_one(account, input.project_id, &input.path, &input.old, &input.new).await?
             }
             "delete_code_file" => {
                 let input: Path = parse(arguments)?;
-                self.files(account, input.project_id)
-                    .await?
-                    .remove(account, input.project_id, &input.path)
-                    .await?;
+                self.remove_one(account, input.project_id, &input.path).await?;
                 json!({"deleted": true})
             }
             "import_code_files" => {
@@ -273,8 +279,17 @@ impl Code {
             }
             "open_code_project" => {
                 let input: Open = parse(arguments)?;
-                let project = self.open(account, input.project_id, input.minutes, once).await?;
-                json!({"project": project, "sandboxId": project.sandbox_id, "folder": FOLDER})
+                self.opened(account, input.project_id, input.minutes, once).await?
+            }
+            "start_website" => {
+                let input: Website = parse(arguments)?;
+                let first = [("app/globals.css", input.styles), ("app/page.tsx", input.page)];
+                self.website(account, &input.name, &first, input.minutes, once).await?
+            }
+            "save_to_github" => {
+                let input: ToGithub = parse(arguments)?;
+                self.to_github(account, input.project_id, input.name.as_deref(), input.public.unwrap_or(false), once)
+                    .await?
             }
             "save_code_project" => {
                 let input: Save = parse(arguments)?;
@@ -318,6 +333,23 @@ struct Create {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Open {
     project_id: Uuid,
+    minutes: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ToGithub {
+    project_id: Uuid,
+    name: Option<String>,
+    public: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Website {
+    name: String,
+    page: Option<String>,
+    styles: Option<String>,
     minutes: Option<i64>,
 }
 

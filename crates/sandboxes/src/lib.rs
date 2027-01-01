@@ -40,7 +40,7 @@ pub struct Size {
     pub memory_mb: i64,
 }
 
-pub const SIZES: [Size; 3] = [
+pub const SIZES: [Size; 4] = [
     Size {
         name: "small",
         cpu_count: CPU_COUNT,
@@ -55,6 +55,12 @@ pub const SIZES: [Size; 3] = [
         name: "large",
         cpu_count: 8,
         memory_mb: 8192,
+    },
+    // For websites: its template has a site's packages installed and its dev server running (`crates/code`).
+    Size {
+        name: "web",
+        cpu_count: 2,
+        memory_mb: 2048,
     },
 ];
 pub const MIN_SECONDS: i64 = 60;
@@ -98,7 +104,7 @@ pub struct Config {
     /// Where code inside a sandbox reaches Tara (`SANDBOX_TARA_URL`, else `WEB_ORIGIN`); without it no sandbox gets a key.
     pub tara_url: Option<String>,
     /// The template of each size, in the order of `SIZES`. Small is `base` unless set.
-    pub templates: [Option<String>; 3],
+    pub templates: [Option<String>; 4],
 }
 
 impl Config {
@@ -117,6 +123,7 @@ impl Config {
                 Some(var("E2B_TEMPLATE_SMALL").unwrap_or_else(|| "base".into())),
                 var("E2B_TEMPLATE_MEDIUM").filter(|name| !name.is_empty()),
                 var("E2B_TEMPLATE_LARGE").filter(|name| !name.is_empty()),
+                var("E2B_TEMPLATE_WEB").filter(|name| !name.is_empty()),
             ],
         }
     }
@@ -260,7 +267,7 @@ impl Sandboxes {
         let at = SIZES
             .iter()
             .position(|size| size.name == name)
-            .ok_or_else(|| bad("size is small, medium or large"))?;
+            .ok_or_else(|| bad("size is small, medium, large or web"))?;
         let template = self.config.templates[at]
             .clone()
             .ok_or_else(|| Error(StatusCode::SERVICE_UNAVAILABLE, format!("The {name} size is not offered yet")))?;

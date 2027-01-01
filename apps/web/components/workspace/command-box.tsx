@@ -81,8 +81,12 @@ export function CommandBox({ onNavigate, children }: { onNavigate: () => void; c
 
   const low = asked.toLowerCase();
   const settled = found.query === asked && found.team === team;
-  const here = asked ? sessions.filter((session) => session.title.toLowerCase().includes(low)) : [];
-  const more = settled ? found.chats.filter((chat) => !here.some((session) => session.id === chat.id)) : [];
+  const named = (session: ChatSummary) => session.title.toLowerCase().includes(low);
+  const loaded = asked ? sessions.filter(named) : [];
+  const others = settled ? found.chats.filter((chat) => !loaded.some((session) => session.id === chat.id)) : [];
+  // The sidebar holds only its newest pages, so an older session called that comes from the server.
+  const here = [...loaded, ...others.filter(named)];
+  const more = others.filter((chat) => !named(chat));
   const apps = asked ? searchApps(asked, team ? TEAM_APPS : APP_IDS).filter((app) => ORBIT_APPS[app].name.toLowerCase().includes(low)) : [];
   const results: Result[] = asked ? [
     ...here.slice(0, 6).map((session) => ({ key: session.id, title: session.title, kind: "Session", run: () => openChat(session.id) })),

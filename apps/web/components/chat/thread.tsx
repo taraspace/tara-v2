@@ -21,7 +21,7 @@ import { ownPage } from "@/lib/orbit/preview-link";
 import { filesOf, linksOf, type OpenLink } from "@/lib/orbit/opens";
 import { isWide, usePanelStore } from "@/stores/panel-store";
 import { useTeamStore } from "@/stores/team-store";
-import { useWorkspaceStore } from "@/stores/workspace-store";
+import { isStopping, useWorkspaceStore } from "@/stores/workspace-store";
 
 // The note the editor puts before a message (see `submit` in `chat-conversation.tsx`) is for Tara; the thread shows only the person's words.
 const stripEditorNote = (text: string) => text.replace(/^(?:\[(?:My Images editor has the design|On my screen in |Spoken: )[^\]]*\]\n\n)+/, "");
@@ -33,10 +33,11 @@ const wasSpoken = (text: string) => /^(?:\[[^\]]*\]\n\n)*\[Spoken: /.test(text);
  */
 function LiveTail({ id, look, working, movable }: { id: string; look: ThreadStyle; working: boolean; movable: boolean }) {
   const live = useWorkspaceStore((state) => state.live[id]);
+  const stopping = useWorkspaceStore((state) => Boolean(live?.turn && state.stopping[id]?.includes(live.turn)) || isStopping(state.chats[id], state.stopping[id]));
   const shown = live ? liveParts(live, look) : undefined;
   return <>
-    {shown ? <LiveReply parts={shown} look={look} turn={movable ? live?.turn : undefined} /> : null}
-    <ThinkingStatus label={shown ? shown.status : "Tuning in…"} active={working} progress={live ? `${live.text.length}:${live.reasoning.length}:${live.steps.map((step) => step.state).join()}` : ""} />
+    {shown ? <LiveReply parts={shown} look={look} still={stopping} turn={movable && !stopping ? live?.turn : undefined} /> : null}
+    <ThinkingStatus label={stopping ? "Stopping…" : shown ? shown.status : "Tuning in…"} active={working} progress={live ? `${live.text.length}:${live.reasoning.length}:${live.steps.map((step) => step.state).join()}` : ""} />
   </>;
 }
 
@@ -148,6 +149,8 @@ const ThreadItem = memo(function ThreadItem({ chatId, message, turn, siblings, c
  * when it, its turn or the style changed (`keepSame` in the store keeps the rest the same objects). */
 export const Thread = memo(function Thread({ chat, look, working, notice, onOpenSession }: { chat: ChatView; look: ThreadStyle; working: boolean; notice?: string; onOpenSession?: (sessionId: string, title: string) => void }) {
   const { messages, turns } = chat;
+  // A message sent after Stop is not "queued behind" the reply that is ending.
+  const held = useWorkspaceStore((state) => state.stopping[chat.id]);
   const byTurn = useMemo(() => {
     const siblings = new Map<string, ChatMessage[]>();
     for (const message of messages) {
@@ -171,7 +174,7 @@ export const Thread = memo(function Thread({ chat, look, working, notice, onOpen
           turn={turn}
           siblings={byTurn.siblings.get(message.turn) ?? [message]}
           continues={message.role === "assistant" && above?.role === "assistant" && above.turn === message.turn}
-          queued={message.role === "user" && turn?.status === "queued" && turns.some((other) => other !== turn && isOpen(other.status) && other.created_at <= turn.created_at)}
+          queued={message.role === "user" && turn?.status === "queued" && turns.some((other) => other !== turn && isOpen(other.status) && !held?.includes(other.id) && other.created_at <= turn.created_at)}
           look={look}
           onOpenSession={onOpenSession}
         />;

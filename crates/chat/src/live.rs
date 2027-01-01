@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use futures_util::StreamExt;
 use redis::{
     AsyncCommands, AsyncConnectionConfig,
     aio::{ConnectionManager, ConnectionManagerConfig, MultiplexedConnection},
@@ -38,6 +39,8 @@ const FANOUT: usize = 1024;
 /// Short enough that a newly watched turn is picked up fast (TTFT), long enough to avoid a hot loop.
 const TAIL_BLOCK_MS: usize = 500;
 const TAIL_COUNT: usize = 500;
+/// Where a copy says a reply is to stop, so the copy working on it looks at once.
+const STOPS: &str = "tara:stop";
 
 /// One turn watched on this copy: its fan-out, how many watch it, and where the tailer starts reading.
 struct Watched {
@@ -48,10 +51,21 @@ struct Watched {
     from: Option<String>,
 }
 
-#[derive(Default)]
 struct Shared {
     turns: Mutex<HashMap<Uuid, Watched>>,
     notify: Notify,
+    /// Replies asked to stop, for this copy's workers.
+    stops: broadcast::Sender<Uuid>,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            turns: Mutex::default(),
+            notify: Notify::new(),
+            stops: broadcast::channel(FANOUT).0,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -123,7 +137,22 @@ impl Live {
             shared: Arc::new(Shared::default()),
         };
         tokio::spawn(tail_loop(live.clone()));
+        tokio::spawn(stop_loop(live.clone()));
         Ok(live)
+    }
+
+    /// Replies asked to stop from now on. Only a nudge to look: whether one is stopped is what the database says.
+    pub(crate) fn stops(&self) -> broadcast::Receiver<Uuid> {
+        self.shared.stops.subscribe()
+    }
+
+    /// Tells every copy that `turn` was asked to stop. A copy that misses it learns at its next heartbeat.
+    pub(crate) async fn stop(&self, turn: Uuid) {
+        let _ = self.shared.stops.send(turn);
+        let mut redis = self.redis.clone();
+        if let Err(error) = redis.publish::<_, _, ()>(STOPS, turn.to_string()).await {
+            tracing::warn!(%error, %turn, "could not pass a stop on");
+        }
     }
 
     pub(crate) fn place(&self) -> &'static str {
@@ -222,6 +251,27 @@ impl Live {
         let mut redis = self.redis.clone();
         let reply: StreamRangeReply = redis.xrange_count(key(turn), format!("({after}"), "+", BATCH).await?;
         Ok(entries(reply.ids))
+    }
+}
+
+/// One subscription per copy for stops asked of other copies; reconnects when it drops.
+async fn stop_loop(live: Live) {
+    loop {
+        match live.client.get_async_pubsub().await {
+            Ok(mut pubsub) => match pubsub.subscribe(STOPS).await {
+                Ok(()) => {
+                    let mut messages = pubsub.on_message();
+                    while let Some(message) = messages.next().await {
+                        if let Some(turn) = message.get_payload::<String>().ok().and_then(|text| text.parse().ok()) {
+                            let _ = live.shared.stops.send(turn);
+                        }
+                    }
+                }
+                Err(error) => tracing::warn!(%error, "cannot listen for stops"),
+            },
+            Err(error) => tracing::warn!(%error, "cannot listen for stops"),
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
