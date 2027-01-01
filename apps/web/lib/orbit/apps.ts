@@ -7,6 +7,8 @@ export type AppId = "artifacts" | "messages" | "calendar" | "reviews" | "leaderb
 export type OrbitApp = {
   name: string;
   note: string;
+  /** The note in a few words, for a row that has no room for all of it. */
+  short?: string;
   icon: LucideIcon;
   /** Signed out it only shows the way to sign in. */
   needsAccount: boolean;
@@ -14,8 +16,8 @@ export type OrbitApp = {
   group: AppGroup;
 };
 
-/** All apps, in the order its groups are shown. */
-export const APP_GROUPS = [["everyday", "Everyday"], ["people", "People"], ["cloud", "Cloud"], ["tara", "Tara"], ["more", "More"]] as const;
+/** All apps, in the order its groups are shown. A group with no app is not shown: "more" is where a new app starts (`GROUPS` in `crates/app-kit`). */
+export const APP_GROUPS = [["everyday", "Everyday"], ["create", "Create"], ["people", "People"], ["learn", "Learn"], ["cloud", "Build"], ["tara", "Tara and account"], ["more", "More"]] as const;
 export type AppGroup = (typeof APP_GROUPS)[number][0];
 
 /** What the Dock holds until the person pins their own. */
@@ -24,56 +26,56 @@ export const DEFAULT_DOCK: readonly AppId[] = ["notes", "calendar", "artifacts",
 export const DOCK_MAX = 12;
 
 export const ORBIT_APPS: Record<AppId, OrbitApp> = {
-  artifacts: { name: "Artifacts", note: "Small apps Tara makes for you", icon: Blocks, needsAccount: true, group: "everyday" },
-  messages: { name: "Messages", note: "Write to other members", icon: Mail, needsAccount: true, group: "people" },
+  artifacts: { name: "Artifacts", note: "Small apps Tara makes for you", icon: Blocks, needsAccount: true, group: "create" },
+  messages: { name: "Messages", note: "Write to other members", icon: Mail, needsAccount: true, group: "everyday" },
   calendar: { name: "Calendar", note: "Events, invitations and tasks", icon: CalendarDays, needsAccount: true, group: "everyday" },
-  reviews: { name: "Reviews", note: "What members think of places and things", icon: Star, needsAccount: true, group: "people" },
-  leaderboard: { name: "Leaderboard", note: "Who does the most, and your own place", icon: Trophy, needsAccount: true, group: "people" },
-  spaces: { name: "Spaces", note: "Places to hold things and share them", icon: DoorOpen, needsAccount: false, group: "people" },
-  live: { name: "Live", note: "Stream from your phone or screen, and replay", icon: Radio, needsAccount: true, group: "people" },
+  reviews: { name: "Reviews", note: "What members think of places and things", short: "Places and things, rated", icon: Star, needsAccount: true, group: "people" },
+  leaderboard: { name: "Leaderboard", note: "Who does the most, and your own place", short: "Who does the most", icon: Trophy, needsAccount: true, group: "people" },
+  spaces: { name: "Spaces", note: "Places to hold things and share them", short: "Keep files and share them", icon: DoorOpen, needsAccount: false, group: "everyday" },
+  live: { name: "Live", note: "Stream from your phone or screen, and replay", short: "Stream your phone or screen", icon: Radio, needsAccount: true, group: "people" },
   gather: { name: "Gather", note: "Meet people on a call", icon: Users, needsAccount: true, group: "people" },
   bag: { name: "Bag", note: "Your credit and what you saved", icon: Backpack, needsAccount: true, group: "everyday" },
-  shop: { name: "Shop", note: "Buy and sell for Tarapoints", icon: Store, needsAccount: false, group: "more" },
-  images: { name: "Images", note: "Make a picture from words, look at it, and keep it in your Spaces", icon: Sparkles, needsAccount: true, group: "everyday" },
-  pictures: { name: "Pictures", note: "Upload and ask about them", icon: Images, needsAccount: false, group: "everyday" },
-  paint: { name: "Paint", note: "Draw, or mark up a photo", icon: Brush, needsAccount: false, group: "everyday" },
-  notes: { name: "Notes", note: "Jot things down, and read reports from Tara", icon: NotebookPen, needsAccount: false, group: "everyday" },
-  argus: { name: "ARGUS", note: "Watch places with pictures: what is seen, and alerts to review", icon: Eye, needsAccount: true, group: "more" },
-  ads: { name: "Tara Ads", note: "Run ads from your credit, or earn when ads show on your work", icon: Megaphone, needsAccount: true, group: "everyday" },
-  unslop: { name: "Unslop", note: "Short vertical videos, rated by a model, in a feed ranked for you", icon: Clapperboard, needsAccount: true, group: "everyday" },
-  interpreter: { name: "Interpreter", note: "Record or type Thai, English or Burmese: exact words, translation and who spoke", icon: Languages, needsAccount: true, group: "everyday" },
-  lsi: { name: "LSI research", note: "A public library of research findings, and questions waiting for answers", icon: FlaskConical, needsAccount: true, group: "more" },
-  "local-ai": { name: "On-device AI", note: "A small AI that runs on your own graphics card, private and free", icon: Cpu, needsAccount: false, group: "more" },
-  noise: { name: "Noise classifier", note: "Hear what is around you, on this device", icon: AudioWaveform, needsAccount: false, group: "more" },
+  shop: { name: "Shop", note: "Buy and sell for Tarapoints", icon: Store, needsAccount: false, group: "people" },
+  images: { name: "Images", note: "Make a picture from words, look at it, and keep it in your Spaces", short: "Make a picture from words", icon: Sparkles, needsAccount: true, group: "create" },
+  pictures: { name: "Pictures", note: "Upload and ask about them", icon: Images, needsAccount: false, group: "create" },
+  paint: { name: "Paint", note: "Draw, or mark up a photo", icon: Brush, needsAccount: false, group: "create" },
+  notes: { name: "Notes", note: "Jot things down, and read reports from Tara", short: "Write, and read Tara's reports", icon: NotebookPen, needsAccount: false, group: "everyday" },
+  argus: { name: "ARGUS", note: "Watch places with pictures: what is seen, and alerts to review", short: "Watch places with pictures", icon: Eye, needsAccount: true, group: "learn" },
+  ads: { name: "Tara Ads", note: "Run ads from your credit, or earn when ads show on your work", short: "Run ads, or earn from them", icon: Megaphone, needsAccount: true, group: "tara" },
+  unslop: { name: "Unslop", note: "Short vertical videos, rated by a model, in a feed ranked for you", short: "Short videos, ranked for you", icon: Clapperboard, needsAccount: true, group: "create" },
+  interpreter: { name: "Interpreter", note: "Record or type Thai, English or Burmese: exact words, translation and who spoke", short: "Thai, English and Burmese", icon: Languages, needsAccount: true, group: "everyday" },
+  lsi: { name: "LSI research", note: "A public library of research findings, and questions waiting for answers", short: "Findings and open questions", icon: FlaskConical, needsAccount: true, group: "learn" },
+  "local-ai": { name: "On-device AI", note: "A small AI that runs on your own graphics card, private and free", short: "Private, on your own machine", icon: Cpu, needsAccount: false, group: "tara" },
+  noise: { name: "Noise classifier", note: "Hear what is around you, on this device", short: "Hear what is around you", icon: AudioWaveform, needsAccount: false, group: "learn" },
   settings: { name: "Settings", note: "Icons, text size and layout", icon: Settings, needsAccount: false, group: "tara" },
-  projects: { name: "Projects", note: "Things members made: try them, or list your own", icon: FolderKanban, needsAccount: true, group: "people" },
-  skills: { name: "Skills", note: "Instructions from skills.sh and GitHub that Tara follows when a task fits", icon: Sparkles, needsAccount: true, group: "tara" },
-  nexteditor: { name: "NextEditor courses", note: "Find a course or lesson to study, opened on nexteditor.dev", icon: GraduationCap, needsAccount: true, group: "more" },
-  astrology: { name: "Astrology", note: "Burmese birth signs, Mahabote, the Myanmar calendar, and Vedic or Western charts", icon: MoonStar, needsAccount: true, group: "more" },
-  audit: { name: "Site audit", note: "Paste a website's link: what a visitor meets, and what to fix", icon: ScanSearch, needsAccount: false, group: "more" },
-  brain: { name: "Brain", note: "Your chats and what Tara did in them, as a map", icon: Network, needsAccount: true, group: "everyday" },
-  tipitaka: { name: "Tipiṭaka", note: "Read, search and study the Pali canon", icon: ScrollText, needsAccount: true, group: "more" },
-  markets: { name: "Markets", note: "Live crypto prices and charts to study with Tara", icon: LineChart, needsAccount: true, group: "more" },
+  projects: { name: "Projects", note: "Things members made: try them, or list your own", short: "Things members made", icon: FolderKanban, needsAccount: true, group: "people" },
+  skills: { name: "Skills", note: "Instructions from skills.sh and GitHub that Tara follows when a task fits", short: "Instructions Tara follows", icon: Sparkles, needsAccount: true, group: "tara" },
+  nexteditor: { name: "NextEditor courses", note: "Find a course or lesson to study, opened on nexteditor.dev", short: "Find a lesson to study", icon: GraduationCap, needsAccount: true, group: "learn" },
+  astrology: { name: "Astrology", note: "Burmese birth signs, Mahabote, the Myanmar calendar, and Vedic or Western charts", short: "Burmese signs and charts", icon: MoonStar, needsAccount: true, group: "learn" },
+  audit: { name: "Site audit", note: "Paste a website's link: what a visitor meets, and what to fix", short: "Check a website", icon: ScanSearch, needsAccount: false, group: "learn" },
+  brain: { name: "Brain", note: "Your chats and what Tara did in them, as a map", short: "Your chats as a map", icon: Network, needsAccount: true, group: "everyday" },
+  tipitaka: { name: "Tipiṭaka", note: "Read, search and study the Pali canon", short: "Read and search the Pali canon", icon: ScrollText, needsAccount: true, group: "learn" },
+  markets: { name: "Markets", note: "Live crypto prices and charts to study with Tara", short: "Crypto prices and charts", icon: LineChart, needsAccount: true, group: "learn" },
   // Core apps shown by the plain actions screen (`components/panel/actions-app.tsx`) until they get their own.
-  code: { name: "Code projects", note: "Your projects: import from GitHub, add, open in the Editor", icon: FolderKanban, needsAccount: true, group: "cloud" },
-  editor: { name: "Editor", note: "Open projects, one tab each: files, branches, commits, preview", icon: Code2, needsAccount: true, group: "cloud" },
-  secrets: { name: "Secrets", note: "Your vault: keys and passwords Tara uses without seeing", icon: KeyRound, needsAccount: true, group: "cloud" },
-  deployments: { name: "Deployments", note: "One-click open-source apps on your own server, with domains and secrets", icon: PackageOpen, needsAccount: true, group: "cloud" },
-  servers: { name: "Servers", note: "Linux servers you sign into with SSH", icon: Server, needsAccount: true, group: "cloud" },
-  support: { name: "Support", note: "Ask the team for help", icon: LifeBuoy, needsAccount: true, group: "more" },
-  announcements: { name: "Announcements", note: "News and maintenance notices", icon: Megaphone, needsAccount: true, group: "more" },
+  code: { name: "Code projects", note: "Your projects: import from GitHub, add, open in the Editor", short: "Import from GitHub", icon: FolderKanban, needsAccount: true, group: "cloud" },
+  editor: { name: "Editor", note: "Open projects, one tab each: files, branches, commits, preview", short: "Files, branches and preview", icon: Code2, needsAccount: true, group: "cloud" },
+  secrets: { name: "Secrets", note: "Your vault: keys and passwords Tara uses without seeing", short: "Keys Tara uses unseen", icon: KeyRound, needsAccount: true, group: "cloud" },
+  deployments: { name: "Deployments", note: "One-click open-source apps on your own server, with domains and secrets", short: "One-click open-source apps", icon: PackageOpen, needsAccount: true, group: "cloud" },
+  servers: { name: "Servers", note: "Linux servers you sign into with SSH", short: "Linux machines over SSH", icon: Server, needsAccount: true, group: "cloud" },
+  support: { name: "Support", note: "Ask the team for help", icon: LifeBuoy, needsAccount: true, group: "tara" },
+  announcements: { name: "Announcements", note: "News and maintenance notices", icon: Megaphone, needsAccount: true, group: "tara" },
   storage: { name: "Storage", note: "Object storage buckets", icon: PackageOpen, needsAccount: true, group: "cloud" },
   databases: { name: "Databases", note: "Managed Postgres", icon: Database, needsAccount: true, group: "cloud" },
   runners: { name: "Runners", note: "GitHub Actions runners", icon: GitBranch, needsAccount: true, group: "cloud" },
-  email: { name: "Email", note: "Send and receive email from your domain", icon: AtSign, needsAccount: true, group: "cloud" },
+  email: { name: "Email", note: "Send and receive email from your domain", short: "Mail from your domain", icon: AtSign, needsAccount: true, group: "cloud" },
   models: { name: "Models", note: "Playground: try models, prices and usage", icon: Bot, needsAccount: true, group: "tara" },
-  connectors: { name: "Connectors", note: "Let Tara use your GitHub, Notion, Linear and more", icon: Cable, needsAccount: true, group: "tara" },
-  recs: { name: "Recommendations", note: "Similar items and picks for each user", icon: Sparkles, needsAccount: true, group: "tara" },
-  distributor: { name: "Distributor", note: "Sell Tara credit, and redeem a voucher", icon: HandCoins, needsAccount: true, group: "more" },
+  connectors: { name: "Connectors", note: "Let Tara use your GitHub, Notion, Linear and more", short: "GitHub, Notion and more", icon: Cable, needsAccount: true, group: "tara" },
+  recs: { name: "Recommendations", note: "Similar items and picks for each user", icon: Sparkles, needsAccount: true, group: "cloud" },
+  distributor: { name: "Distributor", note: "Sell Tara credit, and redeem a voucher", icon: HandCoins, needsAccount: true, group: "tara" },
   // Only in a team (`TEAM_APPS`).
   "team-people": { name: "People", note: "Who is in the team, invitations and roles", icon: UserPlus, needsAccount: true, group: "people" },
   "team-credit": { name: "Credit", note: "The team's credit, limits, and what it may use", icon: Wallet, needsAccount: true, group: "people" },
-  video: { name: "Video", note: "Trim, join and add music to your videos", icon: Clapperboard, needsAccount: true, group: "more" },
+  video: { name: "Video", note: "Trim, join and add music to your videos", short: "Trim, join and add music", icon: Clapperboard, needsAccount: true, group: "create" },
 };
 
 /** Apps drawn by the plain actions screen. */
@@ -128,9 +130,3 @@ export function parseView(saved: unknown): OrbitView {
     note: typeof view.note === "string" && view.note.length <= 36 ? view.note : null,
   };
 }
-
-/** The letter an app is under in A to Z. */
-export const appLetter = (app: AppId) => ORBIT_APPS[app].name.normalize("NFD")[0].toUpperCase();
-/** Every letter that has an app, in order. */
-export const APP_LETTERS = [...new Set(APP_IDS.map(appLetter))].sort();
-export const appsUnder = (letter: string) => APP_IDS.filter((app) => appLetter(app) === letter).sort((a, b) => ORBIT_APPS[a].name.localeCompare(ORBIT_APPS[b].name));
