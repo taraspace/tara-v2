@@ -48,17 +48,15 @@ export function TeamSwitcher({ name, onNavigate }: { name: string; onNavigate: (
   const row = "min-h-10 gap-2.5 px-1 data-[highlighted]:bg-sidebar-accent";
   const icon = "grid size-6 shrink-0 place-items-center text-muted-foreground";
 
-  return <div className="px-3 pb-1">
+  return <div className="min-w-0">
     <DropdownMenu>
-      <DropdownMenuTrigger render={<button type="button" aria-label={`You are in ${place ? place.name : "Personal"}${waiting ? `. ${waiting} waiting for you` : ""}. Switch`} className="flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-sidebar-accent" />}>
-        <span className="relative">
-          <Crest team={place} name={name} className="size-6 text-xs" />
-          {waiting ? <span className="absolute -top-1 -right-1 size-2.5 rounded-full border-2 border-sidebar bg-accent" /> : null}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{place ? place.name : "Personal"}</span>
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <DropdownMenuTrigger render={<button type="button" aria-label={`You are in ${place ? place.name : "Personal"}${waiting ? `. ${waiting} waiting for you` : ""}. Switch`} className="flex h-9 max-w-full items-center gap-1.5 rounded-lg px-2 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-sidebar-accent" />}>
+        {place ? <Crest team={place} name={name} className="size-5 rounded-md text-[11px]" /> : null}
+        <span className="min-w-0 truncate text-sm font-medium">{place ? place.name : "Personal"}</span>
+        {waiting ? <span className="size-2 shrink-0 rounded-full bg-accent" /> : null}
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-(--anchor-width) border-sidebar-border bg-sidebar text-sidebar-foreground">
+      <DropdownMenuContent align="start" className="w-56 border-sidebar-border bg-sidebar text-sidebar-foreground">
         {place ? <DropdownMenuItem className={row} onClick={() => pick(null)}>
           <Crest name={name} className="size-6 text-xs" />
           <span className="min-w-0 flex-1 truncate font-medium">Personal</span>

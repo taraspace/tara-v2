@@ -794,7 +794,9 @@ async fn only_the_owner_signed_in_can_reach_a_chat() {
     let routes = [
         ("GET", format!("/v1/chats/{chat}"), None),
         ("PATCH", format!("/v1/chats/{chat}"), Some(json!({"title": "taken"}))),
+        ("PATCH", format!("/v1/chats/{chat}"), Some(json!({"pinned": true}))),
         ("DELETE", format!("/v1/chats/{chat}"), None),
+        ("POST", format!("/v1/chats/{chat}/restore"), None),
         ("GET", format!("/v1/chats/{chat}/orbit"), None),
         ("PUT", format!("/v1/chats/{chat}/orbit"), Some(json!({"tabs": ["notes"]}))),
         (
@@ -855,6 +857,64 @@ async fn only_the_owner_signed_in_can_reach_a_chat() {
     assert_eq!(request(&s.app, &mine, "GET", &format!("/v1/chats/{chat}"), None).await.0, StatusCode::NOT_FOUND);
     assert_eq!(count(&s.db, "SELECT count(*) FROM core.turn WHERE status = 'stopped'").await, 1);
     assert_eq!(count(&s.db, "SELECT count(*) FROM core.message").await, 1);
+
+    // Undo is for its owner only, and only for a while.
+    let restore = format!("/v1/chats/{chat}/restore");
+    for (who, status) in [(&theirs, StatusCode::NOT_FOUND), (&key, StatusCode::FORBIDDEN)] {
+        assert_eq!(request(&s.app, who, "POST", &restore, None).await.0, status);
+    }
+    assert_eq!(request(&s.app, &mine, "POST", &restore, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(request(&s.app, &mine, "GET", &format!("/v1/chats/{chat}"), None).await.0, StatusCode::OK);
+    assert_eq!(count(&s.db, "SELECT count(*) FROM core.turn WHERE status = 'stopped'").await, 1);
+    sqlx::query("UPDATE core.chat SET archived_at = now() - interval '2 hours'")
+        .execute(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(request(&s.app, &mine, "POST", &restore, None).await.0, StatusCode::NOT_FOUND);
+}
+
+/// What the sidebar reads: pins, and what is being worked on with the turn that stops it.
+#[tokio::test]
+async fn the_list_says_what_is_pinned_and_what_is_being_worked_on() {
+    let Some(s) = setup().await else { return };
+    let (_, token) = sign_in(&s.db).await;
+    let (old, new) = (Uuid::new_v4(), Uuid::new_v4());
+    let turn = send(&s, &token, old, "first").await;
+    let newer = send(&s, &token, new, "second").await;
+    let list = async || {
+        let (_, text) = request(&s.app, &token, "GET", "/v1/chats", None).await;
+        serde_json::from_str::<Value>(&text).unwrap()["chats"].clone()
+    };
+    let path = format!("/v1/chats/{old}");
+    let patch = async |body: Value| request(&s.app, &token, "PATCH", &path, Some(body)).await.0;
+    assert_eq!(patch(json!({})).await, StatusCode::BAD_REQUEST);
+    assert_eq!(patch(json!({"pinned": true})).await, StatusCode::NO_CONTENT);
+
+    // No worker runs here, so both replies still wait. Newest first, pinned or not.
+    let chats = list().await;
+    assert_eq!((&chats[0]["id"], &chats[0]["pinned"]), (&json!(new), &json!(false)));
+    assert_eq!((&chats[1]["id"], &chats[1]["pinned"]), (&json!(old), &json!(true)));
+    assert_eq!(chats[1]["work"]["turn"], json!(turn));
+    assert_eq!(chats[1]["work"]["doing"], Value::Null);
+
+    sqlx::query("INSERT INTO core.tool_run (turn_id, call_id, name) VALUES ($1, 'c', 'run_code')")
+        .bind(turn)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(list().await[1]["work"]["doing"], json!("run_code"));
+    sqlx::query("UPDATE core.turn SET status = 'failed', finished_at = now() WHERE id = $1")
+        .bind(newer)
+        .execute(&s.db)
+        .await
+        .unwrap();
+    let chats = list().await;
+    assert_eq!((&chats[0]["failed"], &chats[0]["work"]), (&json!(true), &Value::Null));
+    assert_eq!(chats[1]["failed"], json!(false));
+
+    assert_eq!(patch(json!({"pinned": false, "title": "Renamed"})).await, StatusCode::NO_CONTENT);
+    let chats = list().await;
+    assert_eq!((&chats[1]["title"], &chats[1]["pinned"]), (&json!("Renamed"), &json!(false)));
 }
 
 /// Many people with many chats at once, on two copies. `CHAT_LOAD_PEOPLE` raises the size for a load run.

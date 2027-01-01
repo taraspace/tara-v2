@@ -65,6 +65,21 @@
   animation: tara-ai-breathe 1.8s ease-in-out infinite;
 }
 
+/* Where a list will be: one slow, light fade for all of it. */
+@keyframes tara-ai-wait {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+.tara-ai-wait {
+  animation: tara-ai-wait 2.4s ease-in-out infinite;
+}
+
 @keyframes tara-ai-ping {
   0% {
     opacity: 0.55;
@@ -131,6 +146,7 @@
   .tara-route-enter,
   .tara-ai-dot,
   .tara-ai-breathe,
+  .tara-ai-wait,
   .tara-ai-ping,
   .tara-ai-progress,
   .tara-ai-stream-rail,

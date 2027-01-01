@@ -9,7 +9,14 @@ import { threadStyle, type ThreadStyle } from "./thread-style";
 
 export type TurnStatus = "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
 /** `asking`: a reply is waiting for this person. */
-export type ChatSummary = { id: string; title: string; updated_at: string; working: boolean; asking: boolean };
+export type ChatSummary = {
+  id: string; title: string; updated_at: string; working: boolean; asking: boolean;
+  pinned?: boolean;
+  /** Its newest reply ended in an error. */
+  failed?: boolean;
+  /** The reply being made, and the tool it runs now. */
+  work?: { turn: string; since: string; doing: string | null } | null;
+};
 export type ChatArtifact = { id: string; title: string; version: number };
 /** A picture a reply edited and saved: the file and the Space it is in. */
 export type ChatPicture = { id: string; space: string; name: string };
@@ -239,7 +246,11 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
     orbit: async (id: string) => ((await (await request(`${chat(id)}/orbit`)).json()) as { orbit: unknown }).orbit,
     saveOrbit: async (id: string, view: object) => void (await request(`${chat(id)}/orbit`, "PUT", view)),
     rename: async (id: string, title: string) => void (await request(chat(id), "PATCH", { title })),
+    /** Keeps it at the top of the list. */
+    pin: async (id: string, pinned: boolean) => void (await request(chat(id), "PATCH", { pinned })),
     remove: async (id: string) => void (await request(chat(id), "DELETE")),
+    /** Undo for `remove`, within the hour. What it stopped stays stopped. */
+    restore: async (id: string) => void (await request(`${chat(id)}/restore`, "POST")),
     /** How the person wants threads shown, on every client. */
     style: async (signal?: AbortSignal) => threadStyle(((await (await request("/v1/chat-style", "GET", undefined, signal)).json()) as { style: unknown }).style),
     /** Fields left out are kept as they were saved. The answer is the whole style. */
