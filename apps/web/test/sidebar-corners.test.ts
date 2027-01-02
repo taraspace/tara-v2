@@ -33,3 +33,9 @@ test("Flat is styled for who never chose a layout too: nothing is set on the pag
 test("dragging Orbit's edge does not restyle everything inside Orbit", () => {
   expect(read("../app/globals.css")).toMatch(/@property --panel-w \{[^}]*inherits: false/);
 });
+
+test("the sidebar's strong line follows its round corners in Flat", () => {
+  const css = read("../app/globals.css");
+  expect(css).toContain('html:not([data-chat-layout="floating"]) [data-slot="sidebar-container"] { border-width: 0; }');
+  expect(css).toMatch(/\[data-chat-borders="strong"\][^{]*\[data-slot="sidebar-inner"\]::before \{ border-right: 1px/);
+});
