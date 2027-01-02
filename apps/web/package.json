@@ -11,7 +11,7 @@
     "test": "bun test test"
   },
   "dependencies": {
-    "@base-ui/react": "^1.6.0",
+    "@base-ui/react": "^1.10.0",
     "@livekit/components-react": "^2.9.26",
     "@livekit/components-styles": "^1.2.0",
     "@monaco-editor/react": "^4.7.0",
