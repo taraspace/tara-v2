@@ -138,4 +138,4 @@ Counted without any message text, after two weeks of step 2:
 ## Decided (2026-12-27)
 
 The name is Buddy (a trademark check is still to do before a big launch). It is on for everyone from the start. The whale
-is the default. A full drawing starts a new one, and the old ones are kept in a small sky album.
+is the default. A full drawing starts a new one, and the old ones are kept in a small sky album. (Taken off the screen on 2027-01-02: people could not tell what the stars meant. They are still saved.)

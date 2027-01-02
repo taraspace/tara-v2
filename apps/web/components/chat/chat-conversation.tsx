@@ -14,7 +14,6 @@ import { ChatHeaderActions, ExportConversation } from "@/components/chat/chat-he
 import { ContextPopover } from "@/components/chat/context-popover";
 import { MentionMenu, asTyped, matches, mentionQuery, usePeople, useProjects, withMentions, type Member, type Mention } from "@/components/chat/project-mention";
 import { BuddyAnswer, BuddyAsk, BuddyNote } from "@/components/chat/buddy-answer";
-import { BuddySky } from "@/components/chat/buddy-sky";
 import { LookBuddy } from "@/components/chat/look-buddy";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { VoiceButton } from "@/components/chat/voice-button";
@@ -472,7 +471,7 @@ ${said.text}` : said.text));
     main = <div className="flex min-h-0 flex-1 flex-col px-[clamp(1rem,4%,2rem)]">
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
-          {answering ? <BuddyAsk need={answering} big /> : <><BuddySky /><h1 className={`${speaks ? "mb-16" : "mb-6"} text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl`}>Where should we start?</h1></>}
+          {answering ? <BuddyAsk need={answering} big /> : <h1 className={`${speaks ? "mb-16" : "mb-6"} text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl`}>Where should we start?</h1>}
           <div className="mb-3 empty:hidden">{notice ? <Notice text={notice} /> : null}</div>
           {composerInput}
           {privacy}

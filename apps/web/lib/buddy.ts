@@ -1,19 +1,11 @@
-/** The buddy that brings what needs the person: words, and where the stars of a drawing go. No screen in here. */
+/** The buddy that brings what needs the person: its words and its look. No screen in here. */
 import type { BuddyLook, BuddyNeed } from "@tara/sdk";
 
 import type { Appearance } from "@/lib/appearance";
-import { BUDDIES, type BuddyKind } from "@/lib/one-look";
+import { BUDDIES } from "@/lib/one-look";
 
 /** What it can bring, by source (`SOURCES` in `crates/buddy`), as Settings lists them. */
 export const BUDDY_SOURCES = [{ id: "messages", label: "Messages from people" }, { id: "chat", label: "Questions from Tara and your Fellows, and what ended in the background" }, { id: "fellows", label: "What your Fellows finished, or could not" }] as const;
-
-/** As many as `STARS_IN_A_DRAWING` in the core. */
-export const STARS = 7;
-type Places = readonly (readonly [number, number])[];
-const EVERYONE: Places = [[7, 31], [10, 17], [18, 8], [30, 8], [38, 17], [41, 31], [24, 23]];
-const WHALE: Places = [[2, 25], [20, 8], [40, 20], [48, 10], [39, 34], [9.5, 12], [32.2, 14]];
-/** In the 48 wide box a buddy is drawn in. */
-export const starPlaces = (kind: BuddyKind): Places => (kind === "whale" ? WHALE : EVERYONE);
 
 /** The line beside the buddy: who, never what they wrote. */
 export function buddyLine({ kind, from }: BuddyNeed): string {

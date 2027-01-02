@@ -59,8 +59,8 @@ export function WorkspaceSidebar({ activeId, showNewChat, onDeleted }: {
       <nav aria-label="Sessions" className="flex min-h-0 flex-1 flex-col">
         {signedIn ? <CommandBox onNavigate={navigate}>
         {/* Named and always here, so no other plus is taken for it. */}
-        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={(event) => { startNewChat(); navigate(); chatLinkClick(event, router); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="mt-1.5 mb-0.5 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
-          <SquarePen className="size-4" aria-hidden="true" />New chat
+        <Button nativeButton={false} render={<Link href="/chat" aria-current={showNewChat ? undefined : "page"} onClick={(event) => { startNewChat(); navigate(); chatLinkClick(event, router); }} />} variant="ghost" size="sm" title="New chat (Ctrl/Cmd+Shift+O)" className="group/new mt-1.5 mb-0.5 h-10 w-full shrink-0 justify-start gap-2 rounded-lg px-2 text-sm font-medium hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent/60 sm:h-9">
+          <SquarePen className="size-4 transition-transform duration-300 group-hover/new:scale-110 group-hover/new:-rotate-12" aria-hidden="true" />New chat
         </Button>
           <SessionList key={place?.id ?? "personal"} activeId={activeId} onNavigate={navigate} onDeleted={onDeleted}>
             {/* Fellows are the person's own; a team has none yet. */}

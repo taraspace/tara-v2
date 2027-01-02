@@ -26,7 +26,7 @@ export type SceneId = "off" | "morning" | "autumn" | "rain" | "night";
 export type ComposerStyleId = "solid" | "glass" | "clear";
 export type ComposerSizeId = "compact" | "normal" | "roomy";
 /** `look`: the number behind the one of a kind look, which `backdrop` and `accent` use as "one" (`lib/one-look.ts`). */
-export type Appearance = { scene: SceneId; look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId };
+export type Appearance = { scene: SceneId; look: number | null; accent: AccentId; palette: PaletteId; radius: RadiusId; font: FontId; surface: SurfaceId; backdrop: BackdropId; borders: BordersId; layout: LayoutId; composerStyle: ComposerStyleId; composerSize: ComposerSizeId; buddy: BuddyChoice; buddyName: string; buddyThrows: ThrowsId; /** Closed with its ×: on the message box only while it brings something. Kept in this browser, not with the account. */ buddyHidden: boolean };
 
 /** The little one on the message box: "look" brings whoever belongs to the one of a kind look, a kind stays with any look. */
 export type BuddyChoice = "look" | "off" | BuddyKind;
@@ -44,7 +44,7 @@ export function buddyOf({ look, backdrop, buddy, buddyName }: Appearance, always
 export const COMPOSER_STYLES: Array<{ id: ComposerStyleId; label: string }> = [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }, { id: "clear", label: "Clear" }];
 export const COMPOSER_SIZES: Array<{ id: ComposerSizeId; label: string }> = [{ id: "compact", label: "Compact" }, { id: "normal", label: "Normal" }, { id: "roomy", label: "Roomy" }];
 
-export const DEFAULT_APPEARANCE: Appearance = { scene: "off", look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own" };
+export const DEFAULT_APPEARANCE: Appearance = { scene: "off", look: null, accent: "default", palette: "mono", radius: "soft", font: "default", surface: "solid", backdrop: "aurora", borders: "soft", layout: "flat", composerStyle: "glass", composerSize: "normal", buddy: "look", buddyName: "", buddyThrows: "own", buddyHidden: false };
 
 export const SCENES: Array<{ id: Exclude<SceneId, "off">; label: string }> = [
   { id: "morning", label: "Morning" },
@@ -200,6 +200,7 @@ export function parseAppearance(raw: unknown): Appearance {
     buddy: stored && (["look", "off", ...BUDDIES] as unknown[]).includes(stored.buddy) ? (stored.buddy as BuddyChoice) : DEFAULT_APPEARANCE.buddy,
     buddyName: typeof stored?.buddyName === "string" ? stored.buddyName.slice(0, BUDDY_NAME_MAX) : DEFAULT_APPEARANCE.buddyName,
     buddyThrows: stored && THROWS_OPTIONS.some((o) => o.id === stored.buddyThrows) ? (stored.buddyThrows as ThrowsId) : DEFAULT_APPEARANCE.buddyThrows,
+    buddyHidden: stored?.buddyHidden === true,
   };
 }
 

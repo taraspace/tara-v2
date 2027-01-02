@@ -92,6 +92,7 @@ test("the buddy: comes with a one of a kind look, stays when chosen, and can be 
   expect(buddyOf({ ...own, buddy: "off" })).toBeNull();
   // Kept across a reload; rubbish becomes the default.
   expect(parseAppearance({ buddy: "owl", buddyName: "Hoot", buddyThrows: "stars" })).toMatchObject({ buddy: "owl", buddyName: "Hoot", buddyThrows: "stars" });
+  expect([parseAppearance({ buddyHidden: true }).buddyHidden, parseAppearance({ buddyHidden: "yes" }).buddyHidden]).toEqual([true, false]);
   expect(parseAppearance({ buddy: "dragon", buddyName: 7, buddyThrows: "bricks" })).toEqual(DEFAULT_APPEARANCE);
   expect(parseAppearance({ buddyName: "x".repeat(500) }).buddyName).toHaveLength(BUDDY_NAME_MAX);
 });
