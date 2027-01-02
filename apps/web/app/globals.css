@@ -371,7 +371,9 @@ html:not([data-chat-layout="floating"]) aside[aria-label^="Orbit"] [data-slot="o
 /* No lines in the sidebar or around the panels, but for who chose strong borders. */
 html:not([data-chat-borders="strong"]) :is([data-slot="sidebar-inner"], [data-slot="sidebar"][data-mobile]) { --sidebar-border: transparent; }
 html[data-chat-layout="floating"]:not([data-chat-borders="strong"], [data-chat-borders="none"]) [data-slot="sidebar-inner"] { border-color: var(--border); }
-html:not([data-chat-layout="floating"]):not([data-chat-borders="strong"]) [data-slot="sidebar-container"] { border-width: 0; }
+/* Strong: the line is on the round tint, not on the square box around it, where it ran on straight past the corners. */
+html:not([data-chat-layout="floating"]) [data-slot="sidebar-container"] { border-width: 0; }
+html[data-chat-borders="strong"]:not([data-chat-layout="floating"]) [data-slot="sidebar-inner"]::before { border-right: 1px solid var(--sidebar-border); }
 html:not([data-chat-layout="floating"]):not([data-chat-borders="strong"]) :is(aside[aria-label^="Orbit"], aside[aria-label^="Orbit"] [data-slot="orbit-bar"]) { border-color: transparent; }
 /* Inside a floating Orbit card the bars sit --float-in from the edge, so their corners are the card's minus that: the curves stay parallel. */
 html[data-chat-layout="floating"] [data-slot="chat-frame"] > aside [data-slot="orbit-bar"],
