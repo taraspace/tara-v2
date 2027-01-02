@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
@@ -16,12 +15,8 @@ import { useWorkspaceStore } from "@/stores/workspace-store";
 /** NextEditor's courses in Orbit: look for what to study, then open a course or lesson on nexteditor.dev. */
 export function NexteditorApp({ bar, onText }: { bar: HTMLElement | null; onText: (text: string) => void }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
 
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to look through NextEditor courses.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="look through NextEditor courses" />;
   return <Courses bar={bar} onText={onText} />;
 }
 

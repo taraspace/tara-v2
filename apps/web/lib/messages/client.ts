@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Messages and People are core apps (`crates/messages`, `crates/people`): the screen runs their actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Person = { id: string; name: string; image: string | null; handle: string | null };
 export type Listed = Person & { about: string };

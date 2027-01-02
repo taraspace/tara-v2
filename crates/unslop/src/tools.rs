@@ -1,7 +1,7 @@
 //! Unslop's actions, for Tara as tools and for screens at `/v1/apps/unslop`.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Result, bad};
+use tara_db::{Result, bad, parse};
 use uuid::Uuid;
 
 use crate::Unslop;
@@ -130,10 +130,6 @@ impl Unslop {
             other => return Err(bad(&format!("Unslop has no action {other}"))),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

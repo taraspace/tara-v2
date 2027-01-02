@@ -149,6 +149,22 @@ function SidebarProvider({
   )
 }
 
+/** True a moment after `when`, once the page has nothing better to do. */
+function useSettled(when: boolean) {
+  const [settled, setSettled] = React.useState(false)
+  React.useEffect(() => {
+    if (!when) return
+    // Safari has no requestIdleCallback.
+    if (typeof requestIdleCallback === "undefined") {
+      const timer = setTimeout(() => setSettled(true), 1200)
+      return () => clearTimeout(timer)
+    }
+    const idle = requestIdleCallback(() => setSettled(true), { timeout: 3000 })
+    return () => cancelIdleCallback(idle)
+  }, [when])
+  return settled
+}
+
 function Sidebar({
   side = "left",
   variant = "sidebar",
@@ -163,6 +179,7 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
+  const built = useSettled(isMobile)
 
   if (collapsible === "none") {
     return (
@@ -194,6 +211,7 @@ function Sidebar({
             } as React.CSSProperties
           }
           side={side}
+          keepMounted={built}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Sidebar</SheetTitle>

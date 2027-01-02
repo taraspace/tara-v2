@@ -2,7 +2,7 @@
 //! same ones. Anything other people will see, or that changes who can reach the person, needs their yes.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, parse};
 use uuid::Uuid;
 
 use crate::{Act, Folder, MAX_BODY, MAX_RECIPIENTS, MAX_SUBJECT, Messages};
@@ -131,10 +131,6 @@ impl Messages {
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

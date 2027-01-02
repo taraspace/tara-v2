@@ -41,7 +41,7 @@ fn decode(b: &[u8]) -> Option<Vec<f32>> {
     if b.len() != DIMS * 4 {
         return None;
     }
-    Some(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    Some(b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
 }
 fn normalize(mut v: Vec<f32>) -> Option<Vec<f32>> {
     let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
@@ -672,7 +672,7 @@ pub async fn for_user<const API: bool>(State(a): State<App>, h: HeaderMap, Json(
     let vectors: HashMap<&str, &[f32]> = all.iter().map(|i| (i.id.as_str(), i.vector.as_slice())).collect();
     let taste = taste_vector(&recent, &vectors);
     let strategy = if taste.is_some() { "hybrid" } else { "popular" };
-    let data = result_json(&blend(&items, taste.as_deref(), &collab, &pop, &seen, limit));
+    let data = result_json(&blend(items, taste.as_deref(), &collab, &pop, &seen, limit));
     charge(&a, &u, PRICES.query).await?;
     Ok(Json(json!({"object": "list", "strategy": strategy, "data": data})))
 }

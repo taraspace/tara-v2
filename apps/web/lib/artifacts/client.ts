@@ -1,10 +1,10 @@
 import { createTaraArtifacts, type Artifact, type ArtifactSummary } from "@tara/sdk";
 
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 import { warmRunnerScripts } from "@/lib/artifacts/runner";
 
 /** The website calls its own address; `next.config.ts` passes it on to the core. */
-export const artifactsClient = createTaraArtifacts({ baseUrl: "", token: async () => (await authorization()).authorization.slice("Bearer ".length) });
+export const artifactsClient = createTaraArtifacts({ baseUrl: "", token });
 
 /** The tools that leave an artifact different (`crates/artifacts/src/tools.rs`). */
 export const changesArtifacts = (tool: string) =>

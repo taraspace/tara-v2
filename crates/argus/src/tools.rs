@@ -2,7 +2,7 @@
 //! `POST /v1/argus/projects/{id}/pictures`, not an action, because they are larger than an action's body.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, parse};
 use uuid::Uuid;
 
 use crate::Argus;
@@ -129,10 +129,6 @@ impl Argus {
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, ExternalLink, Flag, Plus, RefreshCw, Star } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
@@ -22,11 +21,7 @@ type Props = { bar: HTMLElement | null; onText: (text: string) => void };
 /** Projects in Orbit: things members made, each a link. Listing one is done with Tara, who reads the page and helps it fit the rules. */
 export function ProjectsApp(props: Props) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to see and list projects.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="see and list projects" />;
   return <Projects {...props} />;
 }
 

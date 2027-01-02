@@ -73,6 +73,9 @@ export const forgetToken = keeper.forget;
 // Another tab may have signed out or changed the account while this one was away.
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") forgetToken(); });
 
+/** The same token without its `Bearer`, for the `@tara/sdk` clients. */
+export const token = keeper.get;
+
 /** The ten-minute token the core accepts, bought with the sign-in cookie. Stopping one caller does not stop the others. */
 export async function authorization(fetcher: Fetch = browserFetch, signal?: AbortSignal) {
   signal?.throwIfAborted();

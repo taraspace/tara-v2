@@ -2,7 +2,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tara_app_kit::Manifest;
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use uuid::Uuid;
 
 use crate::{Factory, MAX_FILE_BYTES, check_capabilities};
@@ -322,10 +322,6 @@ impl Factory {
         .await?;
         Ok(json!({"installed": app.id, "version": app.version, "capabilities": app.capabilities}))
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,6 @@
 /** Orbit's apps and their actions: what Tara does as tools, any signed-in program can do here. */
 import type { TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 
 /** What a screen opens after an action: an Orbit app and the thing in it. `action` is set when opening or closing is all that was asked. */
 export type ActionShow = { app: string; id: string; action?: "open" | "close" };
@@ -22,11 +22,7 @@ export function createTaraApps({ baseUrl, token, fetch: send = (input, init) => 
 
   async function request<T>(path: string, init: RequestInit & { headers?: Record<string, string> } = {}) {
     const response = await send(`${base}${path}`, { ...init, headers: { authorization: `Bearer ${await token()}`, ...init.headers } });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
   }
 

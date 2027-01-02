@@ -1,7 +1,7 @@
 //! NextEditor's actions: what Tara does as tools and programs do at `/v1/apps/nexteditor`. All of them only read.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use uuid::Uuid;
 
 use crate::Nexteditor;
@@ -102,8 +102,4 @@ impl Nexteditor {
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         }
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }

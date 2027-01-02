@@ -1,3 +1,4 @@
+import { errorText } from "@/lib/api";
 import { authorization, failure } from "@/lib/core";
 
 /**
@@ -92,7 +93,7 @@ export async function sendUpload(file: File, update: (change: Partial<Upload>) =
     if (!done.ok) throw await failure(done);
     update({ state: "ready", progress: 1, attachmentId: made.id });
   } catch (error) {
-    update({ state: "failed", error: error instanceof Error ? error.message : "The upload failed." });
+    update({ state: "failed", error: errorText(error, "The upload failed.") });
   }
 }
 

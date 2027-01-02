@@ -7,7 +7,7 @@ pub mod testing;
 
 use std::time::Duration;
 
-pub use error::{Error, Result, StatusCode, bad};
+pub use error::{Error, Result, StatusCode, bad, parse};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 pub async fn connect(url: &str, max_connections: u32) -> std::result::Result<PgPool, sqlx::Error> {

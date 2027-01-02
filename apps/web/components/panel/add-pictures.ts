@@ -1,3 +1,4 @@
+import { errorText } from "@/lib/api";
 import { MAX_PICTURES, toPicture } from "@/lib/pictures";
 import { usePanelStore } from "@/stores/panel-store";
 
@@ -13,7 +14,7 @@ export async function addPictureFiles(files: File[]) {
       keep(picture);
       if (!attach(picture)) problem = FULL;
     } catch (failure) {
-      problem = failure instanceof Error ? failure.message : "That picture could not be read.";
+      problem = errorText(failure, "That picture could not be read.");
     }
   }
   return problem;

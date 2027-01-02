@@ -11,6 +11,13 @@ export class TaraError extends Error {
   }
 }
 
+/** What the core said when it refused, as an error to throw. `what` names the call when it gave no reason. */
+export async function refusal(response: Response, what = "Request") {
+  const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
+  const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
+  return new TaraError(response.status, message ?? `${what} failed (${response.status})`);
+}
+
 /** A team note changed since the edit was started: `note` is what it holds now. Here, as it extends `TaraError`. */
 export class TeamNoteChanged extends TaraError {
   constructor(message: string, readonly note: TeamNote) {

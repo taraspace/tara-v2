@@ -1,6 +1,6 @@
 /** Every kind of model the core serves, and one call for each kind that is not a chat. Billed from the account's credit. */
 import type { ChatEffort, TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 
 export type ModelKind = "chat" | "embedding" | "rerank" | "image" | "speech" | "transcribe" | "translate" | "document" | "segment" | "search";
 /** Dollars, as text: per million `unit`, or per one `unit`. */
@@ -23,11 +23,7 @@ export function createTaraModels({ baseUrl, token, fetch: send = (input, init) =
     const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     const response = await send(`${base}/v1/${path}`, { method: body === undefined ? "GET" : "POST", headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return response;
   }
   const json = async <T>(path: string, body?: unknown) => (await (await request(path, body)).json()) as T;

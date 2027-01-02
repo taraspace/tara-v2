@@ -2066,7 +2066,7 @@ export function ImageEditor({ bar, start, request, opening, running, tuning, onO
           <div className="flex max-w-full gap-1 overflow-x-auto rounded-lg border bg-background/95 p-1 shadow-md backdrop-blur [scrollbar-width:none]" role="toolbar" aria-label="Tools for the chosen picture">{pictureTools}</div>
         </div> : null}
         {did ? <div key={did.n} role="status" className="pointer-events-none absolute inset-x-2 top-11 flex justify-center">
-          <span className="flex max-w-full items-start gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm shadow-md animate-in fade-in slide-in-from-top-2"><Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" /><span className="min-w-0 break-words"><span className="font-medium">Tara:</span> {did.text}</span></span>
+          <span className="flex max-w-full items-start gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm shadow-md"><Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" /><span className="min-w-0 break-words"><span className="font-medium">Tara:</span> {did.text}</span></span>
         </div> : null}
         {busy === "ai" ? <div className="absolute inset-0 grid place-items-center bg-background/50 text-sm backdrop-blur-[1px]" role="status">Working on it…</div> : null}
       </div>

@@ -8,7 +8,7 @@ use std::{collections::HashMap, time::Duration};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
-use tara_db::{Result, bad};
+use tara_db::{Result, bad, parse};
 
 /// Paragraphs in one page of a section.
 pub const PAGE: i32 = 40;
@@ -199,9 +199,6 @@ impl Tipitaka {
     }
 
     pub async fn run(&self, name: &str, arguments: Value) -> Result<Value> {
-        fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-            serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
-        }
         match name {
             "tipitaka_books" => self.books(parse(arguments)?).await,
             "tipitaka_read" => self.read(parse(arguments)?).await,

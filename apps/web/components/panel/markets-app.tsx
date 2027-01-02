@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { RefreshCw, Search, Star } from "lucide-react";
 
@@ -11,6 +9,7 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
 import { Bars, Plot } from "@/components/panel/markets-charts";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { listen, marketsClient, type Candle, type Chart, type Coin, type CoinPage, type Found, type Indicators, type Tick } from "@/lib/markets/client";
 import { cn } from "@/lib/utils";
 import { usePanelStore } from "@/stores/panel-store";
@@ -31,11 +30,7 @@ const tone = (value: number | null | undefined) => (value == null ? "text-muted-
 /** Markets in Orbit: coins you follow, what is moving, a chart and the numbers Tara reads too. Prices come from CoinGecko through the core. */
 export function MarketsApp({ bar }: { bar: HTMLElement | null }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to follow coins.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="follow coins" />;
   return <Markets bar={bar} />;
 }
 

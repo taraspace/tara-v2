@@ -1,10 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Brain is a core app (`crates/brain`): it reads a person's chats and tool calls and writes nothing. */
-const token = () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length));
-const apps = createTaraApps({ baseUrl: "", token });
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type BrainSession = { id: string; title: string; kind: "session" | "fellow" | "fellow_task"; archived: boolean; updatedAt: string; turns: number; calls: number; summary: string; topic: number };
 export type BrainKind = "read" | "write" | "delete" | "action" | "agent" | "ask";

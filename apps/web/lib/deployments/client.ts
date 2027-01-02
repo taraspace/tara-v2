@@ -1,12 +1,6 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization, failure } from "@/lib/core";
-
 /** Each button press is the person's yes (`yes: true`). Tara Deployment is a core app (`crates/deployments`): the screen runs its actions; secrets go through a session-only route. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { authorization, failure } from "@/lib/core";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type CatalogApp = {
   id: string;

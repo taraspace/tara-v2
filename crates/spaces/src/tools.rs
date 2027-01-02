@@ -2,7 +2,7 @@
 //! guidance. Opening a door and inviting people change who can see things, so the person says yes first.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, StatusCode};
+use tara_db::{Error, StatusCode, parse};
 use uuid::Uuid;
 
 use crate::{
@@ -484,10 +484,6 @@ impl Spaces {
         }
         Ok(json!({"fileId": file.id, "name": file.name, "replaced": !older.is_empty()}))
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> tara_db::Result<T> {
-    serde_json::from_value(arguments).map_err(|error| tara_db::bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

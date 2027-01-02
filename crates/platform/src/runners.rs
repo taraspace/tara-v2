@@ -427,7 +427,7 @@ async fn launch(a: &App, id: Uuid) -> Result<()> {
     .bind(runner_id)
     .fetch_optional(&a.db)
     .await?;
-    record(a, u.id, id, &instance_type, 200, started).await;
+    record(id, 200, started);
     match done {
         Some(true) => {
             finish(a, id).await?;
@@ -527,44 +527,14 @@ async fn finish(a: &App, id: Uuid) -> Result<Option<i64>> {
         .bind(cost)
         .execute(&a.db)
         .await?;
-    observe::finish_generation(
-        &a.db,
-        id,
-        observe::Finish {
-            source: "runner",
-            input_tokens: Some(0),
-            output_tokens: Some(0),
-            cost: Some(cost),
-            latency_ms: Some(seconds * 1000),
-            ..Default::default()
-        },
-    )
-    .await;
+    observe::settled(id, "runner", cost);
     Ok(Some(cost))
 }
 
 /// Request log entry: metadata only. The cost is filled in when the job is settled.
-async fn record(a: &App, user: Uuid, id: Uuid, instance_type: &str, status: u16, started: Instant) {
+fn record(id: Uuid, status: u16, started: Instant) {
     let elapsed = started.elapsed().as_millis() as i64;
-    observe::record_generation(
-        &a.db,
-        &observe::Generation {
-            id,
-            user,
-            model: "runner",
-            provider: Some("aws"),
-            upstream_model: Some(instance_type),
-            status,
-            latency_ms: elapsed,
-            ttfb_ms: Some(elapsed),
-            attempts: 1,
-            streamed: false,
-            error: (status != 200).then_some("runner launch failed"),
-            provider_request_id: None,
-        },
-        "runner",
-    )
-    .await;
+    observe::call(id, "runner", status, elapsed, "runner");
 }
 
 async fn maintain(a: &App) -> Result<()> {

@@ -3,8 +3,6 @@
 /** Servers in Orbit: the person's own Linux machines, all of them at a glance. How each is doing, what is on it and what it
  * costs are said in plain words; the numbers are behind them. The rules, prices and the signing in are in the core
  * (`crates/cloud`); this shows them. */
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Box, Check, CircleHelp, Cpu, Database, ExternalLink, Globe, HardDrive, LayoutGrid, LoaderCircle, MemoryStick, MessageSquare, PackageOpen, Play, Plug, Plus, Power, RefreshCw, RotateCw, Server as ServerIcon, Trash2, X } from "lucide-react";
 import { Button } from "@tara/ui/ui/button";
@@ -17,6 +15,7 @@ import { Plot } from "@/components/panel/markets-charts";
 import { AddCredit, NewServer } from "@/components/panel/servers-new";
 import { ConnectServer, Disconnect, NotYet } from "@/components/panel/servers-own";
 import { Bar, card, CopyText, Dot, quiet, Section, State } from "@/components/panel/servers-parts";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { useAct } from "@/components/panel/use-act";
 import { errorText } from "@/lib/api";
 import { byMonthEnd, data, health, howLong, lasts, money, portRule, serversClient as client, size, stateOf, type Live, type Listed, type Metrics, type Plans, type Points, type Rule, type Server, type Site } from "@/lib/servers/client";
@@ -30,11 +29,7 @@ const LOW = 72;
 
 export function ServersApp({ bar, onText }: { bar: HTMLElement | null; onText: (text: string) => void }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to run a server of your own.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="run a server of your own" />;
   return <Servers bar={bar} onText={onText} />;
 }
 

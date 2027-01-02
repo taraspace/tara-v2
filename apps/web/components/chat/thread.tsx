@@ -15,7 +15,7 @@ import { FellowUpdateCard } from "@/components/chat/fellow-update";
 import { SavedFile } from "@/components/chat/saved-file";
 import { ScheduledRunCard } from "@/components/chat/scheduled-run";
 import { preloadApp } from "@/components/panel/orbit-app-view";
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 import { ORBIT_APPS } from "@/lib/orbit/apps";
 import { ownPage } from "@/lib/orbit/preview-link";
 import { filesOf, linksOf, type OpenLink } from "@/lib/orbit/opens";
@@ -43,7 +43,7 @@ function LiveTail({ id, look, working, movable }: { id: string; look: ThreadStyl
 
 const sandboxes = createTaraSandboxes({
   baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
+  token,
 });
 
 /** A page on the person's own machine opens beside the chat (over it on a phone). In a team Orbit is not theirs alone. */
@@ -190,5 +190,5 @@ export const Thread = memo(function Thread({ chat, look, working, notice, onOpen
 });
 
 export function Notice({ text }: { text: string }) {
-  return <p role="status" className="animate-in rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground duration-200 fade-in slide-in-from-bottom-1">{text}</p>;
+  return <p role="status" className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">{text}</p>;
 }

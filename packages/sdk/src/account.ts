@@ -1,5 +1,5 @@
 /** A signed-in person's own credit and use, on the core. Amounts are whole units: 1,000 is $1. */
-import { TaraError } from "./index";
+import { refusal } from "./index";
 import type { ModelKind } from "./models";
 
 export type Balance = { paid: number; free: number; free_limit: number; free_resets_in: number | null };
@@ -56,11 +56,7 @@ export function createTaraAccount({ baseUrl, token, fetch: send = (input, init) 
     const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     const response = await send(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
   }
   return {

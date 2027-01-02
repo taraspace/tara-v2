@@ -317,7 +317,7 @@ function One({ id, bar, onBack }: Bar & { id: string; onBack: () => void }) {
       <p className="h-4 text-center text-xs text-muted-foreground" aria-live="polite">{recording ? (speaking ? "Hearing you…" : "Listening…") : ""}</p>
     </div>
     {large !== null ? <button type="button" autoFocus onClick={() => setLarge(null)} onKeyDown={(event) => { if (event.key === "Escape") setLarge(null); }} aria-label={`${large}. Tap to close`}
-      className="absolute inset-0 z-20 flex animate-in flex-col items-center justify-center gap-6 bg-background p-6 text-center duration-200 fade-in zoom-in-95 motion-reduce:animate-none">
+      className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 bg-background p-6 text-center">
       <span className="max-h-full overflow-hidden text-3xl leading-relaxed font-semibold break-words @md:text-4xl">{large}</span>
       <span className="text-xs font-normal text-muted-foreground">Tap to close</span>
     </button> : null}
@@ -337,7 +337,7 @@ function PieceView({ piece, right, playing, onPlay, onLarge, onExplain, onCorrec
   const turns = piece.turns.length > 1 ? piece.turns : [{ speaker: "", transcript: piece.transcript, translation: piece.translation }];
   const action = "size-9 rounded-pill text-muted-foreground @md:size-8";
   // The two languages sit on their own sides, as in a conversation. The translation is what gets shown, so it is big.
-  return <div className={`flex animate-in flex-col gap-1 duration-300 fade-in slide-in-from-bottom-2 motion-reduce:animate-none ${right ? "items-end" : "items-start"}`}>
+  return <div className={`flex flex-col gap-1 ${right ? "items-end" : "items-start"}`}>
     <span className="px-2 text-[11px] text-muted-foreground">{LANGUAGE[piece.language]}{piece.source === "text" ? " · typed" : ""}</span>
     <div className={`max-w-[88%] rounded-3xl px-4 py-3 ${right ? "rounded-tr-md bg-accent/15" : "rounded-tl-md bg-muted"} ${editing ? "w-full" : ""}`}>
       {editing ? <form className="flex flex-col gap-2" onSubmit={(event) => {

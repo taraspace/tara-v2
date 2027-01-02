@@ -1,12 +1,8 @@
-import { createTaraApps, TaraError } from "@tara/sdk";
+/** The interpreter is a core app (`crates/interpreter`): the screen runs its actions and sends sound to its own route. */
+import { refusal } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
-
-/** The interpreter is a core app (`crates/interpreter`): the screen runs its actions and sends sound to its own route. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 /** English with an Indian language, heard and translated by Sarvam. */
 const INDIAN = [["hi", "Hindi"], ["bn", "Bengali"], ["ta", "Tamil"], ["te", "Telugu"], ["mr", "Marathi"], ["gu", "Gujarati"], ["kn", "Kannada"], ["ml", "Malayalam"], ["pa", "Punjabi"], ["od", "Odia"]] as const;
@@ -18,9 +14,6 @@ export type Turn = { speaker: string; transcript: string; translation: string; s
 export type Piece = { id: string; source: "audio" | "text"; language: "th" | "en" | "my" | Indian | "none"; transcript: string; translation: string; turns: Turn[]; createdAt: string };
 export type ProjectSummary = { id: string; title: string; pair: Pair; archived: boolean; pieces: number; updatedAt: string };
 export type Project = Omit<ProjectSummary, "pieces"> & { pieces: Piece[] };
-
-/** Sound larger than this is refused by the core. */
-export const MAX_SOUND = 3 * 1024 * 1024;
 
 const run = async <T,>(action: string, args: Record<string, unknown>, options: { yes?: boolean; key?: string } = {}) =>
   (await apps.run("interpreter", action, args, options)).result as T;
@@ -48,11 +41,7 @@ export const interpreterClient = {
       headers: { authorization: header, "content-type": "audio/wav" },
       body: wav,
     });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Upload failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response, "Upload");
   },
 };
 

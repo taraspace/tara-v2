@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, CalendarClock, CalendarPlus, CalendarX, ChevronLeft, ChevronRight, ListTodo, Pencil, RefreshCw, Sparkles } from "lucide-react";
 
 import { BookingSettings } from "@/components/booking/booking-settings";
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
@@ -26,15 +25,11 @@ type Page = { kind: "month" } | { kind: "event"; event?: Item } | { kind: "task"
 /** Calendar in Orbit: the month, what is on a day, invitations and your own tasks. */
 export function CalendarApp({ bar }: { bar: HTMLElement | null }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
   const [day, setDay] = useState(() => dayKey(new Date()));
   const [page, setPage] = useState<Page>({ kind: "month" });
   const back = () => setPage({ kind: "month" });
 
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to see your calendar.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="see your calendar" />;
   if (page.kind === "event") return <EventForm event={page.event} day={day} onDone={back} />;
   if (page.kind === "task") return <TaskForm task={page.task} day={day} onDone={back} />;
   if (page.kind === "archive") return <Archived onBack={back} />;

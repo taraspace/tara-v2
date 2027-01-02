@@ -36,12 +36,3 @@ export function WorkspacePage({ title, balance, actions, fill, children }: { tit
     {fill ? <div className="min-h-0 flex-1">{children}</div> : <ScrollArea className="flex-1">{children}</ScrollArea>}
   </div>;
 }
-
-/** In-shell loading state: the header stays, only the body is a placeholder. */
-export function WorkspacePageSkeleton({ title, narrow = false }: { title: string; narrow?: boolean }) {
-  return <WorkspacePage title={title}>
-    <div className={`mx-auto mt-4 w-full space-y-4 px-4 sm:px-6 ${narrow ? "max-w-5xl" : "max-w-4xl"}`} aria-busy="true">
-      <div className="h-72 animate-pulse rounded-2xl border border-border bg-card" />
-    </div>
-  </WorkspacePage>;
-}

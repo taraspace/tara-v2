@@ -10,7 +10,8 @@ import { Textarea } from "@tara/ui/ui/textarea";
 import { errorText } from "@/lib/api";
 import { clock } from "@/lib/media/edit";
 import { letGo } from "@/lib/media/keep-playing";
-import { apps, cents, MOST_WORDS, opening, priceOf, sayFor, tongue, type Script, type Voice } from "@/lib/media/narrate";
+import { cents, MOST_WORDS, opening, priceOf, sayFor, tongue, type Script, type Voice } from "@/lib/media/narrate";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 import { languagesFor, providerName, speech, voiceModels, type VoiceModel } from "@/lib/voice/client";
 import { cannot, runs } from "@/lib/voice/speak";
 

@@ -1,16 +1,8 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
 import type { Layer, Project, Sound } from "@/lib/media/project";
 import { frameOf, newId } from "@/lib/media/project";
 import type { VoiceModel } from "@/lib/voice/client";
 
 /** Tara's voice in a video: the words, what they cost, and the sound and captions they become. */
-
-export const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
 
 /** The core's limit (`narrate.rs`). */
 export const MOST_WORDS = 1500;

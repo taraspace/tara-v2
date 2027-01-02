@@ -167,7 +167,7 @@ export function ChatView() {
     return <section className="flex min-w-0 flex-1 flex-col px-8">
       <header className="flex h-12 shrink-0 items-center gap-3"><span className="flex-1" /><LocalBar /></header>
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
+        <div className="w-full max-w-2xl">
           <h1 className="mb-6 text-center text-3xl leading-snug font-normal">Where should we start?</h1>
           <div className="mb-3 empty:hidden">{noticeBox}</div>
           <Composer id={id} working={false} centered look={look} />

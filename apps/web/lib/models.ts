@@ -1,8 +1,7 @@
 import { createTaraAccount, createTaraModels, type ModelCard, type ModelKind, type Usage } from "@tara/sdk";
 
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 
-const token = () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length));
 
 /** The website calls its own address; `next.config.ts` passes it on to the core. */
 export const modelsClient = createTaraModels({

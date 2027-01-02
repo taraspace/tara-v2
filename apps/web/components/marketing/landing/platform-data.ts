@@ -2,8 +2,6 @@
  * Every fact on the landing page lives here so it can be checked in one place.
  * Each line must be true of the code today. Do not add numbers that cannot be checked.
  */
-export const platformUrl = "https://platform.taraspace.space";
-
 export type PartnerLogo = "nvidia" | "aws" | "nirvana" | "e2b" | "polar" | "builderstack";
 
 export type Partner = { key: string; name: string; href: string; logo: PartnerLogo };

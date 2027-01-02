@@ -15,6 +15,11 @@ pub fn bad(message: &str) -> Error {
     Error(StatusCode::BAD_REQUEST, message.into())
 }
 
+/// An action's arguments as its own type, or a 400 that says what does not fit.
+pub fn parse<T: serde::de::DeserializeOwned>(arguments: serde_json::Value) -> Result<T> {
+    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         // The shape OpenAI clients read.

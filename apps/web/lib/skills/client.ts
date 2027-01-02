@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Skills is a core app (`crates/skills`): the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Installed = { id: string; source: string; name: string; description: string; updatedAt: string };
 export type Found = { source: string; name: string; installs: number };

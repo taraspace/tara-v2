@@ -1,6 +1,6 @@
 /** Spaces: places that hold files and pages behind a door their owner sets. */
 import type { TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 
 /** Who may enter: the owner only, anyone with the share link, invited emails, or anyone. */
 export type SpaceDoor = "private" | "link" | "members" | "public";
@@ -71,11 +71,7 @@ export function createTaraSpaces({ baseUrl, token, fetch: send = (input, init) =
     if (bearer) headers.authorization = `Bearer ${bearer}`;
     if (type) headers["content-type"] = type;
     const response = await send(`${base}${path}`, { method, headers, body });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return response;
   }
 

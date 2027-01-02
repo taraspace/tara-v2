@@ -15,6 +15,7 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMark } from "@tara/ui/brand/sidebar-mark";
 import { useSidebar } from "@tara/ui/ui/sidebar";
+import { errorText } from "@/lib/api";
 import { EVERY, SESSION_MODES, fellowsClient, knownFellows, sessionModeLabel, type Fellow, type Fellows, type FellowsClient, type FellowTask, type TaskSessionMode } from "@/lib/fellows/client";
 import { usePings } from "@/lib/live";
 import { MayAct } from "@/components/workspace/fellow-may-act";
@@ -31,7 +32,6 @@ const TABS: readonly [Tab, string][] = [
   ["settings", "Settings"],
 ];
 
-const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 const when = (value: string | null | undefined) => value ? new Date(value).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "—";
 
 function scheduleText(value: unknown) {
@@ -99,12 +99,12 @@ function FellowFinder({ id }: { id: string }) {
       if (await look(place) || await look(null)) return;
       if (!loaded) {
         // It is read again once the list is there; without it, only a failure can be told.
-        if (failure && !stale) setProblem(message(failure, "Could not load this fellow."));
+        if (failure && !stale) setProblem(errorText(failure, "Could not load this fellow."));
         return;
       }
       for (const team of useTeamStore.getState().teams) if (await look(team)) return;
       if (stale) return;
-      if (failure) setProblem(message(failure, "Could not load this fellow."));
+      if (failure) setProblem(errorText(failure, "Could not load this fellow."));
       else setHome({ team: place });
     })();
     return () => { stale = true; };
@@ -178,7 +178,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
     const read = () => api.look().then(
       (list) => { if (!stale) { setFound(pickFrom(list, id)); setLoadProblem(""); } },
       // A failed request is not proof the Fellow is gone: keep what is on screen and let the person retry.
-      (failure) => { if (!stale) setLoadProblem(message(failure, "Could not load this fellow.")); },
+      (failure) => { if (!stale) setLoadProblem(errorText(failure, "Could not load this fellow.")); },
     );
     void read();
     const timer = setInterval(() => { void read(); }, 5000);
@@ -200,7 +200,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
       else await api.resume(fellow.id);
       await reload();
     } catch (failure) {
-      setError(message(failure, "Could not change the fellow"));
+      setError(errorText(failure, "Could not change the fellow"));
     } finally {
       setBusy(false);
     }
@@ -215,7 +215,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
       setDeleting(false);
       router.push("/chat");
     } catch (failure) {
-      setError(message(failure, "Could not delete the fellow"));
+      setError(errorText(failure, "Could not delete the fellow"));
     } finally {
       setBusy(false);
     }
@@ -232,7 +232,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
       setTaskMode("fresh");
       await reload();
     } catch (failure) {
-      setError(message(failure, "Could not add the task"));
+      setError(errorText(failure, "Could not add the task"));
     } finally {
       setBusy(false);
     }
@@ -245,7 +245,7 @@ function FellowWorkspaceInner({ id, team }: { id: string; team: TeamRef | null }
       await api.stopTask(taskId);
       await reload();
     } catch (failure) {
-      setError(message(failure, "Could not stop the task"));
+      setError(errorText(failure, "Could not stop the task"));
     } finally {
       setBusy(false);
     }
@@ -415,7 +415,7 @@ function SettingsPanel({ api, fellow, busy, setBusy, setError, onSaved }: {
       await api.update(fellow.id, { name, brief, icon, maxPerDay: perDay });
       await onSaved();
     } catch (failure) {
-      setError(message(failure, "Could not save the fellow"));
+      setError(errorText(failure, "Could not save the fellow"));
     } finally {
       setBusy(false);
     }

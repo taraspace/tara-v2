@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, MessageSquare, RefreshCw, Trash2 } from "lucide-react";
 
 import { MessageResponse } from "@tara/ui/chat/message";
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
@@ -21,11 +20,7 @@ type Props = { bar: HTMLElement | null; onText: (text: string) => void };
 /** Skills in Orbit: what is installed, and a way to find more on skills.sh. A skill is guidance Tara reads, never a permission. */
 export function SkillsApp(props: Props) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to add skills for Tara.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="add skills for Tara" />;
   return <Skills {...props} />;
 }
 

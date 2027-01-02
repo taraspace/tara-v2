@@ -183,6 +183,9 @@
   animation: tara-side-shine 2.2s linear infinite;
 }
 
+/* Nobody sees it behind an open window, and every frame of it would be drawn and blurred again. */
+[data-base-ui-inert] .tara-side-shine { animation-play-state: paused; }
+
 /* Less motion: nothing slides, but a soft fade and a slower light are no movement, so they stay. */
 @keyframes tara-side-fade {
   from { opacity: 0; }

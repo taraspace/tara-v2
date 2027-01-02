@@ -1,13 +1,6 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-import { safeHttpUrl } from "@/lib/safe-url";
-
 /** Projects is a core app (`crates/projects`): the screen runs its actions, and Tara makes the listing with the person. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
+import { safeHttpUrl } from "@/lib/safe-url";
 
 export type Project = {
   id: string;

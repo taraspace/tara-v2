@@ -487,7 +487,7 @@ async fn create(a: App, u: User, body: CreateBody, source: &'static str) -> Resu
                 .bind(id)
                 .execute(&a.db)
                 .await?;
-            record(&a, &u, id, if status == 0 { 502 } else { status }, started, source).await;
+            record(id, if status == 0 { 502 } else { status }, started, source);
             return Err(Error(
                 StatusCode::BAD_GATEWAY,
                 "The database provider did not create the database. You were not charged.".into(),
@@ -515,7 +515,7 @@ async fn create(a: App, u: User, body: CreateBody, source: &'static str) -> Resu
             .bind(id)
             .execute(&a.db)
             .await?;
-        record(&a, &u, id, 502, started, source).await;
+        record(id, 502, started, source);
         return Err(Error(
             StatusCode::BAD_GATEWAY,
             "The database provider gave an unexpected answer. You were not charged.".into(),
@@ -529,34 +529,16 @@ async fn create(a: App, u: User, body: CreateBody, source: &'static str) -> Resu
         let _ = neon.call(&a.client, reqwest::Method::DELETE, &format!("/projects/{project}"), None).await;
         return Err(Error(StatusCode::BAD_GATEWAY, "The database was not created. Try again.".into()));
     };
-    record(&a, &u, id, 200, started, source).await;
+    record(id, 200, started, source);
     let mut out = row_json(&row);
     out["connection"] = connection_strings(&role, &password, &host, pooler.as_deref(), &database);
     Ok(Json(out))
 }
 
 /// Request log entry: metadata only, no cost (usage is billed hourly).
-async fn record(a: &App, u: &User, id: Uuid, status: u16, started: Instant, source: &str) {
+fn record(id: Uuid, status: u16, started: Instant, source: &str) {
     let elapsed = started.elapsed().as_millis() as i64;
-    observe::record_generation(
-        &a.db,
-        &observe::Generation {
-            id,
-            user: u.id,
-            model: "database",
-            provider: Some("neon"),
-            upstream_model: Some("postgres"),
-            status,
-            latency_ms: elapsed,
-            ttfb_ms: Some(elapsed),
-            attempts: 1,
-            streamed: false,
-            error: (status != 200).then_some("database provider failed"),
-            provider_request_id: None,
-        },
-        source,
-    )
-    .await;
+    observe::call(id, "database", status, elapsed, source);
 }
 
 async fn list(a: &App, u: &User) -> Result<Json<Value>> {
@@ -660,31 +642,27 @@ fn parse_id(id: &str) -> Result<Uuid> {
     Uuid::parse_str(id).map_err(|_| not_found())
 }
 
-/// Handlers for both surfaces: `/v1/databases` (API key, source `api`) and `/api/databases` (session,
-/// source `playground`).
-macro_rules! surface {
-    ($api:expr, $source:expr, $create:ident, $list:ident, $get:ident, $remove:ident, $reset:ident) => {
-        pub async fn $create(State(a): State<App>, h: HeaderMap, Json(b): Json<CreateBody>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            create(a, u, b, $source).await
-        }
-        pub async fn $list(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            list(&a, &u).await
-        }
-        pub async fn $get(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            get_one(&a, &u, parse_id(&id)?).await
-        }
-        pub async fn $remove(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            remove(&a, &u, parse_id(&id)?).await
-        }
-        pub async fn $reset(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            reset_password(&a, &u, parse_id(&id)?).await
-        }
-    };
+pub async fn dash_create(State(a): State<App>, h: HeaderMap, Json(b): Json<CreateBody>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    create(a, u, b, "playground").await
 }
-surface!(true, "api", api_create, api_list, api_get, api_remove, api_reset);
-surface!(false, "playground", dash_create, dash_list, dash_get, dash_remove, dash_reset);
+
+pub async fn dash_list(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    list(&a, &u).await
+}
+
+pub async fn dash_get(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    get_one(&a, &u, parse_id(&id)?).await
+}
+
+pub async fn dash_remove(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    remove(&a, &u, parse_id(&id)?).await
+}
+
+pub async fn dash_reset(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    reset_password(&a, &u, parse_id(&id)?).await
+}

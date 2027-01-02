@@ -585,38 +585,37 @@ fn parse_id(id: &str) -> Result<Uuid> {
     Uuid::parse_str(id).map_err(|_| not_found())
 }
 
-/// Handlers for both surfaces: `/v1/buckets` (API key) and `/api/buckets` (session).
-macro_rules! surface {
-    ($api:expr, $create:ident, $list:ident, $get:ident, $remove:ident, $key:ident, $renew:ident, $auto:ident) => {
-        pub async fn $create(State(a): State<App>, h: HeaderMap, Json(b): Json<CreateBody>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            create(a, u, b).await
-        }
-        pub async fn $list(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            list(&a, &u).await
-        }
-        pub async fn $get(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            Ok(Json(row_json(&owned(&a, &u, parse_id(&id)?).await?)))
-        }
-        pub async fn $remove(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            remove(&a, &u, parse_id(&id)?).await
-        }
-        pub async fn $key(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            new_key(&a, &u, parse_id(&id)?).await
-        }
-        pub async fn $renew(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            renew(&a, &u, parse_id(&id)?).await
-        }
-        pub async fn $auto(State(a): State<App>, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AutoRenew>) -> Result<Json<Value>> {
-            let u = auth(&a, &h, $api).await?;
-            auto_renew(&a, &u, parse_id(&id)?, b.enabled).await
-        }
-    };
+pub async fn dash_create(State(a): State<App>, h: HeaderMap, Json(b): Json<CreateBody>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    create(a, u, b).await
 }
-surface!(true, api_create, api_list, api_get, api_remove, api_key, api_renew, api_auto_renew);
-surface!(false, dash_create, dash_list, dash_get, dash_remove, dash_key, dash_renew, dash_auto_renew);
+
+pub async fn dash_list(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    list(&a, &u).await
+}
+
+pub async fn dash_get(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    Ok(Json(row_json(&owned(&a, &u, parse_id(&id)?).await?)))
+}
+
+pub async fn dash_remove(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    remove(&a, &u, parse_id(&id)?).await
+}
+
+pub async fn dash_key(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    new_key(&a, &u, parse_id(&id)?).await
+}
+
+pub async fn dash_renew(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    renew(&a, &u, parse_id(&id)?).await
+}
+
+pub async fn dash_auto_renew(State(a): State<App>, h: HeaderMap, Path(id): Path<String>, Json(b): Json<AutoRenew>) -> Result<Json<Value>> {
+    let u = auth(&a, &h, false).await?;
+    auto_renew(&a, &u, parse_id(&id)?, b.enabled).await
+}

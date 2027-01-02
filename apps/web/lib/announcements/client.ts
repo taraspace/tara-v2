@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Announcements are posted from HQ and kept by the core (`crates/platform`); every signed-in member reads them. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Announcement = { id: string; kind: "news" | "release" | "maintenance"; title: string; body: string; created: string; expires: string | null };
 

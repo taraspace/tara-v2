@@ -3,8 +3,9 @@
 import { createTaraApps, createTaraBuddy, createTaraChat, type BuddyNeed, type BuddyNow, type BuddyRun, type TaraBuddy } from "@tara/sdk";
 import { create } from "zustand";
 
+import { errorText } from "@/lib/api";
 import { draftKey, sameNeed } from "@/lib/buddy";
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 
 /** Nothing sent can be taken back, so what Undo does is stop it from being sent. */
 export const UNDO_MS = 5_000;
@@ -96,7 +97,7 @@ export function createBuddyStore({ api, run, undoMs = UNDO_MS }: Options) {
         await run(sending.run, words, crypto.randomUUID());
       } catch (problem) {
         // The words are still in its draft.
-        set({ note: `Not sent: ${problem instanceof Error ? problem.message : "try again."}`, answering: get().answering ?? need });
+        set({ note: `Not sent: ${errorText(problem, "try again.")}`, answering: get().answering ?? need });
         await get().refresh();
         return;
       }
@@ -128,7 +129,6 @@ export function createBuddyStore({ api, run, undoMs = UNDO_MS }: Options) {
   }));
 }
 
-const token = () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length));
 /** `keepalive`: an answer still goes when the page is closed right after it. */
 const lasting = (input: string, init?: RequestInit) => fetch(input, { ...init, keepalive: true });
 export const buddyClient = createTaraBuddy({ baseUrl: "", token });

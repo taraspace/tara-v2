@@ -4,7 +4,7 @@
  */
 import type { ActionShow } from "./apps";
 import type { TeamRef } from "./teams";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 import { threadStyle, type ThreadStyle } from "./thread-style";
 
 export type TurnStatus = "queued" | "running" | "waiting" | "done" | "failed" | "stopped";
@@ -219,11 +219,7 @@ export function createTaraChat({ baseUrl, token, fetch: send = (input, init) => 
     const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     const response = await send(`${base}${path}`, { method, headers, signal, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return response;
   }
 

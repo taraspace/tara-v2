@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { SectionHeading } from "@/components/settings/section-heading";
+import { errorText } from "@/lib/api";
 import { Button } from "@tara/ui/ui/button";
 
 type Connection = { client_id: string; name: string; created_at: string };
@@ -34,7 +35,7 @@ export function McpSection() {
   const [removing, setRemoving] = useState<string>();
   const [error, setError] = useState<string>();
 
-  const failed = (problem: unknown) => setError(problem instanceof Error ? problem.message : "Something went wrong.");
+  const failed = (problem: unknown) => setError(errorText(problem));
   useEffect(() => {
     connections().then(setApps, failed);
   }, []);

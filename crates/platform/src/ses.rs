@@ -1,10 +1,11 @@
 //! Minimal AWS clients for email: SES v2 (REST JSON), SQS (JSON protocol) and S3 object reads, signed with
 //! the hand-rolled SigV4 in `lightsail.rs`. Credentials: `EMAIL_AWS_ACCESS_KEY_ID` /
 //! `EMAIL_AWS_SECRET_ACCESS_KEY` (IAM user `tara-email`, policy `TaraEmail`).
-use crate::lightsail::{AwsError, amz_date, authorization};
+use crate::lightsail::AwsError;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tara_cloud::{amz_date, authorization};
 
 pub struct Aws {
     pub region: String,
@@ -68,6 +69,7 @@ impl Aws {
     }
 
     /// One signed request. `path` must already be encoded. Returns status, the error-type header and the body.
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         client: &reqwest::Client,
@@ -200,7 +202,8 @@ impl Aws {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0))
     }
-    /// Reads a whole S3 object (inbound mail, at most about 40 MB).
+    /// Reads a whole S3 object (inbound mail, at most about 40 MB). Waits for `inbound_raw` to get its route.
+    #[allow(dead_code)]
     pub async fn s3_get(&self, client: &reqwest::Client, bucket: &str, key: &str) -> Result<bytes::Bytes, AwsError> {
         let host = format!("{bucket}.s3.{}.amazonaws.com", self.region);
         let (status, _, body) = self

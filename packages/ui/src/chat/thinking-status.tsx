@@ -28,7 +28,7 @@ export function ThinkingStatus({ label, active, progress }: { label?: string; ac
   }, [active, progress]);
   const shown = label ?? (quiet ? "Working…" : undefined);
   if (!active || !show || !shown) return null;
-  return <p role="status" className="flex animate-in items-center gap-2 text-sm text-muted-foreground duration-200 fade-in">
+  return <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
     <span aria-hidden="true" className="flex items-center gap-1">
       <span className="tara-ai-dot size-1.5 rounded-full bg-current" />
       <span className="tara-ai-dot size-1.5 rounded-full bg-current" style={{ animationDelay: "150ms" }} />

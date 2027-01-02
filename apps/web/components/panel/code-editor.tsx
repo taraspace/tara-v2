@@ -9,12 +9,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Editor from "@monaco-editor/react";
 import { useTheme } from "next-themes";
 import { ArrowLeft, Braces, ChevronDown, ChevronRight, ChevronsDownUp, FileCode2, FileText, Folder, FolderOpen, Image as ImageIcon, FilePlus2, RefreshCw, Settings2 } from "lucide-react";
-import { createTaraApps, createTaraSandboxes } from "@tara/sdk";
+import { createTaraSandboxes } from "@tara/sdk";
 
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 import { PreviewControls, PreviewFrame, usePreview } from "@/components/panel/code-preview";
 import { CodeTerminal } from "@/components/panel/code-terminal";
 
@@ -23,13 +24,9 @@ const FOLDER = "/home/user/project";
 
 const sandboxes = createTaraSandboxes({
   baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
+  token,
 });
 
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
 const code = (action: string, args: Record<string, unknown>, yes?: boolean) => apps.run("code", action, args, { key: crypto.randomUUID(), ...(yes ? { yes } : {}) }).then((answer) => answer.result as Record<string, unknown>);
 
 const LANGUAGES: Record<string, string> = {
