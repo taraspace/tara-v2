@@ -1,6 +1,6 @@
 /** Linux machines on the core that run code in any language, paid by the second from credit. */
 import type { TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal, TaraError } from "./index";
 
 export type Sandbox = {
   id: string;
@@ -37,11 +37,7 @@ export function createTaraSandboxes({ baseUrl, token, fetch: send = (input, init
     const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
     if (type) headers["content-type"] = type;
     const response = await send(`${base}/v1/sandboxes${path}`, { method, headers, body });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return response;
   }
 

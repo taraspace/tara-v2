@@ -15,14 +15,14 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::Row as _;
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use tara_teams::{Act, Place, Teams};
 use uuid::Uuid;
 
 use crate::{
     Fellows, Keeper, MAX_TASKS, NewTask, SessionMode, missing,
     schedule::{Rule, Schedule},
-    tools::{Add, Create, Pick, StopTask, Update, parse},
+    tools::{Add, Create, Pick, StopTask, Update},
 };
 
 /// A team's own actions beside the shared list in `tools.rs`.

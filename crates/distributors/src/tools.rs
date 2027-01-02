@@ -2,7 +2,7 @@
 //! stock and pass it on. Everything that moves stock or shares details with staff needs the person's yes.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, parse};
 use uuid::Uuid;
 
 use crate::Distributors;
@@ -184,10 +184,6 @@ impl Distributors {
             _ => Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         }
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

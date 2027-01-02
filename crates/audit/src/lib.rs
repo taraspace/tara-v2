@@ -74,10 +74,6 @@ impl Audit {
         self
     }
 
-    pub fn deep_on(&self) -> bool {
-        self.deep.as_ref().is_some_and(Deep::available)
-    }
-
     fn hash(&self, ip: &str) -> String {
         let mut sum = Sha256::new();
         sum.update(self.salt.as_bytes());

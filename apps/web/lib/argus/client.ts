@@ -1,13 +1,8 @@
-import { createTaraApps } from "@tara/sdk";
+/** ARGUS is a core app (`crates/argus`): the screen runs its actions, and sends pictures to its own route. */
+import { refusal, TaraError } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
-import { TaraError } from "@tara/sdk";
-
-/** ARGUS is a core app (`crates/argus`): the screen runs its actions, and sends pictures to its own route. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type ProjectSummary = { id: string; name: string; description: string; alertAt: number; archived: boolean; updatedAt: string; pictures: number; pendingAlerts: number };
 export type Observation = { id: string; label: string; kind: "object" | "defect"; confidence: number; description: string };
@@ -49,11 +44,7 @@ export const argusClient = {
       headers: { authorization: header, "content-type": file.type || "application/octet-stream" },
       body: file,
     });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Upload failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response, "Upload");
   },
   /** A picture as a local address for an <img>; the caller revokes it. */
   picture: async (uploadId: string) => {

@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { ExternalLink, KeyRound, MessageSquare, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -25,11 +24,7 @@ import { useWorkspaceStore } from "@/stores/workspace-store";
  * web address, a certificate and its secrets in the vault. The rules are in the core (`crates/deployments`). */
 export function DeploymentsApp({ bar, onText }: { bar: HTMLElement | null; onText: (text: string) => void }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to deploy apps to your own server.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="deploy apps to your own server" />;
   return <Deployer bar={bar} onText={onText} />;
 }
 

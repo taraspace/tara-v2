@@ -4,6 +4,7 @@ import { Mic, OctagonX, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { errorText } from "@/lib/api";
 import { groupLevel, NOISE_GROUPS, sigmoid, smoothInto, topLabels, type ScoredLabel } from "@/lib/noise";
 
 /** TarSonic 1.0: 521 AudioSet classes from a 1.5 s log-mel window. The default and only model. */
@@ -313,7 +314,7 @@ export function NoiseApp({ bar, onText }: Props) {
       release();
       console.error("Noise classifier: could not start listening", error);
       setPhase("error");
-      setNote(`Could not start listening: ${error instanceof Error ? error.message : "unknown error"}`);
+      setNote(`Could not start listening: ${errorText(error, "unknown error")}`);
     }
   }
 

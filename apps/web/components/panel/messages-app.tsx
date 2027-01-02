@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, Ban, Bell, BellOff, Flag, PenLine, RefreshCw, UserRound, X } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
 import { Input } from "@tara/ui/ui/input";
@@ -25,14 +24,10 @@ export function MessagesApp({ bar }: { bar: HTMLElement | null }) {
   const open = usePanelStore((state) => state.thread);
   const setThread = usePanelStore((state) => state.setThread);
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
   const [page, setPage] = useState<Page>("list");
   const pings = usePings();
 
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to read and send messages.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="read and send messages" />;
   if (open) return <ThreadView key={open} id={open} pings={pings} bar={bar} onBack={() => setThread(null)} />;
   if (page === "new") return <Compose onBack={() => setPage("list")} onSent={(id) => { setPage("list"); setThread(id); }} />;
   if (page === "profile") return <ProfileView onBack={() => setPage("list")} />;

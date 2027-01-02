@@ -8,6 +8,7 @@ import type { SentFile } from "@tara/ui/chat/thread-message";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { PageLoading } from "@/components/panel/space-loading";
+import { errorText } from "@/lib/api";
 import { readAttachment } from "@/lib/chat/attachments";
 import { MAX_COLUMNS, readCsv, readXlsx, type Sheet } from "@/lib/chat/table";
 import { fileSize, sniff } from "@/lib/spaces/client";
@@ -80,7 +81,7 @@ function Content({ file }: { file: SentFile }) {
     open(file).then((next) => {
       if ("url" in next) url = next.url;
       if (!stale) setShown(next); else if (url) URL.revokeObjectURL(url);
-    }, (error: unknown) => { if (!stale) setProblem(error instanceof Error ? error.message : "This file could not be read."); });
+    }, (error: unknown) => { if (!stale) setProblem(errorText(error, "This file could not be read.")); });
     return () => { stale = true; if (url) URL.revokeObjectURL(url); };
   }, [file, tries]);
 
@@ -127,10 +128,10 @@ export function FileView() {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : "The file could not be downloaded.");
+      setFailed(errorText(error, "The file could not be downloaded."));
     }
   };
-  return <section aria-label={file.name} className="flex min-h-0 flex-1 flex-col motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in">
+  return <section aria-label={file.name} className="flex min-h-0 flex-1 flex-col">
     <header className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border px-1.5 py-1">
       <h3 className="min-w-0 flex-1 truncate px-2 text-sm font-medium" title={file.name}>{file.name}</h3>
       {file.size ? <span className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums">{fileSize(file.size)}</span> : null}

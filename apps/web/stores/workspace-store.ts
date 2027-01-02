@@ -1,6 +1,7 @@
 import { isOpen, TaraError, withStep, type ActionShow, type ChatDevice, type ChatEffort, type ChatReply, type ChatSummary, type ChatTurn, type ChatView, type LiveReply, type TaraChat, type TeamRef, type User } from "@tara/sdk";
 import { create } from "zustand";
 
+import { errorText } from "@/lib/api";
 import { chatClient } from "@/lib/chat/client";
 import { keepSame } from "@/lib/keep-same";
 import { mergeFirstPage, mergeNextPage, PAGE } from "@/lib/workspace/session-pages";
@@ -134,7 +135,7 @@ export function isStopping(view: ChatView | undefined, turns: string[] | undefin
   return open.length > 0 && open.every((turn) => turns?.includes(turn.id));
 }
 
-const message = (problem: unknown) => (problem instanceof Error ? problem.message : "Tara could not do that. Try again.");
+const message = (problem: unknown) => errorText(problem, "Tara could not do that. Try again.");
 
 export function createWorkspaceStore({ api, models, storage, retryMs = 700, jobMs = 4000, upload = uploadPicture, onToolDone, onShow, device, place, allowed, onViewer }: Options) {
   // A stream read again repeats its events; the person is not pulled back to what they already left.

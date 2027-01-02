@@ -3,7 +3,7 @@
 use pentool::{Format, GUIDE, Options};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use uuid::Uuid;
 
 use crate::{
@@ -238,10 +238,6 @@ impl Design {
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 /// `full` and `has` are for screens (the editor opens the whole file); they are not in the schema Tara sees.

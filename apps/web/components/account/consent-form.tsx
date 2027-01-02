@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { errorText } from "@/lib/api";
 import { Button } from "@tara/ui/ui/button";
 
 const subscribe = () => () => {};
@@ -52,7 +53,7 @@ export function ConsentForm() {
       if (!response.ok || !to) throw new Error(body.error_description ?? "That did not work. Start again from the app.");
       window.location.assign(to);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Something went wrong.");
+      setError(errorText(problem));
       setBusy(false);
     }
   }

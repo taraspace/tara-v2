@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 
 pub use bus::{Files, Network};
 pub use names::sound;
@@ -125,9 +125,6 @@ impl Myanmar {
     }
 
     pub async fn run(&self, name: &str, arguments: Value) -> Result<Value> {
-        fn parse<T: DeserializeOwned>(arguments: Value) -> Result<T> {
-            serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
-        }
         let named = |text: &str| match text.trim() {
             "" => Err(bad("Give the name of a place")),
             text if text.chars().count() > MAX_NAME => Err(bad("That name is too long")),

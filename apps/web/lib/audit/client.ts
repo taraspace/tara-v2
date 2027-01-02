@@ -1,12 +1,6 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** The site audit is a core app (`crates/audit`): signed in, the screen runs its actions; signed out, the public route. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { authorization } from "@/lib/core";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Check = { id: string; group: string; label: string; pass: boolean; detail: string; weight: number; fix: string };
 export type Issue = { id: string; title: string; severity: "high" | "medium" | "low"; evidence: string; fix: string };

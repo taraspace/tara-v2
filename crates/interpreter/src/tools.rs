@@ -2,7 +2,7 @@
 use crate::rules;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use uuid::Uuid;
 
 use crate::Interpreter;
@@ -162,10 +162,6 @@ impl Interpreter {
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

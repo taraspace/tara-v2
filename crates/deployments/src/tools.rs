@@ -2,7 +2,7 @@
 //! Values of secrets never pass through here; they are set only through the session-only routes.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Result, bad};
+use tara_db::{Result, bad, parse};
 use uuid::Uuid;
 
 use crate::Deployments;
@@ -29,10 +29,6 @@ fn spec(name: &'static str, action: &'static str, description: &'static str, inp
         repeatable: true,
         ask_first: false,
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

@@ -23,3 +23,13 @@ test("app and fellow icons go sharp with the setting too", () => {
   const css = read("../app/globals.css");
   for (const shape of ["squircle", "square"]) expect(css).toMatch(new RegExp(`\\[data-orbit-shape="${shape}"\\] \\{ --orbit-radius: min\\(\\d+%, calc\\(var\\(--radius\\)`));
 });
+
+test("Flat is styled for who never chose a layout too: nothing is set on the page for them", () => {
+  const css = read("../app/globals.css");
+  expect(css).not.toContain('[data-chat-layout="flat"]');
+  expect(css).toContain('html:not([data-chat-layout="floating"]) [data-slot="sidebar-inner"]::before');
+});
+
+test("dragging Orbit's edge does not restyle everything inside Orbit", () => {
+  expect(read("../app/globals.css")).toMatch(/@property --panel-w \{[^}]*inherits: false/);
+});

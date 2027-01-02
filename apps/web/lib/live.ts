@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 import { authorization } from "@/lib/core";
 
@@ -93,5 +93,3 @@ export function usePings() {
   useEffect(() => live.subscribe(() => setPings((count) => count + 1)), []);
   return pings;
 }
-
-export const useLiveState = () => useSyncExternalStore(live.onState, live.state, () => "starting" as const);

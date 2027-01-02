@@ -1,6 +1,6 @@
 /** The signed-in person's artifacts on the core: small React apps that they or Tara made. */
 import type { TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 
 export type ArtifactSummary = { id: string; title: string; version: number; archived: boolean; updated_at: string };
 export type ArtifactVersion = { number: number; note: string | null; by: "user" | "tara"; created_at: string };
@@ -14,11 +14,7 @@ export function createTaraArtifacts({ baseUrl, token, fetch: send = (input, init
     const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     const response = await send(`${base}/v1/artifacts${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return response;
   }
 

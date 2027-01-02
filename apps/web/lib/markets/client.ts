@@ -1,11 +1,7 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Markets is a core app (`crates/markets`): the screen runs its actions and listens to its stream. */
-const token = () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length));
-const apps = createTaraApps({ baseUrl: "", token });
-
+import { errorText } from "@/lib/api";
+import { authorization } from "@/lib/core";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Coin = {
   id: string; symbol: string; name: string; image: string | null; rank: number | null;
@@ -69,7 +65,7 @@ export function listen(coins: string[], onSnapshot: (coins: Coin[]) => void, onT
         }
       }
     } catch (failure) {
-      if (!stop.signal.aborted) onError(failure instanceof Error ? failure.message : "Live prices stopped.");
+      if (!stop.signal.aborted) onError(errorText(failure, "Live prices stopped."));
     }
   })();
   return () => stop.abort();

@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** The leaderboard is a core app (`crates/leaderboard`): the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export const BOARDS = [
   { id: "overall", label: "Overall", unit: "points", about: "1 for each message to Tara and 5 for each thing reviewed. Not Tarapoints." },

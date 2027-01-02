@@ -8,12 +8,12 @@ import "@xterm/xterm/css/xterm.css";
 import { createTaraSandboxes } from "@tara/sdk";
 
 import { Button } from "@tara/ui/ui/button";
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 import { fromBase64, readEvents, toBase64 } from "@/lib/terminal-stream";
 
 const sandboxes = createTaraSandboxes({
   baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
+  token,
 });
 
 /** The shell each machine has open on this visit. */

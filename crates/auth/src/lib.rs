@@ -351,18 +351,6 @@ impl Auth {
         }
     }
 
-    /// Models API: a session, a `models` key, or a `platform` key (superset). Other key kinds are refused.
-    /// Deprecated alias of `gateway_caller` for one release.
-    pub async fn models_caller(&self, headers: &HeaderMap) -> Result<User> {
-        self.gateway_caller(headers).await
-    }
-
-    /// Platform API: a session or a `platform` key. `models` keys are refused.
-    /// Deprecated alias: now allows session, service, `gateway` and `taraspace`.
-    pub async fn platform_caller(&self, headers: &HeaderMap) -> Result<User> {
-        self.gateway_caller(headers).await
-    }
-
     /// Signed-in people only: account settings, keys and balances are out of an API key's reach.
     pub async fn session(&self, headers: &HeaderMap) -> Result<User> {
         let token = token(headers)?;

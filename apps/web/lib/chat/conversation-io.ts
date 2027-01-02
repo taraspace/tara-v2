@@ -26,26 +26,3 @@ const safeName = (title: string) =>
   (title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "chat").slice(0, 60);
 
 export const exportFilename = (title: string) => `${safeName(title)}.md`;
-
-/** Reads an imported file back into composer text. JSON exports give their messages; anything else is kept as-is. */
-export function fromImportedFile(raw: string) {
-  const text = raw.trim();
-  if (!text) return "";
-  if (text.startsWith("{") || text.startsWith("[")) {
-    try {
-      const data = JSON.parse(text) as
-        | { messages?: { role?: string; text?: string }[] }
-        | { role?: string; text?: string }[];
-      const list = Array.isArray(data) ? data : data.messages;
-      if (Array.isArray(list)) {
-        const lines = list
-          .filter((message) => typeof message?.text === "string" && message.text.trim())
-          .map((message) => `${message.role === "assistant" ? "Tara" : "You"}: ${message.text!.trim()}`);
-        if (lines.length) return lines.join("\n\n");
-      }
-    } catch {
-      // Not our JSON shape: fall through and keep the raw text.
-    }
-  }
-  return text.slice(0, 20000);
-}

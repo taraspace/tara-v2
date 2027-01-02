@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, parse};
 use uuid::Uuid;
 
 use crate::{Changes, Fellows, MAX_BRIEF, MAX_ICON, MAX_NAME, MAX_PER_DAY, MAX_TASKS, New, NewTask, SessionMode, schedule::Schedule};
@@ -180,10 +180,6 @@ impl Fellows {
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
-}
-
-pub(crate) fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

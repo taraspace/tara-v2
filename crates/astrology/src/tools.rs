@@ -2,7 +2,7 @@
 use chrono::{Datelike, Days, NaiveDate, Timelike, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use uuid::Uuid;
 
 use crate::burmese::{self, HOUSES, RAHU, SIGNS, WEEKDAYS};
@@ -203,8 +203,4 @@ fn birth(date: NaiveDate, hour: Option<u32>) -> Value {
     out["mahabote"] = json!({"house": both(HOUSES[day.house()]), "remainder": day.year.rem_euclid(7)});
     out["days"] = "The day is counted from midnight; some astrologers count it from sunrise.".into();
     out
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }

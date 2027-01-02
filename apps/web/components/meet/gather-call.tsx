@@ -61,7 +61,7 @@ export function AfterCall({ gather, leftAt, talkedMinutes, error, onRejoin }: {
   const rejoin = async () => {
     setBusy(true); setProblem(null);
     try { await onRejoin(holds && held === 0); }
-    catch (cause) { setProblem(cause instanceof Error ? cause.message : "Could not rejoin."); setBusy(false); }
+    catch (cause) { setProblem(errorText(cause, "Could not rejoin.")); setBusy(false); }
   };
   const answer = async (choice: "again" | "not_again") => {
     if (gather.kind === "open") return;

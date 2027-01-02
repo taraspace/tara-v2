@@ -56,7 +56,7 @@ export function LookKeys() {
   }, [shown]);
 
   return <div role="status" className="pointer-events-none fixed inset-x-0 bottom-20 z-[70] flex justify-center px-4">
-    {shown ? <p key={shown.key} className="flex items-center gap-3 rounded-pill border border-border bg-popover py-2 pr-4 pl-2 text-sm text-popover-foreground shadow-lg motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-90 motion-safe:slide-in-from-bottom-2">
+    {shown ? <p key={shown.key} className="flex items-center gap-3 rounded-pill border border-border bg-popover py-2 pr-4 pl-2 text-sm text-popover-foreground shadow-lg">
       <span aria-hidden="true" className="grid size-8 shrink-0 place-items-end justify-center overflow-hidden rounded-pill bg-muted">{shown.buddy ? <Buddy kind={shown.buddy.kind} className="w-7" /> : <span className="size-8 bg-accent" />}</span>
       <span><span className="block font-medium">{shown.name}</span>{shown.buddy ? <span className="block text-xs text-muted-foreground">with {shown.buddy.name} the {shown.buddy.kind}</span> : null}</span>
       <kbd className="hidden font-sans text-xs text-muted-foreground sm:inline">Alt+B again · Alt+Shift+B back</kbd>

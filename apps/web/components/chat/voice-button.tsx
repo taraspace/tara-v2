@@ -216,7 +216,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
   if (state === "on") {
     // One quiet row: close, the person's voice, auto send and send. Who is listening is said on the microphone's hover.
     return <div role="group" aria-label="Listening" onKeyDown={(event) => { if (event.key === "Escape") stop(); }}
-      className="order-first flex h-9 min-w-0 flex-1 animate-in items-center gap-3 duration-200 fade-in motion-reduce:animate-none">
+      className="order-first flex h-9 min-w-0 flex-1 items-center gap-3">
       <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 rounded-pill text-muted-foreground" aria-label="Close the microphone" title="Close the microphone" onClick={stop}><X aria-hidden="true" /></Button>
       <span aria-hidden="true" className="flex h-8 min-w-0 flex-1 items-center justify-end gap-[3px] overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_35%)]">
         {wave.map((level, at) => <span key={at} className={`w-0.5 shrink-0 rounded-full transition-colors ${speaking ? "bg-foreground" : "bg-muted-foreground/40"}`} style={{ height: `${2 + Math.round(level * 26)}px` }} />)}
@@ -225,7 +225,7 @@ export function VoiceButton({ onWords, onProblem, onRecording, onSend }: Props) 
       {onSend ? <Tooltip>
         <TooltipTrigger render={<button type="button" aria-pressed={!!prefs.autoSend} aria-label="Auto send" onClick={() => { hold(); setVoicePrefs({ ...prefs, autoSend: !prefs.autoSend }); }}
           className={`grid size-7 shrink-0 place-items-center rounded-pill outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring active:scale-90 motion-reduce:transition-none ${prefs.autoSend ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`} />}>
-          <Zap key={String(!!prefs.autoSend)} className={`size-3.5 animate-in zoom-in-50 spin-in-12 duration-300 motion-reduce:animate-none ${prefs.autoSend ? "fill-current" : ""}`} aria-hidden="true" />
+          <Zap key={String(!!prefs.autoSend)} className={`size-3.5 ${prefs.autoSend ? "fill-current" : ""}`} aria-hidden="true" />
         </TooltipTrigger>
         <TooltipContent>{prefs.autoSend ? "Auto send is on: pause and it goes" : "Auto send: send by itself when you pause"}</TooltipContent>
       </Tooltip> : null}

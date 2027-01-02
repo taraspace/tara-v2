@@ -1,12 +1,8 @@
-import { createTaraApps, TaraError } from "@tara/sdk";
+/** Tara Ads is a core app (`crates/ads`): campaigns are actions, payment details and ad serving have their own routes. */
+import { TaraError } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
-
-/** Tara Ads is a core app (`crates/ads`): campaigns are actions, payment details and ad serving have their own routes. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type AdModel = "cpc" | "cpm" | "cpa";
 export type Campaign = {

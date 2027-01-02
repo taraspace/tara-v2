@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** NextEditor's course catalog is a core app (`crates/nexteditor`), read-only: the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Course = {
   kind: "course" | "lesson";

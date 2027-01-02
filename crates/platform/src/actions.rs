@@ -1,7 +1,7 @@
 //! The features as Orbit apps: each action is one of akmrouter's own handlers, called with the caller's headers so
 //! its sign-in and rules hold as they did. Not yet offered to Tara in chat.
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tara_db::parse;
 
 use crate::*;
 
@@ -460,8 +460,4 @@ fn without_id(mut args: Value) -> Value {
         object.remove("id");
     }
     args
-}
-
-fn parse<T: DeserializeOwned>(args: Value) -> Result<T> {
-    serde_json::from_value(args).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }

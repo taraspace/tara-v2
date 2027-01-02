@@ -20,7 +20,8 @@ import { clock, editedName, LONGEST, type Fit, type Output, type Size } from "@/
 import { draftOf, draftSaved, forgetDraft, keepDraft, lastSaved } from "@/lib/media/drafts";
 import { exportsOf, guess, keepExport, stopwatch, type Took } from "@/lib/media/exports";
 import { drawWords, toBase64 } from "@/lib/media/letters";
-import { apps, NOTHING, speakAt, type Voice } from "@/lib/media/narrate";
+import { NOTHING, speakAt, type Voice } from "@/lib/media/narrate";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 import { begin, change, drop, EMPTY, frameOf, isCaption, LOOKS, MOST, newId, onTop, place, put, redo, request, split, total, undo, type Drawn, type Kind, type Layer, type Look, type Project, type Scene, type Sound, type Turn } from "@/lib/media/project";
 import { Stage } from "@/lib/media/stage";
 

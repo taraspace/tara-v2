@@ -20,7 +20,7 @@ const NOTHING: { query: string; team?: string; chats: ChatSummary[] } = { query:
 /** One box that finds a session, opens an app, or asks Tara in a new one. `children` is what stands under it while it is empty. */
 export function CommandBox({ onNavigate, children }: { onNavigate: () => void; children: ReactNode }) {
   const router = useRouter();
-  const { setOpen } = useSidebar();
+  const { isMobile, setOpen, setOpenMobile } = useSidebar();
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -46,13 +46,13 @@ export function CommandBox({ onNavigate, children }: { onNavigate: () => void; c
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "k") return;
       event.preventDefault();
-      setOpen(true);
+      (isMobile ? setOpenMobile : setOpen)(true);
       // A closed sidebar cannot take the focus until it is drawn open.
       requestAnimationFrame(() => requestAnimationFrame(() => input.current?.focus()));
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [setOpen]);
+  }, [isMobile, setOpen, setOpenMobile]);
 
   const clear = () => { setQuery(""); setActive(0); setProblem(""); setFound(NOTHING); };
   const leave = () => { clear(); if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); };
@@ -120,7 +120,7 @@ export function CommandBox({ onNavigate, children }: { onNavigate: () => void; c
   };
 
   return <>
-    <label className="-mx-3 flex h-11 shrink-0 items-center gap-2.5 border-y border-sidebar-border px-5 text-muted-foreground focus-within:ring-2 focus-within:ring-ring focus-within:ring-inset">
+    <label className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-sidebar-accent/40 px-2 text-muted-foreground transition-colors duration-150 focus-within:ring-2 focus-within:ring-ring focus-within:ring-inset hover:bg-sidebar-accent/60 sm:h-9">
       <Search className="size-4 shrink-0" aria-hidden="true" />
       <input
         ref={input}

@@ -1,12 +1,6 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization, browserFetch, failure } from "@/lib/core";
-
 /** Live is a core app (`crates/streams`): the screen runs its actions; passes and replay links are plain routes. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { authorization, browserFetch, failure } from "@/lib/core";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Visibility = "private" | "members";
 export type Status = "created" | "live" | "ending" | "ready" | "failed";

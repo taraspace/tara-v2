@@ -82,7 +82,7 @@ const HEAD = "px-2.5 pt-1 pb-1.5 text-xs text-muted-foreground";
 
 /** What @ offers: people to write to, then code projects. The first one is what Enter takes. */
 export function MentionMenu({ people, found, loading, onPerson, onPick }: { people: Member[]; found: Mention[]; loading: boolean; onPerson: (person: Member) => void; onPick: (mention: Mention) => void }) {
-  return <div role="listbox" aria-label="People and code projects" className="mb-2 animate-in overflow-hidden rounded-2xl border border-border/70 bg-card/95 p-1.5 text-sm shadow-lg backdrop-blur-xl duration-150 fade-in slide-in-from-bottom-1">
+  return <div role="listbox" aria-label="People and code projects" className="mb-2 overflow-hidden rounded-2xl border border-border/70 bg-card/95 p-1.5 text-sm shadow-lg backdrop-blur-xl">
     {people.length ? <div role="group" aria-label="People">
       <p aria-hidden="true" className={HEAD}>People</p>
       {people.map((p, index) => <button key={p.id} type="button" role="option" aria-selected={index === 0} onMouseDown={(event) => { event.preventDefault(); onPerson(p); }} className={`${ROW} ${index === 0 ? "bg-muted/60" : ""}`}>

@@ -10,14 +10,14 @@ import { createTaraSandboxes } from "@tara/sdk";
 import { Button } from "@tara/ui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { errorText } from "@/lib/api";
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 import { safeHttpUrl } from "@/lib/safe-url";
 import { usePanelStore } from "@/stores/panel-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 const sandboxes = createTaraSandboxes({
   baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
+  token,
 });
 
 export const DEFAULT_PORT = 3000;

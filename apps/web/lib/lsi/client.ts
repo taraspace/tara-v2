@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** LSI, the public research library, is a core app (`crates/lsi`): the screen only runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Domain = { id: string; name: string; description: string | null; findings: number; openQuestions: number };
 export type FindingCard = { id: string; title: string; domain: string; topic: string | null; question: string; answers: string | null; createdAt: string };

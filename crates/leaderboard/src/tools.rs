@@ -1,7 +1,7 @@
 //! The Leaderboard app's actions: what Tara does as tools and programs do at `/v1/apps/leaderboard`.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, parse};
 use uuid::Uuid;
 
 use crate::{BOARDS, Leaderboard, PERIODS};
@@ -67,10 +67,6 @@ impl Leaderboard {
             _ => return Err(Error(StatusCode::NOT_FOUND, "There is no such action".into())),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

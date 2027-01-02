@@ -2,7 +2,7 @@
 //! the signed-in screen (`PUT /v1/ads/profile`), so no tool, key or model ever takes or returns them.
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Result, bad};
+use tara_db::{Result, bad, parse};
 use uuid::Uuid;
 
 use crate::{Ads, Campaign};
@@ -142,10 +142,6 @@ impl Ads {
             other => return Err(bad(&format!("Tara Ads has no action {other}"))),
         })
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 #[derive(Deserialize)]

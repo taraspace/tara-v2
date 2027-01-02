@@ -1,6 +1,6 @@
 /** What needs the signed-in person, one thing at a time (`/v1/buddy`, `docs/areas/buddy.md`). Never with an API key. */
 import type { TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 
 /** What pressing an answer runs: one of an app's own actions, or an answer to Tara. */
 export type BuddyRun =
@@ -42,10 +42,7 @@ export function createTaraBuddy({ baseUrl, token, fetch: send = (input, init) =>
     const headers: Record<string, string> = { authorization: `Bearer ${await token()}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     const response = await send(`${base}/v1/buddy${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      throw new TaraError(response.status, (typeof failure?.error === "string" ? failure.error : failure?.error?.message) ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return response;
   }
   const which = ({ source, item }: Pick<BuddyNeed, "source" | "item">) => ({ source, item });

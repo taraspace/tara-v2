@@ -235,7 +235,7 @@ function Reader({ bar, onText }: { bar: HTMLElement | null; onText: (text: strin
         ? <ScrollArea className="flex-1">
           <div className="mx-auto w-full max-w-md p-3">
             {!loaded && !problem ? <TextLoading /> : null}
-            <ul key={shelf?.path.at(-1)?.id ?? 0} lang={LANG[loaded?.script ?? script]} className="animate-in divide-y divide-border duration-200 fade-in motion-reduce:animate-none">
+            <ul key={shelf?.path.at(-1)?.id ?? 0} lang={LANG[loaded?.script ?? script]} className="divide-y divide-border">
               {shelf?.entries.map((entry) => <li key={entry.id}>
                 <button type="button" onClick={() => open(entry.folder ? { shelf: entry.id } : { section: entry.id, page: 1 })}
                   className="flex w-full items-center gap-3 rounded-md px-1 py-2.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
@@ -283,7 +283,7 @@ function Page({ reading, lang, marked, onTurn }: { reading: Reading; lang: strin
   }}>
     {/* Keyed, so each new page starts at its top and fades in; the bar above and below stays put. */}
     <ScrollArea key={`${section}:${page}`} className="flex-1" viewportProps={{ tabIndex: 0 }}>
-      <article lang={lang} className="mx-auto w-full max-w-2xl animate-in space-y-3 px-4 py-4 text-[0.95rem] leading-7 break-words duration-200 fade-in motion-reduce:animate-none">
+      <article lang={lang} className="mx-auto w-full max-w-2xl space-y-3 px-4 py-4 text-[0.95rem] leading-7 break-words">
         {reading.paragraphs.map((para) => <p key={para.id} ref={para.id === marked?.[0] ? (node) => node?.scrollIntoView({ block: "start" }) : undefined}
           className={`${look(para.kind)} ${marked && para.id >= marked[0] && para.id <= marked[1] ? "-mx-2 border-l-2 border-accent bg-accent/15 px-2" : ""}`}>
           {para.n && para.text.startsWith(para.n) ? <><span className="mr-1 text-xs font-medium text-muted-foreground">{para.n}</span>{para.text.slice(para.n.length).replace(/^[\s.။]+/, "")}</> : para.text}

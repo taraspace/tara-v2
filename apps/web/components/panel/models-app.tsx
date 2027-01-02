@@ -2,13 +2,14 @@
 
 /** Models: what Tara's gateway serves and its prices, what the person has used, and each request. Keys are made in Settings → API keys, never here. */
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Check, ChevronRight, Copy, KeyRound, MessageSquare, RefreshCw, Search } from "lucide-react";
 import type { ModelCard } from "@tara/sdk";
 
 import { AppBar } from "@/components/panel/app-bar";
 import { RequestsView, UsageView } from "@/components/panel/models-usage";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { ModelTry } from "@/components/settings/model-try";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
@@ -26,11 +27,7 @@ const subscribe = () => () => {};
 
 export function ModelsApp({ bar }: { bar: HTMLElement | null }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to see the models and your usage.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="see the models and your usage" />;
   return <Studio bar={bar} />;
 }
 

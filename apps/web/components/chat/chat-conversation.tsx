@@ -345,7 +345,7 @@ ${said.text}` : said.text));
     {query !== undefined ? <MentionMenu people={people} found={found} loading={!projects || findingPeople} onPerson={pickPerson} onPick={pick} /> : <LookBuddy quiet={recording || !!input.trim()} working={!centered} held={recording} />}
     {answering ? <BuddyAnswer need={answering} onProblem={setPictureProblem} /> : null}
     {/* Kept as it is while someone else is answered: what was being written to Tara is still there after. */}
-    <PromptInput data-composer={answering ? undefined : true} hidden={!!answering} className="@container/box min-w-0 flex-1 rounded-3xl border-border/70 bg-card/85 p-1.5 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-300 focus-within:border-accent/60" onSubmit={(event) => { event.preventDefault(); submit(); }}
+    <PromptInput data-composer={answering ? undefined : true} hidden={!!answering} className="@container/box min-w-0 flex-1 rounded-3xl border-border/70 bg-card/85 p-1.5 shadow-none backdrop-blur-xl transition-[border-color,box-shadow] duration-200 focus-within:border-foreground/30" onSubmit={(event) => { event.preventDefault(); submit(); }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => {
         if (!event.dataTransfer.files.length) return;
@@ -369,7 +369,7 @@ ${said.text}` : said.text));
         </li>)}
       </ul> : null}
       {files.length ? <ul className="flex flex-wrap gap-2 px-2 pt-1 pb-2" aria-label="Files to send">
-        {files.map((file) => <li key={file.id} className="flex max-w-56 animate-in items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs duration-150 fade-in zoom-in-95">
+        {files.map((file) => <li key={file.id} className="flex max-w-56 items-center gap-2 rounded-lg border border-border bg-background py-1.5 pr-1 pl-2 text-xs">
           <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 truncate" title={file.name}>{file.name}</span>
           <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((other) => other.id !== file.id))} className="grid size-5 shrink-0 place-items-center rounded-pill text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" aria-hidden="true" /></button>
@@ -411,7 +411,7 @@ ${said.text}` : said.text));
         enterKeyHint="enter"
         autoComplete="off"
         rows={1}
-        className={`max-h-[40dvh] min-h-9 w-auto min-w-0 overflow-y-auto px-2 py-2 text-base leading-normal placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap sm:max-h-64 sm:text-sm ${slim ? "-my-1 flex-1 basis-0" : "order-first basis-full"} ${recording ? "cursor-default text-muted-foreground" : ""}`}
+        className={`max-h-[40dvh] min-h-9 w-auto min-w-0 overflow-y-auto px-2 py-2 text-base leading-normal placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap sm:max-h-64 sm:text-sm ${slim ? "-my-1 flex-1 basis-0" : "order-first basis-full px-2.5"} ${recording ? "cursor-default text-muted-foreground" : ""}`}
       />
       <PromptInputActions className={`ml-auto min-w-0 items-center justify-end gap-1 px-0 ${slim ? "max-w-[60%] shrink-0" : "flex-1"}`}>
         {!recording && sight ? <Button type="button" variant="ghost" size="icon-xs" className={`shrink-0 rounded-pill ${sees ? "text-accent" : "text-muted-foreground"}`} aria-pressed={sees} aria-label={`Tara sees ${sight}`} title={sees ? `Tara sees ${sight}. Press to leave it out.` : `Tara does not see ${sight}. Press to show it.`}
@@ -428,7 +428,7 @@ ${said.text}` : said.text));
           onWords={(words) => setInput((now) => (now.trim() ? `${now.trimEnd()} ${words}` : words))} /> : null}
         {working && id && mayStop
           // Not `disabled`, which would drop the keyboard's place: the store ignores a second press.
-          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 animate-in rounded-pill duration-200 fade-in zoom-in transition-transform active:scale-95 aria-disabled:opacity-60" aria-label={stopping ? "Stopping…" : "Stop response"} title={stopping ? "Stopping…" : "Stop response"} aria-disabled={stopping} onClick={() => void stop(id)}>{stopping ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <Square />}</Button>
+          ? <Button key="stop" type="button" size="icon" variant="outline" className="size-9 shrink-0 rounded-pill duration-200 transition-transform active:scale-95 aria-disabled:opacity-60" aria-label={stopping ? "Stopping…" : "Stop response"} title={stopping ? "Stopping…" : "Stop response"} aria-disabled={stopping} onClick={() => void stop(id)}>{stopping ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> : <Square />}</Button>
           : null}
         {/* Stop stays while a reply runs; sending joins it only when there is something to say: now, or once this reply ends. */}
         {working && id && !stopping && !recording && (input.trim() || attached.length || files.length || uploads.length)
@@ -436,7 +436,7 @@ ${said.text}` : said.text));
           : null}
         {recording || (working && id && mayStop && !input.trim() && !attached.length && !files.length && !uploads.length)
           ? null
-          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 animate-in rounded-pill p-0 duration-200 fade-in zoom-in transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label="Send message" title={working && !stopping ? "Send now: Tara reads it while she works" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={1.75} /></PromptInputSubmit>}
+          : <PromptInputSubmit key="send" size="icon" className="size-9 shrink-0 rounded-pill p-0 duration-200 transition-transform active:scale-95 bg-foreground text-background hover:bg-foreground/85 disabled:bg-foreground/10 disabled:text-muted-foreground disabled:opacity-100 [&_svg]:size-4" aria-label="Send message" title={working && !stopping ? "Send now: Tara reads it while she works" : "Send message"} disabled={uploads.some((u) => u.state === "sending") || (!input.trim() && !attached.length && !files.length && !uploads.length) || viewer.status === "loading"}><ArrowUp aria-hidden="true" strokeWidth={2.25} /></PromptInputSubmit>}
       </PromptInputActions>
       </div>
     </PromptInput>
@@ -462,7 +462,7 @@ ${said.text}` : said.text));
   let main;
   if (guest && held !== null) {
     main = <ScrollArea className="flex-1">
-      <div className="mx-auto flex w-full max-w-3xl animate-in flex-col gap-4 px-[clamp(1rem,4%,2rem)] py-6 duration-500 fade-in slide-in-from-bottom-3">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-[clamp(1rem,4%,2rem)] py-6">
         <Bubble role="user" text={held} images={attached.map((picture) => picture.url)} look={look} />
         <SignInCard next={next} />
       </div>
@@ -470,7 +470,7 @@ ${said.text}` : said.text));
   } else if (centered) {
     main = <div className="flex min-h-0 flex-1 flex-col px-[clamp(1rem,4%,2rem)]">
       <div className="flex min-h-0 flex-1 items-center justify-center">
-        <div className="w-full max-w-2xl animate-in duration-700 fade-in slide-in-from-bottom-3">
+        <div className="w-full max-w-2xl">
           {answering ? <BuddyAsk need={answering} big /> : <h1 className={`${speaks ? "mb-16" : "mb-6"} text-center font-sans text-lg leading-snug font-normal tracking-normal text-foreground sm:text-2xl`}>Where should we start?</h1>}
           <div className="mb-3 empty:hidden">{notice ? <Notice text={notice} /> : null}</div>
           {composerInput}

@@ -1,13 +1,7 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization, browserFetch, failure, type Fetch } from "@/lib/core";
-import type { SocialSlot } from "@/lib/gather/week-grid";
-
 /** Gather is a core app (`crates/gather`): the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { authorization, browserFetch, failure, type Fetch } from "@/lib/core";
+import { appsClient as apps } from "@/lib/orbit/apps-client";
+import type { SocialSlot } from "@/lib/gather/week-grid";
 
 export const MAX_PEOPLE = 4;
 export const MAX_TOPIC = 200;

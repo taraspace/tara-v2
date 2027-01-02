@@ -267,7 +267,7 @@ export function SessionList({ activeId, onNavigate, onDeleted, children }: { act
         </section>)}</div>
         <MoreSessions viewport={viewport} />
         {/* A list that comes at once never flashes this. */}
-        {none && !loaded ? <div role="status" aria-label="Loading sessions" className="animate-in pt-9 delay-250 duration-200 fill-mode-backwards fade-in"><div className="tara-ai-wait">
+        {none && !loaded ? <div role="status" aria-label="Loading sessions" className="pt-9"><div className="tara-ai-wait">
           {["w-3/5", "w-2/5", "w-3/4", "w-1/2", "w-2/3", "w-2/5", "w-3/5", "w-3/4"].map((width, index) => <div key={index} className="flex h-11 items-center px-2 sm:h-8"><span className={`h-2.5 rounded-sm bg-sidebar-accent ${width}`} /></div>)}
         </div></div> : null}
         {none && loaded ? <p className="px-2 py-2 text-xs leading-5 text-muted-foreground">{inTeam ? "You have no sessions in this team yet" : "No chats yet"}</p> : null}

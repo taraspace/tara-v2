@@ -15,12 +15,13 @@
 //!
 //! Never store or log bodies or subjects; suppressed addresses are kept as hashes.
 use super::*;
-use crate::lightsail::{AwsError, amz_date};
+use crate::lightsail::AwsError;
 use crate::ses::{Aws, encode_segment};
 use axum::response::IntoResponse;
 use base64::Engine;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Mutex, OnceLock};
+use tara_cloud::amz_date;
 
 pub const REGION: &str = "ap-southeast-1";
 pub const REGION_NAME: &str = "Singapore";
@@ -35,8 +36,6 @@ pub const RECEIVE_CMC_PER_CHUNK: i64 = 12;
 const MB: i64 = 1024 * 1024;
 const CHUNK: i64 = 256 * 1024;
 pub const MAX_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
-/// Request body limit: base64 attachments are a third larger than the message.
-pub const MAX_REQUEST_BYTES: usize = 15 * 1024 * 1024;
 const MAX_RECIPIENTS: usize = 50;
 const NEW_ACCOUNT_DAILY: i64 = 100;
 const SUSPEND_MIN_SAMPLE: i64 = 100;
@@ -942,25 +941,7 @@ pub async fn send(a: &App, u: &User, idempotency_key: Option<&str>, b: SendBody)
             (err.0.as_u16(), Err(err))
         }
     };
-    observe::record_generation(
-        &a.db,
-        &observe::Generation {
-            id,
-            user: u.id,
-            model: "email",
-            provider: Some("aws"),
-            upstream_model: Some("ses"),
-            status,
-            latency_ms: elapsed,
-            ttfb_ms: Some(elapsed),
-            attempts: 1,
-            streamed: false,
-            error: (status != 200).then_some("email refused"),
-            provider_request_id: None,
-        },
-        "email",
-    )
-    .await;
+    observe::call(id, "email", status, elapsed, "email");
     out
 }
 
@@ -1536,6 +1517,7 @@ pub async fn emails_get<const API: bool>(State(a): State<App>, h: HeaderMap, Pat
 }
 pub async fn inbound_list<const API: bool>(State(a): State<App>, h: HeaderMap) -> Result<Json<Value>> {
     let u = auth(&a, &h, API).await?;
+    #[allow(clippy::type_complexity)]
     let rows: Vec<(Uuid, String, Vec<String>, i64, Option<String>, String, bool)> = sqlx::query_as("SELECT id,from_address,recipients,size_bytes,spam,created_at::text,created_at>now()-interval '7 days' FROM core.akm_inbound_emails WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50")
         .bind(u.id)
         .fetch_all(&a.db)
@@ -1544,6 +1526,8 @@ pub async fn inbound_list<const API: bool>(State(a): State<App>, h: HeaderMap) -
         "id": id, "from": from, "to": to, "size_bytes": size, "spam": spam, "created_at": created, "downloadable": kept,
     })).collect::<Vec<_>>()})))
 }
+/// Not reachable yet: no route or action calls it, though the list above says `downloadable`.
+#[allow(dead_code)]
 pub async fn inbound_raw<const API: bool>(State(a): State<App>, h: HeaderMap, Path(id): Path<String>) -> Result<axum::response::Response> {
     let u = auth(&a, &h, API).await?;
     let aws = aws().ok_or_else(unavailable)?;

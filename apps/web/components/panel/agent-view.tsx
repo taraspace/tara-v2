@@ -83,7 +83,7 @@ export function AgentView() {
   // What was just read here is newer than the chat's own list.
   const status = seen && seen.id === id ? seen.status : agent?.status;
   const done = agents.filter((other) => other.status === "done").length;
-  return <section aria-label="Subagents" className="flex min-h-0 flex-1 flex-col motion-safe:animate-in motion-safe:duration-150 motion-safe:fade-in">
+  return <section aria-label="Subagents" className="flex min-h-0 flex-1 flex-col">
     <header className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border px-1.5 py-1">
       {id && agents.length > 1 ? <Button type="button" variant="ghost" size="icon-sm" className="pointer-coarse:size-10" aria-label="All subagents of this reply" title="All subagents" onClick={() => watch({ ...watching, agent: null })}><ArrowLeft aria-hidden="true" /></Button> : null}
       <h3 className="min-w-0 flex-1 truncate px-2 text-sm font-medium" title={agent?.task ?? undefined}>

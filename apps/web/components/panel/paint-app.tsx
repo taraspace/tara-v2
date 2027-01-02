@@ -7,6 +7,7 @@ import { AppBar } from "@/components/panel/app-bar";
 import { Button } from "@tara/ui/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioTile, DropdownMenuTrigger } from "@tara/ui/ui/dropdown-menu";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
+import { errorText } from "@/lib/api";
 import { download } from "@/lib/download";
 import { dataBlob, PICTURE_TYPES, shrink, sizeWithin, toPicture, type Picture } from "@/lib/pictures";
 import { usePanelStore } from "@/stores/panel-store";
@@ -127,7 +128,7 @@ export function PaintApp({ bar, onAdd }: { bar: HTMLElement | null; onAdd: (pict
       setPainting(await shrink(files[0]!));
       setProblem(null);
     } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : "That picture could not be read.");
+      setProblem(errorText(failure, "That picture could not be read."));
     }
   };
   const save = async () => {
@@ -145,7 +146,7 @@ export function PaintApp({ bar, onAdd }: { bar: HTMLElement | null; onAdd: (pict
       const picture = await toPicture(await dataBlob(canvas.current.toDataURL("image/png")), "Drawing");
       setProblem(onAdd(picture));
     } catch (failure) {
-      setProblem(failure instanceof Error ? failure.message : "The drawing could not be added.");
+      setProblem(errorText(failure, "The drawing could not be added."));
     }
   };
 

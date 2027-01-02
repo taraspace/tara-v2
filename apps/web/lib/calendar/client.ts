@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Calendar is a core app (`crates/calendar`): the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Response = "pending" | "accepted" | "declined";
 export type Guest = { id: string; name: string; image: string | null; handle: string | null; response: Response };

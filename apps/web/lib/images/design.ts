@@ -1,6 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
 import { authorization } from "@/lib/core";
+import { appsClient } from "@/lib/orbit/apps-client";
 
 /**
  * Vector shapes for the Images editor, kept in the same `.pen` designs Tara draws with (`crates/design`, whose engine is
@@ -558,11 +557,6 @@ export function designChanges(there: Known, here: Shape[]): Operation[] {
 
 // ------------------------------------------------------------------------------------------------ the core
 
-export const designApps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
-
 /** One edit takes 200 operations and 100,000 bytes; stay under both. */
 export function inRuns<T>(operations: T[], most = 180, bytes = 80_000): T[][] {
   const runs: T[][] = [];
@@ -576,7 +570,7 @@ export function inRuns<T>(operations: T[], most = 180, bytes = 80_000): T[][] {
   return runs;
 }
 
-const result = async <T>(action: string, input: Record<string, unknown>) => (await designApps.run("design", action, input)).result as T;
+const result = async <T>(action: string, input: Record<string, unknown>) => (await appsClient.run("design", action, input)).result as T;
 
 export const designClient = {
   list: () => result<{ designs: DesignFile[] }>("list_designs", {}),

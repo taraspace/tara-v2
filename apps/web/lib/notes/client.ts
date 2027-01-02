@@ -1,12 +1,5 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Notes is a core app (`crates/notes`): the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type NoteSummary = { id: string; title: string; preview: string; archived: boolean; updatedAt: string };
 export type Note = { id: string; title: string; markdown: string; archived: boolean; updatedAt: string };

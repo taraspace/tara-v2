@@ -1,16 +1,8 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
-
 /** Reviews is a core app (`crates/reviews`): the screen runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export const KINDS = ["hotel", "food", "product", "place", "service", "app", "other", "crypto", "token", "protocol", "chain"] as const;
 /** The seed list for autocomplete. The core accepts any tag in 1 to 30 lowercase letters, numbers and dashes. */
-export const SUGGESTED_KINDS: readonly string[] = KINDS;
 export type Kind = string;
 export type Price = { amount: number; currency: string };
 export type ReviewDimension = { id: string; score: number; note: string };

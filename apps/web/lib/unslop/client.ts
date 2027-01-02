@@ -1,12 +1,8 @@
-import { createTaraApps, TaraError } from "@tara/sdk";
+/** Unslop is a core app (`crates/unslop`): the screen runs its actions and sends video to its own route. */
+import { TaraError } from "@tara/sdk";
 
 import { authorization } from "@/lib/core";
-
-/** Unslop is a core app (`crates/unslop`): the screen runs its actions and sends video to its own route. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 
 export type Status = "pending" | "live" | "rejected" | "hidden";
 export type Verdict = { quality: number; hook: number; originality: number; slop: number; safe: boolean; reason: string; tags: string[] };

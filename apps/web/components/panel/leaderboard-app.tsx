@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -18,12 +17,8 @@ import { useWorkspaceStore } from "@/stores/workspace-store";
 /** The leaderboard in Orbit: three boards, three windows, and whether you are named on them. */
 export function LeaderboardApp({ bar }: { bar: HTMLElement | null }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
 
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to see the leaderboard.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="see the leaderboard" />;
   return <Boards bar={bar} />;
 }
 

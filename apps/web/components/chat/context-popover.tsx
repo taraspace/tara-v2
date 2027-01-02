@@ -5,6 +5,7 @@ import { ChevronRight, Maximize2, Pin } from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ContextChart } from "@/components/chat/context-chart";
+import { errorText } from "@/lib/api";
 import {
   compactChat,
   continueChat,
@@ -42,7 +43,6 @@ const COLOR = {
   free: "bg-muted-foreground/25",
 } as const;
 
-const problemText = (problem: unknown, fallback: string) => (problem instanceof Error ? problem.message : fallback);
 
 /** A tiny ring for the header button: how much of the context budget is in use. */
 function Ring({ percent }: { percent: number }) {
@@ -153,7 +153,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
     const controller = new AbortController();
     fetchChatContext(chatId, model, controller.signal).then(
       (next) => { lastReports.set(chatId, next); setReport(next); setReportError(undefined); },
-      (problem) => { if (!controller.signal.aborted) setReportError(problemText(problem, "Could not read the context.")); },
+      (problem) => { if (!controller.signal.aborted) setReportError(errorText(problem, "Could not read the context.")); },
     );
     return () => controller.abort();
   }, [chatId, model, signature, tick]);
@@ -163,7 +163,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
     const controller = new AbortController();
     fetchChatContextHistory(chatId, 200, controller.signal).then(
       (next) => { setHistory(next); setHistoryError(undefined); },
-      (problem) => { if (!controller.signal.aborted) setHistoryError(problemText(problem, "Could not read the timeline.")); },
+      (problem) => { if (!controller.signal.aborted) setHistoryError(errorText(problem, "Could not read the timeline.")); },
     );
     return () => controller.abort();
   }, [chatId, signature, tick, open, expanded]);
@@ -215,7 +215,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
       setConfirmCompact(false);
       refresh();
     } catch (problem) {
-      setActionError(problemText(problem, "Could not compact the chat."));
+      setActionError(errorText(problem, "Could not compact the chat."));
     } finally {
       setBusy(null);
     }
@@ -230,7 +230,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
       setOpen(false);
       router.push(`/chat/${result.id}`);
     } catch (problem) {
-      setActionError(problemText(problem, "Could not start a new chat."));
+      setActionError(errorText(problem, "Could not start a new chat."));
     } finally {
       setBusy(null);
     }
@@ -243,7 +243,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
       void openChat(chatId);
       refresh();
     } catch (problem) {
-      setActionError(problemText(problem, "Could not change that turn."));
+      setActionError(errorText(problem, "Could not change that turn."));
     }
   };
 
@@ -439,7 +439,7 @@ export const ContextPopover = memo(function ContextPopover({ chatId, actions }: 
     {open ? <aside
       role="dialog"
       aria-label="Context"
-      className="absolute top-full right-3 left-3 z-50 mt-1.5 max-h-[min(78dvh,42rem)] overflow-y-auto rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg animate-in fade-in slide-in-from-top-1 duration-150 sm:right-4 sm:left-auto sm:w-[22rem]"
+      className="absolute top-full right-3 left-3 z-50 mt-1.5 max-h-[min(78dvh,42rem)] overflow-y-auto rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg sm:right-4 sm:left-auto sm:w-[22rem]"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium">Context</h2>

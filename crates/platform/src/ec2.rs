@@ -2,8 +2,9 @@
 //! Credentials belong to the IAM user `tara-runner-provisioner` in the `tara-customer-vps` account. Its policy
 //! only launches instances tagged `tara:runner=true` from the `tara-runner` launch template and only
 //! terminates tagged instances. Never log request bodies: user data holds a runner registration.
-use crate::lightsail::{AwsError, amz_date, authorization};
+use crate::lightsail::AwsError;
 use std::time::{SystemTime, UNIX_EPOCH};
+use tara_cloud::{amz_date, authorization};
 
 #[derive(Clone)]
 pub struct Ec2 {

@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, Minus, PenLine, Plus, RefreshCw, Search, Star, User } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { useAct } from "@/components/panel/use-act";
 import { Button } from "@tara/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@tara/ui/ui/dialog";
@@ -45,13 +44,9 @@ export function ReviewsApp({ bar }: { bar: HTMLElement | null }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
   const item = usePanelStore((state) => state.item);
   const setItem = usePanelStore((state) => state.setItem);
-  const pathname = usePathname();
   const [form, setForm] = useState<Form>();
 
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to read and write reviews.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="read and write reviews" />;
   if (form) return <ReviewForm {...form} onBack={() => setForm(undefined)} onSaved={(next) => { setForm(undefined); setItem(next); }} />;
   if (item === "drafts") return <DraftsList bar={bar} onResume={(draft) => setForm(draft ? { draft } : {})} />;
   return <List key={item ?? "all"} item={item} bar={bar} onForm={setForm} />;

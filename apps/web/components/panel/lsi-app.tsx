@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { MessageSquare, RefreshCw } from "lucide-react";
 
 import { AppBar } from "@/components/panel/app-bar";
+import { SignInFirst } from "@/components/panel/sign-in-first";
 import { Button } from "@tara/ui/ui/button";
 import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
@@ -20,12 +19,8 @@ const VIEWS: [View, string][] = [["findings", "Findings"], ["questions", "Questi
 /** LSI in Orbit: read the public research library, browse the questions people want answered, and hand one to Tara. */
 export function LsiApp({ bar, onText }: { bar: HTMLElement | null; onText: (text: string) => void }) {
   const viewer = useWorkspaceStore((state) => state.viewer.status);
-  const pathname = usePathname();
 
-  if (viewer === "loading") return <p className="p-4 text-sm text-muted-foreground">Loading…</p>;
-  if (viewer !== "user") return <p className="p-4 text-sm text-muted-foreground">
-    <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-foreground underline underline-offset-2">Sign in</Link> to open the research library.
-  </p>;
+  if (viewer !== "user") return <SignInFirst viewer={viewer} to="open the research library" />;
   return <Library bar={bar} onText={onText} />;
 }
 

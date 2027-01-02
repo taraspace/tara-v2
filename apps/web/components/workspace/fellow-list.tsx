@@ -12,6 +12,7 @@ import { Input } from "@tara/ui/ui/input";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@tara/ui/ui/sidebar";
 import { DEFAULT_FELLOW_ICON, FellowIcon, FellowIconPicker } from "@/components/workspace/fellow-icon";
+import { errorText } from "@/lib/api";
 import { EVERY, SESSION_MODES, fellowsClient, knownFellows, sessionModeLabel, type Fellow, type Fellows, type OtherFellow, type TaskSessionMode } from "@/lib/fellows/client";
 import { newFellowRun, playFellowChime } from "@/lib/fellow-sound";
 import { usePings } from "@/lib/live";
@@ -24,7 +25,6 @@ import { useTeamStore } from "@/stores/team-store";
 /** With more than this the rest wait behind "Show more", so the chats stay in reach. */
 const FEW = 5;
 
-const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback);
 const nextRun = (value: string | null) => (value ? `Next ${new Date(value).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "Done");
 
 /** When it runs next, in the least room: the time today, else the day too. */
@@ -96,7 +96,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
     let stale = false;
     const read = () => api.look().then(
       (next) => { if (!stale) { remember([...(next.shared ? [next.shared] : []), ...next.fellows]); setFound(next); setLoadProblem(""); } },
-      (failure) => { if (!stale) setLoadProblem(message(failure, "Could not load fellows")); },
+      (failure) => { if (!stale) setLoadProblem(errorText(failure, "Could not load fellows")); },
     );
     void read();
     const onFocus = () => { void read(); };
@@ -119,7 +119,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       setTaskMode("fresh");
       void reload();
     } catch (failure) {
-      setError(message(failure, "Could not make the fellow"));
+      setError(errorText(failure, "Could not make the fellow"));
     } finally {
       setBusy(false);
     }
@@ -149,7 +149,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       setEditing(null);
       void reload();
     } catch (failure) {
-      setError(message(failure, "Could not save the fellow"));
+      setError(errorText(failure, "Could not save the fellow"));
     } finally {
       setBusy(false);
     }
@@ -163,7 +163,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       else await api.resume(fellow.id);
       void reload();
     } catch (failure) {
-      setLoadProblem(message(failure, "Could not change the fellow"));
+      setLoadProblem(errorText(failure, "Could not change the fellow"));
     } finally {
       setBusy(false);
     }
@@ -187,7 +187,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       setTaskFellow(null);
       void reload();
     } catch (failure) {
-      setError(message(failure, "Could not add the task"));
+      setError(errorText(failure, "Could not add the task"));
     } finally {
       setBusy(false);
     }
@@ -201,7 +201,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       const list = await reload();
       if (editing) setEditing(list.find((fellow) => fellow.id === editing.id) ?? null);
     } catch (failure) {
-      setError(message(failure, "Could not stop the task"));
+      setError(errorText(failure, "Could not stop the task"));
     } finally {
       setBusy(false);
     }
@@ -218,7 +218,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       if (activeId === id) onDeleted(id);
       void reload();
     } catch (failure) {
-      setError(message(failure, "Could not delete the fellow"));
+      setError(errorText(failure, "Could not delete the fellow"));
     } finally {
       setBusy(false);
     }
@@ -230,7 +230,7 @@ export function FellowList({ team, activeId, onNavigate, onDeleted }: { team?: T
       await api.adopt(fellow.id);
       void reload();
     } catch (failure) {
-      setLoadProblem(message(failure, "Could not hand the tasks over"));
+      setLoadProblem(errorText(failure, "Could not hand the tasks over"));
     } finally {
       setBusy(false);
     }

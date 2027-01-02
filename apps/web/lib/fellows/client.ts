@@ -1,14 +1,7 @@
-import { createTaraApps } from "@tara/sdk";
-
-import { authorization } from "@/lib/core";
+/** Fellows is a core app (`crates/fellows`): the sidebar runs its actions. */
+import { appsClient as apps } from "@/lib/orbit/apps-client";
 import { teamsClient } from "@/lib/teams/client";
 import { useWorkspaceStore } from "@/stores/workspace-store";
-
-/** Fellows is a core app (`crates/fellows`): the sidebar runs its actions. */
-const apps = createTaraApps({
-  baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
-});
 
 export type FellowTaskSession = { id: string; title: string; turnId?: string | null; status?: string | null; run?: number | null; runAt?: string | null; finishedAt?: string | null; summary?: string | null };
 export type TaskSessionMode = "fresh" | "continuous";

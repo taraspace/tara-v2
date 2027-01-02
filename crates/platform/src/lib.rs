@@ -5,7 +5,6 @@
 //!
 //! Each feature should become its own crate with rules of its own; until then they share this one.
 //! Screens reach them as Orbit apps (`actions.rs`); webhooks and API-key routes are in `router`.
-#![allow(dead_code, clippy::all)]
 
 use std::{
     collections::HashMap,
@@ -242,39 +241,12 @@ mod credits {
 mod observe {
     use super::*;
 
-    pub struct Generation<'a> {
-        pub id: Uuid,
-        pub user: Uuid,
-        pub model: &'a str,
-        pub provider: Option<&'a str>,
-        pub upstream_model: Option<&'a str>,
-        pub status: u16,
-        pub latency_ms: i64,
-        pub ttfb_ms: Option<i64>,
-        pub attempts: i32,
-        pub streamed: bool,
-        pub error: Option<&'a str>,
-        pub provider_request_id: Option<&'a str>,
+    pub fn call(id: Uuid, model: &str, status: u16, latency_ms: i64, source: &str) {
+        tracing::info!(%id, model, status, latency_ms, source, "platform call");
     }
 
-    #[derive(Default)]
-    pub struct Finish<'a> {
-        pub source: &'a str,
-        pub input_tokens: Option<i64>,
-        pub output_tokens: Option<i64>,
-        pub reasoning_tokens: Option<i64>,
-        pub cost: Option<i64>,
-        pub latency_ms: Option<i64>,
-        pub ttfb_ms: Option<i64>,
-        pub finish_reason: Option<String>,
-    }
-
-    pub async fn record_generation(_db: &PgPool, g: &Generation<'_>, source: &str) {
-        tracing::info!(id = %g.id, model = g.model, status = g.status, latency_ms = g.latency_ms, source, "platform call");
-    }
-
-    pub async fn finish_generation(_db: &PgPool, id: Uuid, f: Finish<'_>) {
-        tracing::info!(%id, source = f.source, cost = f.cost, "platform call settled");
+    pub fn settled(id: Uuid, source: &str, cost: i64) {
+        tracing::info!(%id, source, cost, "platform call settled");
     }
 }
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tara_db::{Error, Result, StatusCode, bad};
+use tara_db::{Error, Result, StatusCode, bad, parse};
 use uuid::Uuid;
 
 use crate::{MAX_WATCHED, Markets, indicators, summarize, thin};
@@ -360,10 +360,6 @@ fn interval_of(text: &str) -> Result<String> {
         "daily" | "hourly" => Ok(text.to_owned()),
         _ => Err(bad("interval is daily or hourly")),
     }
-}
-
-fn parse<T: serde::de::DeserializeOwned>(arguments: Value) -> Result<T> {
-    serde_json::from_value(arguments).map_err(|error| bad(&format!("Invalid arguments: {error}")))
 }
 
 fn currency(given: Option<String>) -> Result<String> {

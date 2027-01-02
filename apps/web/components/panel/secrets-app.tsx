@@ -11,12 +11,12 @@ import { Input } from "@tara/ui/ui/input";
 import { Textarea } from "@tara/ui/ui/textarea";
 import { ScrollArea } from "@tara/ui/ui/scroll-area";
 import { errorText } from "@/lib/api";
-import { authorization } from "@/lib/core";
+import { token } from "@/lib/core";
 import { usePanelStore } from "@/stores/panel-store";
 
 const secrets = createTaraSecrets({
   baseUrl: "",
-  token: () => authorization().then(({ authorization }) => authorization.slice("Bearer ".length)),
+  token,
 });
 
 const KINDS: [SecretKind, string][] = [["api_key", "API key"], ["token", "Token"], ["password", "Password"], ["ssh_key", "SSH key"], ["other", "Other"]];

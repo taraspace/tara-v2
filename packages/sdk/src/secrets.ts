@@ -1,7 +1,7 @@
 /** The vault: a member's API keys, passwords, tokens and SSH keys. Values go in and come out only here, on the
  * member's own screen with their signed-in session; Tara uses them by name (`{{secret.NAME}}`) and never sees them. */
 import type { TaraChatOptions } from "./chat";
-import { TaraError } from "./index";
+import { refusal } from "./index";
 
 export type SecretKind = "api_key" | "password" | "token" | "ssh_key" | "other";
 export type Secret = {
@@ -27,11 +27,7 @@ export function createTaraSecrets({ baseUrl, token, fetch: send = (input, init) 
     if (bearer) headers.authorization = `Bearer ${bearer}`;
     if (body !== undefined) headers["content-type"] = "application/json";
     const response = await send(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!response.ok) {
-      const failure = (await response.json().catch(() => null)) as { error?: string | { message?: string } } | null;
-      const message = typeof failure?.error === "string" ? failure.error : failure?.error?.message;
-      throw new TaraError(response.status, message ?? `Request failed (${response.status})`);
-    }
+    if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
   }
   const one = (id: string) => `/v1/secrets/${encodeURIComponent(id)}`;

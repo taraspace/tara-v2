@@ -4,6 +4,7 @@
  * never hears herself. */
 import { useSyncExternalStore } from "react";
 
+import { errorText } from "@/lib/api";
 import { providerName, speech, voicePrefs } from "@/lib/voice/client";
 
 const synth = () => (typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null);
@@ -210,7 +211,7 @@ async function readBy(text: string, model: string, voice: string, onProblem: (pr
       await play(sound, voicePrefs().rate ?? 1);
     }
   } catch (problem) {
-    if (mine === turn) onProblem(problem instanceof Error ? problem.message : "The reply could not be read aloud.");
+    if (mine === turn) onProblem(errorText(problem, "The reply could not be read aloud."));
   }
   if (mine === turn) set(false);
 }
