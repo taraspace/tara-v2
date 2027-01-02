@@ -1951,7 +1951,8 @@ async fn a_job_whose_core_is_gone_is_joined_or_said_to_be_interrupted_but_never_
 #[tokio::test(flavor = "multi_thread")]
 async fn a_finished_job_does_not_close_a_question_that_waits() {
     let Some(s) = setup().await else { return };
-    *s.tools.hang.lock().unwrap() = Some(Duration::from_secs(2));
+    // Longer than the first reply takes on a slow machine: the question must be asked while the job still runs.
+    *s.tools.hang.lock().unwrap() = Some(Duration::from_secs(6));
     let (_, token) = sign_in(&s.db).await;
     s.worker();
     let chat = Uuid::new_v4();
