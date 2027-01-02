@@ -48,13 +48,17 @@ app gives facts and draws nothing; it cannot call itself urgent, only say when t
 - **On the empty page** it says who it is from, never what they wrote. **In a session** it only holds their picture, with
   no words, and nothing covers the work. While the person types or speaks it says nothing; with the microphone on it does
   not open.
+- **Its ×** (on hover; on touch once it was touched or brings something) hides it: `buddyHidden` in the browser's appearance, not
+  with the account. It comes back while something needs the person and goes again after. Closed while it brings something, that is put
+  off like Later. Settings, Appearance keeps it on the box again; "Nobody" still means never. Gap: hidden, it does not say that Taraspace cannot be reached.
 - The buddy sits on the message box alone, not the row with the Apps button, and steps aside while the `@` menu is open.
 - `buddy-answer.tsx` takes the message box's place while someone is answered; the box for Tara stays mounted behind it with
   its words. Each conversation and question has its own draft. Speaking fills the answer in and never sends it.
 - **Undo is five seconds before sending** (`UNDO_MS`), as nothing sent can be taken back. Leaving or hiding the page sends it.
   What could not be sent comes back with its words.
 - Strangers and approvals: no words, no highlighted answer, and the keyboard starts on the question.
-- Seven stars finish a drawing (`STARS_IN_A_DRAWING`, `lib/buddy.ts`); the album draws all of them as the buddy of today.
+- **Stars are saved but not shown.** An answer still earns one in the core (`core.buddy_item`, `/v1/buddy/sky`); the drawing above the
+  message box and its album were taken off the web on 2027-01-02, as nobody could tell what they meant.
 - The choice of buddy is kept with the account and copied to the browser's appearance.
 
 **Gaps:** CLI, desktop and Android have no buddy; groups, ready replies, updates of a team's Fellows, scheduled runs that ask, and push are later steps;

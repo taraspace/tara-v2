@@ -2,9 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { BuddyNeed, BuddyNow } from "@tara/sdk";
 
 import { buddyOf, DEFAULT_APPEARANCE } from "../lib/appearance";
-import { buddyLine, sameNeed, BUDDY_SOURCES, STARS, starPlaces, withLook } from "../lib/buddy";
+import { buddyLine, sameNeed, BUDDY_SOURCES, withLook } from "../lib/buddy";
 import { createLive } from "../lib/live";
-import { BUDDIES } from "../lib/one-look";
 import { createBuddyStore } from "../stores/buddy-store";
 
 const need = (n: number, place = "t1"): BuddyNeed => ({
@@ -100,10 +99,9 @@ describe("the buddy", () => {
     expect(buddyOf({ ...DEFAULT_APPEARANCE, buddy: "off" }, true)).toBeNull();
   });
 
-  test("who it is from is said, never what they wrote; every drawing has its stars", () => {
+  test("who it is from is said, never what they wrote", () => {
     expect(buddyLine({ ...need(1), text: ["secret"] })).toBe("Thiri wrote to you");
     expect(buddyLine({ ...need(1), kind: "request", from: "Rude name" })).toBe("Someone new says hi");
-    for (const kind of BUDDIES) expect(starPlaces(kind)).toHaveLength(STARS);
     expect(withLook(DEFAULT_APPEARANCE, { choice: "dragon", name: "", throws: "own", quiet: [] })).toEqual(DEFAULT_APPEARANCE);
     expect(BUDDY_SOURCES.map((one) => one.id)).toEqual(["messages", "chat", "fellows"]);
   });

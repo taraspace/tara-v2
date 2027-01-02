@@ -150,11 +150,13 @@ export function AppearanceSection() {
       <p className={hint}>A little friend who sits on your message box. Each does its own thing when poked. It wears your accent color.</p>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
         {(["look", "off", ...BUDDIES] as const).map((id) => <label key={id} className={`flex cursor-pointer flex-col items-center justify-end gap-1.5 rounded-lg border border-border px-1 pt-3 pb-2 ${picked}`}>
-          <input type="radio" name="settings-buddy" value={id} checked={appearance.buddy === id} onChange={() => choose("buddy", id)} onClick={() => { if (id !== "look" && id !== "off") setActing((now) => ({ kind: id, count: (now?.count ?? 0) + 1 })); }} className="sr-only" />
+          <input type="radio" name="settings-buddy" value={id} checked={appearance.buddy === id} onChange={() => setStoredAppearance({ ...appearance, buddy: id, buddyHidden: false })} onClick={() => { if (id !== "look" && id !== "off") setActing((now) => ({ kind: id, count: (now?.count ?? 0) + 1 })); }} className="sr-only" />
           {id === "look" ? <Dices className="mb-1 size-6" aria-hidden="true" /> : id === "off" ? <Ban className="mb-1 size-6 text-muted-foreground" aria-hidden="true" /> : <ActingBuddy kind={id} play={acting?.kind === id ? acting.count : 0} className="block w-11" />}
           <span className="text-center text-xs font-medium capitalize">{id === "look" ? "Surprise" : id === "off" ? "Nobody" : id}</span>
         </label>)}
       </div>
+      {appearance.buddyHidden && appearance.buddy !== "off" ? <p className={`${hint} flex flex-wrap items-center gap-x-3 gap-y-1`}>You closed it, so it only comes when something needs you.
+        <Button type="button" variant="outline" size="sm" onClick={() => choose("buddyHidden", false)}>Keep it on the box</Button></p> : null}
       <BuddyBrings />
       {appearance.buddy === "look" ? <p className={hint}>Each One of a kind backdrop (Alt+B) brings its own.</p> : null}
       {appearance.buddy === "off" ? null : <>

@@ -44,11 +44,6 @@ export function Buddy({ kind, asleep, className, filter }: { kind: BuddyKind; as
   </g></svg>;
 }
 
-/** Only its outline, for a drawing made of stars. */
-export function BuddyShape({ kind, className }: { kind: BuddyKind; className: string }) {
-  return <g className={className} strokeWidth="0.7"><g className="[&_*]:[fill:inherit] [&_*]:[stroke-width:inherit] [&_*]:[stroke:inherit]">{LOOKS[kind].body}</g></g>;
-}
-
 /** What can fly, each drawn in a 24 box. */
 export const TREATS = {
   hearts: "M12 21C5 15.500 2 12 2 8a5.300 5.300 0 0 1 10-2.500A5.300 5.300 0 0 1 22 8c0 4-3 7.500-10 13z",

@@ -141,6 +141,66 @@
   animation: tara-route-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* The sidebar: a row arrives, the first ones after each other. */
+@keyframes tara-side-row {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+.tara-side-row {
+  animation: tara-side-row 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.tara-side-row:nth-child(2) { animation-delay: 30ms; }
+.tara-side-row:nth-child(3) { animation-delay: 60ms; }
+.tara-side-row:nth-child(4) { animation-delay: 90ms; }
+.tara-side-row:nth-child(n + 5) { animation-delay: 120ms; }
+
+/* A tick, a word or a menu pops in; a bar comes up from below. */
+@keyframes tara-side-pop {
+  from { opacity: 0; transform: scale(0.85); }
+}
+
+@keyframes tara-side-up {
+  from { opacity: 0; transform: translateY(12px); }
+}
+
+.tara-side-pop { animation: tara-side-pop 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.tara-side-up { animation: tara-side-up 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* A light passing over the words of what Tara does now. */
+@keyframes tara-side-shine {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+
+.tara-side-shine {
+  color: transparent;
+  background: linear-gradient(100deg, var(--muted-foreground) 42%, var(--accent) 50%, var(--muted-foreground) 58%) 0 0 / 300% 100%;
+  background-clip: text;
+  animation: tara-side-shine 2.2s linear infinite;
+}
+
+/* Less motion: nothing slides, but a soft fade and a slower light are no movement, so they stay. */
+@keyframes tara-side-fade {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tara-side-pop, .tara-side-up { animation: tara-side-fade 200ms ease-out !important; }
+  .tara-side-row { animation: tara-side-fade 300ms ease-out backwards !important; }
+  .tara-side-shine { animation: tara-side-shine 4s linear infinite !important; }
+}
+
+@media (forced-colors: active) {
+  .tara-side-shine {
+    color: inherit;
+    background: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tara-path-draw,
   .tara-route-enter,

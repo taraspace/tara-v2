@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 // Settings, Appearance, Corners sets `--radius`. A radius written out as a number stays as it is under every choice.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const SIDEBAR = [
-  ...["workspace-sidebar", "session-list", "command-box", "working-now", "fellow-list", "fellow-icon", "fellow-may-act"].map((name) => `../components/workspace/${name}.tsx`),
+  ...["workspace-sidebar", "session-list", "command-box", "fold-heading", "fellow-list", "fellow-icon", "fellow-may-act"].map((name) => `../components/workspace/${name}.tsx`),
   "../components/teams/team-switcher.tsx",
   ...["sidebar", "dropdown-menu", "dialog", "button", "scroll-area", "avatar", "user-avatar", "input"].map((name) => `../../../packages/ui/src/ui/${name}.tsx`),
 ];

@@ -296,22 +296,16 @@ html:not([data-booted]) * {
   to { transform: rotate(1.5deg); }
 }
 
-/* No motion anywhere: content paints at its final state on first paint and
-   reload, with no slide/fade/spin, no transition lag, and no layout shift
-   from an animation's start frame. Elements that an animation would have
-   brought to their end state are set to that state directly. */
-*,
-*::before,
-*::after {
-  animation: none !important;
-  transition: none !important;
-  scroll-behavior: auto !important;
-}
-html {
-  scroll-behavior: auto !important;
-}
-.tara-path-draw {
-  stroke-dashoffset: 0;
+/* A device that asks for less motion gets none: everything is drawn in its final state.
+   The buddy and the sidebar's soft fades (`tara-side-*`) are let past. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
 /* Chat area look (Settings → Appearance): set as data-chat-* on <html> by lib/appearance.ts. */
 html[data-chat-surface="glass"], html[data-chat-surface="clear"] {
@@ -391,7 +385,7 @@ html[data-chat-backdrop="one"][data-chat-surface="clear"] { --chat-glass: 8%; }
 html[data-chat-backdrop="one"]:not([data-chat-surface="solid"]) [data-slot="sidebar-wrapper"] { background: var(--one-backdrop); --muted-foreground: color-mix(in oklab, var(--foreground) 86%, var(--background)); }
 html[data-chat-backdrop="one"]:not([data-chat-surface="solid"]) [data-slot="sidebar-inset"] { background-image: var(--one-shapes) !important; background-size: cover; background-position: center; }
 /* The buddy on the message box is still until it is clicked: then it hops and throws treats. The person asked for that
-   with their click, so it is let past the "no motion anywhere" rule above; nothing else is. */
+   with their click, so it is let past the less-motion rule above. */
 .look-act { transform-origin: 50% 100%; animation: var(--move) var(--move-ms) ease-in-out !important; }
 .look-treat { opacity: 0; animation: look-treat 1000ms cubic-bezier(.2,.7,.4,1) var(--wait, 0ms) both !important; }
 @keyframes look-treat { 0% { opacity: 0; transform: scale(.2); } 15%, 65% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--turn)) scale(1.1); } }

@@ -33,7 +33,8 @@ type State = {
   undo: () => void;
   /** Sends what is waiting now: the page is being left. */
   flush: () => Promise<void>;
-  later: () => Promise<void>;
+  /** Puts off what is being answered, or `need`. */
+  later: (need?: BuddyNeed) => Promise<void>;
   tell: (note: string | null) => void;
   reset: () => void;
 };
@@ -106,8 +107,7 @@ export function createBuddyStore({ api, run, undoMs = UNDO_MS }: Options) {
       await api.done(need).catch(() => {});
       await get().refresh();
     },
-    later: async () => {
-      const need = get().answering;
+    later: async (need = get().answering ?? undefined) => {
       if (!need) return;
       const { now } = get();
       set({ answering: null, note: "No rush. I’ll bring it back in a while.", now: now && { ...now, next: sameNeed(now.next, need) ? null : now.next } });
